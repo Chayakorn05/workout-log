@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.chayakorn.workoutlog.data.AppDatabase
 import com.chayakorn.workoutlog.data.Routine
+import com.chayakorn.workoutlog.data.WorkoutSession
 import com.chayakorn.workoutlog.domain.ProgressionAlert
 import com.chayakorn.workoutlog.domain.ProgressionAlerts
 import com.chayakorn.workoutlog.domain.Weeks
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 data class HomeUiState(
     val isLoading: Boolean = true,
@@ -26,6 +28,8 @@ data class HomeUiState(
     val sessionsThisWeek: Int = 0,
     val effectiveSetsThisWeek: Int = 0,
     val alerts: List<ProgressionAlert> = emptyList(),
+    /** รอบที่ยังไม่จบ (แอปถูกปิดหรือกดกลับระหว่างซ้อม) -> ปุ่มเปลี่ยนเป็น "ซ้อมต่อ" */
+    val unfinishedSession: WorkoutSession? = null,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -56,7 +60,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             ProgressionAlerts.build(items, lastSets)
         }
 
-    val uiState: StateFlow<HomeUiState> = combine(
+    private val baseState = combine(
         activeRoutine, routineItems, sessionsThisWeek, effectiveSetsThisWeek, alerts,
     ) { routine, items, sessions, effective, alertList ->
         HomeUiState(
@@ -67,5 +71,22 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             effectiveSetsThisWeek = effective,
             alerts = alertList,
         )
+    }
+
+    val uiState: StateFlow<HomeUiState> = combine(baseState, sessionDao.observeUnfinishedSession()) { state, unfinished ->
+        state.copy(unfinishedSession = unfinished)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
+
+    /** ปุ่ม Start Workout: ซ้อมต่อรอบที่ค้างอยู่ หรือสร้างรอบใหม่จากตารางหลัก */
+    fun startOrResume(onReady: (sessionId: Long) -> Unit) {
+        viewModelScope.launch {
+            val existing = sessionDao.getUnfinishedSession()
+            if (existing != null) {
+                onReady(existing.id)
+                return@launch
+            }
+            val routine = uiState.value.routine ?: return@launch
+            onReady(sessionDao.insertSession(WorkoutSession(routineId = routine.id)))
+        }
+    }
 }

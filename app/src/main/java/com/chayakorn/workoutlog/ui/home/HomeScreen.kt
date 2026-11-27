@@ -41,7 +41,7 @@ import com.chayakorn.workoutlog.ui.theme.Dimens
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
-    onStartWorkout: () -> Unit,
+    onOpenWorkout: (sessionId: Long) -> Unit,
     onOpenAbout: () -> Unit,
     viewModel: HomeViewModel = viewModel(),
 ) {
@@ -64,7 +64,7 @@ fun HomeScreen(
             contentPadding = PaddingValues(Dimens.ScreenPadding),
             verticalArrangement = Arrangement.spacedBy(Dimens.CardSpacing),
         ) {
-            item { RoutineCard(state, onStartWorkout) }
+            item { RoutineCard(state, onStartWorkout = { viewModel.startOrResume(onOpenWorkout) }) }
             item { WeeklySummaryRow(state) }
             item {
                 Text(
@@ -108,6 +108,17 @@ private fun RoutineCard(state: HomeUiState, onStartWorkout: () -> Unit) {
                 )
             }
             Spacer(Modifier.height(16.dp))
+            val resuming = state.unfinishedSession != null
+            if (resuming) {
+                Text(
+                    "มีการซ้อมที่ยังไม่จบ เริ่มเมื่อ " +
+                        java.text.SimpleDateFormat("d MMM HH:mm", java.util.Locale("th", "TH"))
+                            .format(java.util.Date(state.unfinishedSession!!.startedAt)),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
             Button(
                 onClick = onStartWorkout,
                 enabled = state.routine != null,
@@ -115,7 +126,7 @@ private fun RoutineCard(state: HomeUiState, onStartWorkout: () -> Unit) {
             ) {
                 Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(32.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Start Workout", style = MaterialTheme.typography.titleLarge)
+                Text(if (resuming) "ซ้อมต่อ" else "Start Workout", style = MaterialTheme.typography.titleLarge)
             }
         }
     }

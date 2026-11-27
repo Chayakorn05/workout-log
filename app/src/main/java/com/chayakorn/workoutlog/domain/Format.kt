@@ -2,6 +2,7 @@ package com.chayakorn.workoutlog.domain
 
 import com.chayakorn.workoutlog.data.SetLog
 import java.math.BigDecimal
+import java.util.Locale
 
 /** จัดรูปแบบตัวเลขสำหรับแสดงผล */
 object Format {
@@ -12,6 +13,21 @@ object Format {
 
     /** RIR: 2.0 -> "2", 1.5 -> "1.5", 3 ขึ้นไป -> "3+" (ตรงกับปุ่มเลือก 0/1/2/3+) */
     fun rir(value: Double): String = if (value >= 3.0) "3+" else kg(value)
+
+    /** เวลานับถอยหลัง ปัดขึ้นเป็นวินาที: 90_000 -> "1:30", 400 -> "0:01" */
+    fun countdown(millis: Long): String {
+        val totalSec = (millis.coerceAtLeast(0) + 999) / 1000
+        return String.format(Locale.ROOT, "%d:%02d", totalSec / 60, totalSec % 60)
+    }
+
+    /** ระยะเวลา: "45:09" หรือ "1:05:09" */
+    fun duration(millis: Long): String {
+        val totalSec = millis.coerceAtLeast(0) / 1000
+        val h = totalSec / 3600
+        val m = (totalSec % 3600) / 60
+        val s = totalSec % 60
+        return if (h > 0) String.format(Locale.ROOT, "%d:%02d:%02d", h, m, s) else String.format(Locale.ROOT, "%02d:%02d", m, s)
+    }
 
     /** Ghost Text ของคอลัมน์ Previous เช่น "60kg x 8 @2RIR" */
     fun previous(set: SetLog): String = buildString {

@@ -1,19 +1,36 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- แจ้งเตือนเวลาพัก (Android 13+ ต้องขอจากผู้ใช้) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- ปลุกเครื่องตรงเวลาเมื่อครบเวลาพัก แม้ล็อกจอ
+         Android 12: SCHEDULE_EXACT_ALARM (ได้อัตโนมัติ) · Android 13+: USE_EXACT_ALARM สำหรับแอปจับเวลา -->
+    <uses-permission
+        android:name="android.permission.SCHEDULE_EXACT_ALARM"
+        android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+
     <application
+        android:name=".WorkoutApplication"
         android:allowBackup="true"
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.WorkoutLog">
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <receiver
+            android:name=".timer.RestTimerReceiver"
+            android:exported="false" />
     </application>
 
 </manifest>

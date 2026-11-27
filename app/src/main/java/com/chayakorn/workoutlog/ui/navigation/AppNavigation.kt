@@ -20,6 +20,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
+import androidx.navigation.NavType
+import androidx.navigation.navArgument
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -27,6 +29,10 @@ import androidx.navigation.compose.rememberNavController
 import com.chayakorn.workoutlog.ui.about.AboutScreen
 import com.chayakorn.workoutlog.ui.common.PlaceholderScreen
 import com.chayakorn.workoutlog.ui.home.HomeScreen
+import com.chayakorn.workoutlog.ui.summary.SummaryScreen
+import com.chayakorn.workoutlog.ui.summary.SummaryViewModel
+import com.chayakorn.workoutlog.ui.workout.ActiveWorkoutScreen
+import com.chayakorn.workoutlog.ui.workout.ActiveWorkoutViewModel
 
 /** ชื่อเส้นทาง (route) ของทุกหน้า */
 object Routes {
@@ -35,7 +41,11 @@ object Routes {
     const val HISTORY = "history"
     const val ANALYTICS = "analytics"
     const val ABOUT = "about"
-    const val ACTIVE_WORKOUT = "workout"
+    const val ACTIVE_WORKOUT = "workout/{sessionId}"
+    const val SUMMARY = "summary/{sessionId}"
+
+    fun activeWorkout(sessionId: Long) = "workout/$sessionId"
+    fun summary(sessionId: Long) = "summary/$sessionId"
 }
 
 /** แท็บของ Bottom Navigation (requirement ข้อ 2) */
@@ -80,7 +90,7 @@ fun AppNavigation(navController: NavHostController = rememberNavController()) {
         ) {
             composable(Routes.HOME) {
                 HomeScreen(
-                    onStartWorkout = { navController.navigate(Routes.ACTIVE_WORKOUT) },
+                    onOpenWorkout = { id -> navController.navigate(Routes.activeWorkout(id)) },
                     onOpenAbout = { navController.navigate(Routes.ABOUT) },
                 )
             }
@@ -96,12 +106,24 @@ fun AppNavigation(navController: NavHostController = rememberNavController()) {
             composable(Routes.ABOUT) {
                 AboutScreen(onBack = { navController.popBackStack() })
             }
-            composable(Routes.ACTIVE_WORKOUT) {
-                PlaceholderScreen(
-                    "Active Workout",
-                    "หน้าบันทึกเซ็ตระหว่างซ้อม — จะทำในเฟส 3",
+            composable(
+                Routes.ACTIVE_WORKOUT,
+                arguments = listOf(navArgument(ActiveWorkoutViewModel.ARG_SESSION_ID) { type = NavType.LongType }),
+            ) {
+                ActiveWorkoutScreen(
                     onBack = { navController.popBackStack() },
+                    onFinished = { id ->
+                        // ไปหน้าสรุป และเอาหน้าซ้อมออกจาก back stack (กด back จากสรุปจะกลับ Home)
+                        navController.navigate(Routes.summary(id)) { popUpTo(Routes.HOME) }
+                    },
+                    onDiscarded = { navController.popBackStack() },
                 )
+            }
+            composable(
+                Routes.SUMMARY,
+                arguments = listOf(navArgument(SummaryViewModel.ARG_SESSION_ID) { type = NavType.LongType }),
+            ) {
+                SummaryScreen(onDone = { navController.popBackStack() })
             }
         }
     }

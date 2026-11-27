@@ -29,6 +29,9 @@ interface SessionDao {
     @Query("SELECT * FROM workout_sessions WHERE endedAt IS NULL ORDER BY startedAt DESC LIMIT 1")
     fun observeUnfinishedSession(): Flow<WorkoutSession?>
 
+    @Query("SELECT * FROM workout_sessions WHERE endedAt IS NULL ORDER BY startedAt DESC LIMIT 1")
+    suspend fun getUnfinishedSession(): WorkoutSession?
+
     @Query("UPDATE workout_sessions SET endedAt = :endedAt WHERE id = :id")
     suspend fun finishSession(id: Long, endedAt: Long)
 
@@ -49,6 +52,12 @@ interface SessionDao {
 
     @Delete
     suspend fun deleteSet(set: SetLog)
+
+    @Query("DELETE FROM set_logs WHERE id = :id")
+    suspend fun deleteSetById(id: Long)
+
+    @Query("UPDATE set_logs SET isWarmup = :isWarmup WHERE id = :id")
+    suspend fun updateSetWarmup(id: Long, isWarmup: Boolean)
 
     @Query("SELECT * FROM set_logs WHERE sessionId = :sessionId ORDER BY exerciseId, setOrder")
     fun observeSetsForSession(sessionId: Long): Flow<List<SetLog>>

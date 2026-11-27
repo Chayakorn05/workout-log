@@ -1,0 +1,59 @@
+package com.chayakorn.workoutlog.ui.summary
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.viewModelScope
+import com.chayakorn.workoutlog.data.AppDatabase
+import com.chayakorn.workoutlog.domain.ExerciseInfo
+import com.chayakorn.workoutlog.domain.ProgressionTarget
+import com.chayakorn.workoutlog.domain.SessionSummaries
+import com.chayakorn.workoutlog.domain.SessionSummary
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+/** หน้า Workout Summary: คำนวณครั้งเดียวตอนเปิดหน้า */
+class SummaryViewModel(app: Application, savedStateHandle: SavedStateHandle) : AndroidViewModel(app) {
+
+    private val sessionId: Long = checkNotNull(savedStateHandle[ARG_SESSION_ID])
+    private val db = AppDatabase.get(app)
+
+    private val _summary = MutableStateFlow<SessionSummary?>(null)
+    val summary: StateFlow<SessionSummary?> = _summary.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            val sessionDao = db.sessionDao()
+            val session = sessionDao.getSession(sessionId) ?: return@launch
+            val sets = sessionDao.getSetsForSession(sessionId)
+            val routineItems = session.routineId?.let { db.routineDao().getRoutineExercises(it) }.orEmpty()
+                .associateBy { it.exercise.id }
+
+            val exerciseIds = sets.map { it.exerciseId }.distinct()
+            val exercises = exerciseIds.mapNotNull { id ->
+                val item = routineItems[id]
+                val name = item?.exercise?.name ?: db.exerciseDao().getById(id)?.name ?: return@mapNotNull null
+                ExerciseInfo(
+                    id = id, name = name,
+                    position = item?.routineExercise?.position,
+                    target = item?.let(ProgressionTarget::from),
+                )
+            }
+            val history = exerciseIds.associateWith { sessionDao.getWorkingSetHistory(it, excludeSessionId = sessionId) }
+
+            _summary.value = SessionSummaries.build(
+                startedAt = session.startedAt,
+                endedAt = session.endedAt ?: System.currentTimeMillis(),
+                sets = sets,
+                exercises = exercises,
+                history = history,
+            )
+        }
+    }
+
+    companion object {
+        const val ARG_SESSION_ID = "sessionId"
+    }
+}
