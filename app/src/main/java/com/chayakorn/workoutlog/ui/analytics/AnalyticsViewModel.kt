@@ -1,0 +1,96 @@
+package com.chayakorn.workoutlog.ui.analytics
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.chayakorn.workoutlog.data.AppDatabase
+import com.chayakorn.workoutlog.data.Exercise
+import com.chayakorn.workoutlog.domain.Analytics
+import com.chayakorn.workoutlog.domain.E1rmPoint
+import com.chayakorn.workoutlog.domain.MuscleVolume
+import com.chayakorn.workoutlog.domain.TimeRange
+import com.chayakorn.workoutlog.domain.Weeks
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import java.time.Instant
+import java.time.ZoneId
+
+data class AnalyticsUiState(
+    val isLoading: Boolean = true,
+    val exercises: List<Exercise> = emptyList(),
+    val selectedExerciseId: Long? = null,
+    val trend: List<E1rmPoint> = emptyList(),
+    val week: TimeRange? = null,
+    val weekOffset: Int = 0,
+    val volumes: List<MuscleVolume> = emptyList(),
+) {
+    val selectedExercise: Exercise? get() = exercises.firstOrNull { it.id == selectedExerciseId }
+}
+
+/** แท็บ Analytics (requirement ข้อ 3.6) */
+@OptIn(ExperimentalCoroutinesApi::class)
+class AnalyticsViewModel(app: Application) : AndroidViewModel(app) {
+
+    private val db = AppDatabase.get(app)
+    private val sessionDao = db.sessionDao()
+    private val routineDao = db.routineDao()
+
+    private val selectedId = MutableStateFlow<Long?>(null)
+    /** 0 = สัปดาห์นี้, -1 = สัปดาห์ที่แล้ว ... */
+    private val weekOffset = MutableStateFlow(0)
+
+    private val exercises = sessionDao.observeExercisesWithHistory()
+
+    /** ท่าที่เลือก: ถ้ายังไม่ได้เลือกหรือท่านั้นหายไป ใช้ท่าแรกที่มีประวัติ */
+    private val effectiveSelection = combine(exercises, selectedId) { list, id ->
+        id?.takeIf { sel -> list.any { it.id == sel } } ?: list.firstOrNull()?.id
+    }
+
+    private val trend = effectiveSelection.flatMapLatest { id ->
+        if (id == null) flowOf(emptyList()) else sessionDao.observeWorkingSetsWithTime(id).map(Analytics::e1rmTrend)
+    }
+
+    private val weekRange = weekOffset.map { offset ->
+        val now = Instant.now().atZone(ZoneId.systemDefault()).plusWeeks(offset.toLong()).toInstant().toEpochMilli()
+        Weeks.weekOf(now)
+    }
+
+    /** กลุ่มกล้ามเนื้อในตารางหลัก แสดงเสมอแม้ยังเป็น 0 (เห็นว่ากลุ่มไหนยังไม่ได้เล่น) */
+    private val routineGroups = routineDao.observeActiveRoutine().flatMapLatest { routine ->
+        if (routine == null) flowOf(emptySet())
+        else routineDao.observeRoutineExercises(routine.id).map { items -> items.map { it.exercise.primaryGroup }.toSet() }
+    }
+
+    private val volumes = combine(weekRange, routineGroups) { range, groups -> range to groups }
+        .flatMapLatest { (range, groups) ->
+            sessionDao.observeWorkingSetsInRange(range.startMillis, range.endMillis)
+                .map { rows -> Analytics.weeklyEffectiveSets(rows, alwaysShow = groups) }
+        }
+
+    val uiState: StateFlow<AnalyticsUiState> = combine(
+        combine(exercises, effectiveSelection, trend) { list, sel, t -> Triple(list, sel, t) },
+        combine(weekRange, weekOffset, volumes) { range, offset, v -> Triple(range, offset, v) },
+    ) { (list, sel, t), (range, offset, v) ->
+        AnalyticsUiState(
+            isLoading = false,
+            exercises = list, selectedExerciseId = sel, trend = t,
+            week = range, weekOffset = offset, volumes = v,
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AnalyticsUiState())
+
+    fun selectExercise(id: Long) {
+        selectedId.value = id
+    }
+
+    /** เลื่อนสัปดาห์ (ไม่เลยสัปดาห์ปัจจุบัน) */
+    fun shiftWeek(delta: Int) {
+        weekOffset.value = (weekOffset.value + delta).coerceAtMost(0)
+    }
+}

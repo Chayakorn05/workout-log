@@ -138,6 +138,36 @@ interface SessionDao {
     )
     fun observeWorkingSetHistory(exerciseId: Long): Flow<List<SetLog>>
 
+    /** Working sets ของท่านี้ทุกรอบที่จบแล้ว พร้อมเวลาเริ่มรอบ (กราฟ e1RM) */
+    @Query(
+        """
+        SELECT s.*, ws.startedAt AS sessionStartedAt FROM set_logs s
+        JOIN workout_sessions ws ON ws.id = s.sessionId
+        WHERE s.exerciseId = :exerciseId AND s.isWarmup = 0 AND ws.endedAt IS NOT NULL
+        ORDER BY ws.startedAt, s.setOrder
+        """
+    )
+    fun observeWorkingSetsWithTime(exerciseId: Long): Flow<List<SetWithSessionTime>>
+
+    /**
+     * ท่าที่มี Working Set ในรอบที่จบแล้วอย่างน้อย 1 เซ็ต (ตัวเลือกท่าในหน้า Analytics)
+     * เรียงตามลำดับในตารางหลัก ท่าที่ไม่อยู่ในตารางหลักต่อท้ายตามชื่อ
+     */
+    @Query(
+        """
+        SELECT e.* FROM exercises e
+        WHERE EXISTS (
+            SELECT 1 FROM set_logs s JOIN workout_sessions ws ON ws.id = s.sessionId
+            WHERE s.exerciseId = e.id AND ws.endedAt IS NOT NULL AND s.isWarmup = 0
+        )
+        ORDER BY COALESCE((
+            SELECT re.position FROM routine_exercises re JOIN routines r ON r.id = re.routineId
+            WHERE r.isActive = 1 AND re.exerciseId = e.id
+        ), 9999), e.name COLLATE NOCASE
+        """
+    )
+    fun observeExercisesWithHistory(): Flow<List<Exercise>>
+
     /** Working sets ในช่วงเวลา [from, to) จากรอบที่จบแล้ว พร้อมกลุ่มกล้ามเนื้อ (สรุปรายสัปดาห์) */
     @Query(
         """

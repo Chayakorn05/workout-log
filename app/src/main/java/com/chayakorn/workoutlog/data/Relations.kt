@@ -43,3 +43,9 @@ data class SetWithExerciseName(
     val exerciseName: String,
     val position: Int?,
 )
+
+/** เซ็ต + เวลาเริ่มรอบ (กราฟ e1RM) */
+data class SetWithSessionTime(
+    @Embedded val set: SetLog,
+    val sessionStartedAt: Long,
+)

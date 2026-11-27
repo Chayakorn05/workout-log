@@ -10,12 +10,13 @@
 | 2 | โครงแอป: ธีมมืด, Bottom Nav 4 แท็บ, Home, About | ✅ |
 | 3 | Active Workout (บันทึกเซ็ต, Rest Timer เบื้องหลัง) + Workout Summary | ✅ |
 | 4 | Routines & Exercise Manager, History | ✅ |
-| 5 | Analytics (กราฟ e1RM, Effective Sets รายสัปดาห์) | ⬜ |
+| 5 | Analytics (กราฟ e1RM, Effective Sets รายสัปดาห์) | ✅ |
 
 รายละเอียดแต่ละเฟส: [docs/PROGRESS.md](docs/PROGRESS.md)
 
 <img src="docs/screenshots/phase2-home.png" width="200"> <img src="docs/screenshots/phase3-workout.png" width="200"> <img src="docs/screenshots/phase3-rest-timer.png" width="200"> <img src="docs/screenshots/phase3-summary.png" width="200">
 <img src="docs/screenshots/phase4-routine-editor.png" width="200"> <img src="docs/screenshots/phase4-exercise-library.png" width="200"> <img src="docs/screenshots/phase4-session-detail.png" width="200">
+<img src="docs/screenshots/phase5-e1rm.png" width="200"> <img src="docs/screenshots/phase5-weekly-sets.png" width="200">
 
 ## Tech stack
 | ส่วน | ใช้อะไร |
@@ -39,6 +40,7 @@ app/src/main/java/com/chayakorn/workoutlog/
 │   ├── routines/             # แท็บ Routines + หน้าแก้ไขตาราง
 │   ├── exercises/            # คลังท่า + หน้าสร้าง/แก้ไขท่า
 │   ├── history/              # แท็บ History + รายละเอียดรอบซ้อม
+│   ├── analytics/            # แท็บ Analytics + กราฟ (Compose Canvas)
 │   ├── about/                # หน้า About
 │   └── common/               # ส่วนที่ใช้ร่วมกัน (ช่องตัวเลข, กล่องยืนยัน, วันที่ภาษาไทย)
 ├── timer/                    # Rest Timer: alarm + การแจ้งเตือน (ทำงานตอนล็อกจอ)
@@ -63,6 +65,8 @@ app/src/main/java/com/chayakorn/workoutlog/
     ├── RoutineEditing.kt     # ตรวจค่าเป้าหมาย, เรียงลำดับท่า
     ├── ExerciseForm.kt       # ตรวจค่าฟอร์มท่า
     ├── HistoryGrouping.kt    # จัดกลุ่มประวัติตามเดือน
+    ├── Analytics.kt          # จุดกราฟ e1RM, Effective Sets ต่อกลุ่มกล้ามเนื้อ
+    ├── ChartScale.kt         # เส้นกริดแกนกราฟ
     ├── Format.kt             # แสดงผลตัวเลข / Ghost Text
     └── Weeks.kt              # ช่วงสัปดาห์ (เริ่มวันจันทร์)
 ```

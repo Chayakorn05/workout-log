@@ -27,7 +27,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.chayakorn.workoutlog.ui.about.AboutScreen
-import com.chayakorn.workoutlog.ui.common.PlaceholderScreen
+import com.chayakorn.workoutlog.ui.analytics.AnalyticsScreen
 import com.chayakorn.workoutlog.ui.exercises.ExerciseEditorScreen
 import com.chayakorn.workoutlog.ui.exercises.ExerciseEditorViewModel
 import com.chayakorn.workoutlog.ui.exercises.ExerciseLibraryScreen
@@ -150,7 +150,7 @@ fun AppNavigation(navController: NavHostController = rememberNavController()) {
                 SessionDetailScreen(onBack = { navController.popBackStack() })
             }
             composable(Routes.ANALYTICS) {
-                PlaceholderScreen("Analytics", "กราฟ e1RM และ Effective Sets รายสัปดาห์ — จะทำในเฟส 5")
+                AnalyticsScreen()
             }
             composable(Routes.ABOUT) {
                 AboutScreen(onBack = { navController.popBackStack() })
