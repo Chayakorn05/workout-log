@@ -1,0 +1,4 @@
+<resources>
+    <!-- ธีมของระบบใช้แค่ตอนเปิดแอป หน้าจอจริงใช้ MaterialTheme ของ Compose -->
+    <style name="Theme.WorkoutLog" parent="android:Theme.Material.Light.NoActionBar" />
+</resources>
