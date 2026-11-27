@@ -12,7 +12,21 @@
 
 | หลังเฟส | เตรียมใช้งานจริง: ค่าที่กรอกไม่หาย + Migration ของฐานข้อมูล | ✅ เสร็จ |
 
+| release | เวอร์ชัน release เซ็นด้วยกุญแจของเจ้าของ + ไอคอนแอป (v1.1.0) | ✅ เสร็จ |
+
 ---
+
+## Release v1.1.0 (2026-11-27)
+- **เซ็นด้วยกุญแจ release ของเจ้าของโปรเจกต์** (`C:/Users/chaya/keys/workoutlog-release.jks`, alias `workoutlog`) · รหัสผ่านอยู่ใน `keystore.properties` ที่ไม่ขึ้น git (ดูรูปแบบใน `keystore.properties.example`)
+- release เปิด R8 ย่อโค้ด + ตัด resource → APK 1.39 MB
+- ไอคอนแอป: ดัมเบลสีเขียวมะนาวบนพื้นมืด (adaptive + monochrome)
+- ทดสอบบน emulator: ติดตั้ง → บันทึกเซ็ต → ตัวจับเวลาพัก → สรุป → History → Analytics ทำงานครบ ไม่มี crash · **ติดตั้ง release ทับตัวเองแล้วข้อมูลอยู่ครบ** ✅
+- เปลี่ยนจาก debug/preview มาเป็น release ต้องถอนแอปเก่าก่อน (กุญแจคนละตัว) ข้อมูลในเครื่องหาย 1 ครั้ง หลังจากนั้นอัปเดตทับได้ตลอด
+- อัปโหลด `WorkoutLog-1.1.0-release.apk` ขึ้น Google Drive แล้ว
+
+### ⚠️ กุญแจ release
+- ต้องสำรองไฟล์ `.jks` + รหัสผ่านไว้ที่ปลอดภัย ถ้าหาย จะอัปเดตแอปทับไม่ได้อีก (ต้องถอนแอป = ข้อมูลหาย)
+- ทุกครั้งที่ออกเวอร์ชันใหม่: เพิ่ม `versionCode` ใน `app/build.gradle.kts` แล้ว `.\gradlew.bat assembleRelease`
 
 ## build "preview" สำหรับติดตั้งลงมือถือ (2026-11-27)
 - เพิ่ม build type `preview`: R8 ย่อโค้ด + ตัด resource ที่ไม่ใช้ → APK **1.4 MB** (debug 17 MB) · เซ็นด้วยกุญแจ debug, applicationId เดิม → ติดตั้งทับเวอร์ชัน debug ได้ ข้อมูลไม่หาย

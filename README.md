@@ -12,6 +12,7 @@
 | 4 | Routines & Exercise Manager, History | ✅ |
 | 5 | Analytics (กราฟ e1RM, Effective Sets รายสัปดาห์) | ✅ |
 | – | เตรียมใช้งานจริง: ค่าที่กรอกไม่หาย + Migration ฐานข้อมูล | ✅ |
+| – | Release v1.1.0 (กุญแจของเจ้าของ + ไอคอนแอป) | ✅ |
 
 รายละเอียดแต่ละเฟส: [docs/PROGRESS.md](docs/PROGRESS.md)
 
@@ -90,7 +91,13 @@ Routine 1──* RoutineExercise *──1 Exercise 1──* SetLog *──1 Work
 .\gradlew.bat assembleDebug
 ```
 
-ไฟล์สำหรับติดตั้งลงมือถือ (ย่อโค้ดด้วย R8 ประมาณ 1.4 MB · เซ็นด้วยกุญแจ debug จึงติดตั้งทับเวอร์ชัน debug ได้โดยข้อมูลไม่หาย) อยู่ที่ `app/build/outputs/apk/preview/app-preview.apk`:
+**เวอร์ชัน release สำหรับใช้งานจริง** (เซ็นด้วยกุญแจของเจ้าของโปรเจกต์ ต้องมีไฟล์ `keystore.properties` ตามตัวอย่างใน `keystore.properties.example`) ไฟล์อยู่ที่ `app/build/outputs/apk/release/app-release.apk`:
+```powershell
+.\gradlew.bat assembleRelease
+```
+ออกเวอร์ชันใหม่ทุกครั้งให้เพิ่ม `versionCode` ใน `app/build.gradle.kts` ก่อน build
+
+ไฟล์ทดลอง preview (ย่อโค้ดด้วย R8 ประมาณ 1.4 MB · เซ็นด้วยกุญแจ debug จึงติดตั้งทับเวอร์ชัน debug ได้โดยข้อมูลไม่หาย) อยู่ที่ `app/build/outputs/apk/preview/app-preview.apk`:
 ```powershell
 .\gradlew.bat assemblePreview
 ```
