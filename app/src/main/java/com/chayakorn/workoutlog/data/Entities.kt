@@ -111,3 +111,29 @@ data class SetLog(
     val note: String = "",
     val loggedAt: Long = System.currentTimeMillis(),
 )
+
+/**
+ * ค่าที่ผู้ใช้กรอกในหน้า Active Workout ทุกแถว (รวมแถวที่ยังไม่ได้ติ๊ก)
+ * บันทึกทุกครั้งที่แก้ไข เพื่อไม่ให้ข้อมูลหายเมื่อกด back หรือแอปถูกปิดกลางคัน (requirement ข้อ 7)
+ * ถูกลบเมื่อจบหรือยกเลิกรอบ (และลบตามอัตโนมัติเมื่อรอบถูกลบ)
+ */
+@Entity(
+    tableName = "set_drafts",
+    primaryKeys = ["sessionId", "exerciseId", "position"],
+    foreignKeys = [
+        ForeignKey(WorkoutSession::class, ["id"], ["sessionId"], onDelete = ForeignKey.CASCADE),
+    ],
+    indices = [Index("sessionId")]
+)
+data class SetDraft(
+    val sessionId: Long,
+    val exerciseId: Long,
+    /** ลำดับแถวในตารางของท่านั้น เริ่มที่ 0 */
+    val position: Int,
+    val isWarmup: Boolean,
+    val weightText: String,
+    val repsText: String,
+    val rir: Double?,
+    /** id ของ SetLog ถ้าแถวนี้ติ๊กจบแล้ว */
+    val loggedSetId: Long?,
+)

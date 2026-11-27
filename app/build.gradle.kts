@@ -13,8 +13,9 @@ android {
         applicationId = "com.chayakorn.workoutlog"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.0.0"
+        versionCode = 6
+        versionName = "1.0.1"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
@@ -32,6 +33,10 @@ android {
     }
     kotlinOptions {
         jvmTarget = "17"
+    }
+    // MigrationTest อ่านไฟล์ schema ของแต่ละ version จาก app/schemas
+    sourceSets {
+        getByName("androidTest").assets.srcDir("$projectDir/schemas")
     }
     buildFeatures {
         compose = true
@@ -63,4 +68,7 @@ dependencies {
     ksp(libs.androidx.room.compiler)
 
     testImplementation(libs.junit)
+    androidTestImplementation(libs.androidx.room.testing)
+    androidTestImplementation(libs.androidx.test.junit)
+    androidTestImplementation(libs.androidx.test.runner)
 }

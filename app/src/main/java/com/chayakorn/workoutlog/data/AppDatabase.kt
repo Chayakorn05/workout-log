@@ -1,6 +1,7 @@
 package com.chayakorn.workoutlog.data
 
 import android.content.Context
+import androidx.room.AutoMigration
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
@@ -10,15 +11,19 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 /**
  * ฐานข้อมูล SQLite ในเครื่อง (ไฟล์ workout.db) ทำงานออฟไลน์ 100%
  *
- * version 2 = โครงสร้างใหม่ตาม requirement (ยกเลิกตารางของ v0.1)
- * schema ของแต่ละ version ถูก export ไว้ที่ app/schemas เพื่อใช้เขียน Migration ในอนาคต
- * ตอนนี้ยังไม่มีผู้ใช้จริง จึงใช้ fallbackToDestructiveMigration (ล้างแล้วสร้างใหม่)
- * -> ก่อนปล่อยให้คนอื่นใช้ ต้องเปลี่ยนเป็น Migration จริง ไม่งั้นข้อมูลผู้ใช้จะหาย
+ * ประวัติ version (schema ของทุก version export ไว้ที่ app/schemas):
+ *  1 = แอป v0.1 (ตาราง exercises/workout_sets แบบเก่า) -> ล้างทิ้ง ไม่ย้ายข้อมูล
+ *  2 = โครงสร้างตาม requirement (v0.2 – v1.0)
+ *  3 = เพิ่มตาราง set_drafts (ค่าที่กรอกค้างระหว่างซ้อม) -> AutoMigration 2→3 ข้อมูลเดิมอยู่ครบ
+ *
+ * กฎเมื่อแก้ Entity ในอนาคต: เพิ่ม version + เพิ่ม AutoMigration (หรือ Migration ที่เขียนเอง)
+ * + เพิ่มเทสต์ใน androidTest/MigrationTest ห้ามใช้ fallbackToDestructiveMigration กับ version ที่มีผู้ใช้แล้ว
  */
 @Database(
-    entities = [Exercise::class, Routine::class, RoutineExercise::class, WorkoutSession::class, SetLog::class],
-    version = 2,
+    entities = [Exercise::class, Routine::class, RoutineExercise::class, WorkoutSession::class, SetLog::class, SetDraft::class],
+    version = 3,
     exportSchema = true,
+    autoMigrations = [AutoMigration(from = 2, to = 3)],
 )
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
@@ -36,7 +41,8 @@ abstract class AppDatabase : RoomDatabase() {
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "workout.db")
                     .addCallback(SeedCallback)
-                    .fallbackToDestructiveMigration()
+                    // ล้างได้เฉพาะฐานข้อมูลของ v0.1 (ไม่เข้ากับโครงสร้างใหม่) version อื่นต้องมี migration
+                    .fallbackToDestructiveMigrationFrom(1)
                     .build()
                     .also { instance = it }
             }

@@ -11,6 +11,7 @@
 | 3 | Active Workout (บันทึกเซ็ต, Rest Timer เบื้องหลัง) + Workout Summary | ✅ |
 | 4 | Routines & Exercise Manager, History | ✅ |
 | 5 | Analytics (กราฟ e1RM, Effective Sets รายสัปดาห์) | ✅ |
+| – | เตรียมใช้งานจริง: ค่าที่กรอกไม่หาย + Migration ฐานข้อมูล | ✅ |
 
 รายละเอียดแต่ละเฟส: [docs/PROGRESS.md](docs/PROGRESS.md)
 
@@ -45,13 +46,14 @@ app/src/main/java/com/chayakorn/workoutlog/
 │   └── common/               # ส่วนที่ใช้ร่วมกัน (ช่องตัวเลข, กล่องยืนยัน, วันที่ภาษาไทย)
 ├── timer/                    # Rest Timer: alarm + การแจ้งเตือน (ทำงานตอนล็อกจอ)
 ├── data/                     # ฐานข้อมูล
-│   ├── Entities.kt           # Exercise, Routine, RoutineExercise, WorkoutSession, SetLog
+│   ├── Entities.kt           # Exercise, Routine, RoutineExercise, WorkoutSession, SetLog, SetDraft
 │   ├── MuscleGroup.kt        # กลุ่มกล้ามเนื้อ (ใช้นับ Effective Sets)
 │   ├── Relations.kt          # ผลลัพธ์ query แบบ join
 │   ├── ExerciseDao.kt        # คลังท่า
 │   ├── RoutineDao.kt         # ตารางฝึก
 │   ├── SessionDao.kt         # รอบการซ้อม + เซ็ต
 │   ├── SeedData.kt           # ตาราง "Full Body (Science-Based)" 14 ท่า
+│   ├── DraftStore.kt         # บันทึกค่าที่กรอกค้างระหว่างซ้อม (ตามลำดับ ไม่หายเมื่อกด back)
 │   ├── Converters.kt
 │   └── AppDatabase.kt
 └── domain/                   # ตรรกะล้วน ไม่ขึ้นกับ Android (เทสต์ง่าย)
@@ -67,6 +69,7 @@ app/src/main/java/com/chayakorn/workoutlog/
     ├── HistoryGrouping.kt    # จัดกลุ่มประวัติตามเดือน
     ├── Analytics.kt          # จุดกราฟ e1RM, Effective Sets ต่อกลุ่มกล้ามเนื้อ
     ├── ChartScale.kt         # เส้นกริดแกนกราฟ
+    ├── DraftRestore.kt       # กู้คืนแถวที่กรอกค้างไว้
     ├── Format.kt             # แสดงผลตัวเลข / Ghost Text
     └── Weeks.kt              # ช่วงสัปดาห์ (เริ่มวันจันทร์)
 ```
@@ -88,4 +91,9 @@ Routine 1──* RoutineExercise *──1 Exercise 1──* SetLog *──1 Work
 ```
 ```powershell
 .\gradlew.bat testDebugUnitTest
+```
+
+ทดสอบ Migration ของฐานข้อมูล (ต้องเปิด emulator หรือต่อมือถือ · เทสต์จะถอนแอปออกหลังรันเสร็จ):
+```powershell
+.\gradlew.bat connectedDebugAndroidTest
 ```

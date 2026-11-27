@@ -3,6 +3,8 @@ package com.chayakorn.workoutlog.data
 import androidx.room.Dao
 import androidx.room.Delete
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Transaction
 import androidx.room.Query
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
@@ -74,6 +76,29 @@ interface SessionDao {
 
     @Query("SELECT COUNT(*) FROM workout_sessions WHERE endedAt IS NOT NULL AND startedAt >= :from AND startedAt < :to")
     fun observeFinishedSessionCount(from: Long, to: Long): Flow<Int>
+
+    // ---------- เซ็ต ----------
+
+    // ---------- ค่าที่กรอกค้างไว้ (draft) ----------
+
+    @Query("SELECT * FROM set_drafts WHERE sessionId = :sessionId ORDER BY exerciseId, position")
+    suspend fun getDrafts(sessionId: Long): List<SetDraft>
+
+    /** แทนที่แถวทั้งหมดของท่านี้ในรอบนี้ */
+    @Transaction
+    suspend fun replaceDrafts(sessionId: Long, exerciseId: Long, drafts: List<SetDraft>) {
+        deleteDrafts(sessionId, exerciseId)
+        insertDrafts(drafts)
+    }
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertDrafts(drafts: List<SetDraft>)
+
+    @Query("DELETE FROM set_drafts WHERE sessionId = :sessionId AND exerciseId = :exerciseId")
+    suspend fun deleteDrafts(sessionId: Long, exerciseId: Long)
+
+    @Query("DELETE FROM set_drafts WHERE sessionId = :sessionId")
+    suspend fun clearDrafts(sessionId: Long)
 
     // ---------- เซ็ต ----------
 
