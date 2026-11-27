@@ -12,3 +12,5 @@
 *.aab
 *.keystore
 *.jks
+# รหัสผ่านกุญแจ release ห้ามขึ้น git
+keystore.properties

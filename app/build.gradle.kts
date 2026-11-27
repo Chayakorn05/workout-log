@@ -1,9 +1,18 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp) // KSP ใช้สร้างโค้ดของ Room ให้อัตโนมัติตอน build
 }
+
+/*
+ * กุญแจ release อ่านจากไฟล์ keystore.properties ที่ root ของโปรเจกต์ (ไม่ขึ้น git)
+ * ดูตัวอย่างใน keystore.properties.example · ถ้าไม่มีไฟล์ จะ build release ไม่ได้ แต่ debug/preview ใช้ได้ตามปกติ
+ */
+val keystoreFile = rootProject.file("keystore.properties")
+val keystoreProps = Properties().apply { if (keystoreFile.exists()) keystoreFile.inputStream().use(::load) }
 
 android {
     namespace = "com.chayakorn.workoutlog"
@@ -13,14 +22,28 @@ android {
         applicationId = "com.chayakorn.workoutlog"
         minSdk = 26
         targetSdk = 35
-        versionCode = 6
-        versionName = "1.0.1"
+        versionCode = 7
+        versionName = "1.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        if (keystoreFile.exists()) {
+            create("release") {
+                storeFile = file(keystoreProps.getProperty("storeFile"))
+                storePassword = keystoreProps.getProperty("storePassword")
+                keyAlias = keystoreProps.getProperty("keyAlias")
+                keyPassword = keystoreProps.getProperty("keyPassword")
+            }
+        }
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // ใช้ R8 แบบเดียวกับ preview (ทดสอบแล้วว่าทำงานครบ)
+            isMinifyEnabled = true
+            isShrinkResources = true
+            signingConfig = signingConfigs.findByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

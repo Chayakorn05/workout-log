@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- พื้นหลังไอคอนแอป ตรงกับพื้นหลังธีมมืด -->
+    <color name="ic_launcher_background">#16191E</color>
+</resources>
