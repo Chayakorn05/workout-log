@@ -1,0 +1,7 @@
+<resources>
+    <!-- Android 12+: หน้า splash ตอนเปิดแอปให้เป็นพื้นมืด ไม่กระพริบขาว -->
+    <style name="Theme.WorkoutLog" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#0E1013</item>
+        <item name="android:windowSplashScreenBackground">#0E1013</item>
+    </style>
+</resources>

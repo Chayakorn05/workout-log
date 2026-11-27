@@ -1,0 +1,77 @@
+package com.chayakorn.workoutlog.ui.theme
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+/*
+ * ธีมมืดเป็นค่าเริ่มต้น (requirement ข้อ 1)
+ * คอนทราสต์สูง ตัวอักษรใหญ่กว่าค่าปกติ อ่านง่ายในยิมแม้ตอนเหนื่อย
+ */
+
+private val Lime = Color(0xFFB4F05A)
+private val LimeDark = Color(0xFF26360C)
+private val Teal = Color(0xFF5ED6C4)
+private val Background = Color(0xFF0E1013)
+private val Surface = Color(0xFF16191E)
+private val SurfaceHigh = Color(0xFF20242B)
+private val OnSurface = Color(0xFFECEEF1)
+private val OnSurfaceMuted = Color(0xFFA3A9B3)
+private val Outline = Color(0xFF3A4048)
+
+private val WorkoutDarkColors = darkColorScheme(
+    primary = Lime,
+    onPrimary = Color(0xFF101A00),
+    primaryContainer = LimeDark,
+    onPrimaryContainer = Lime,
+    secondary = Teal,
+    onSecondary = Color(0xFF00201C),
+    // ใช้เป็นพื้นหลังแท็บที่เลือกอยู่ใน Bottom Navigation
+    secondaryContainer = LimeDark,
+    onSecondaryContainer = Lime,
+    background = Background,
+    onBackground = OnSurface,
+    surface = Surface,
+    onSurface = OnSurface,
+    surfaceVariant = SurfaceHigh,
+    onSurfaceVariant = OnSurfaceMuted,
+    surfaceContainer = Surface,
+    surfaceContainerHigh = SurfaceHigh,
+    surfaceContainerHighest = Color(0xFF2A2F37),
+    outline = Outline,
+    outlineVariant = Color(0xFF2A2F37),
+    error = Color(0xFFFF8A80),
+)
+
+private val base = Typography()
+
+/** ขยายตัวอักษรขึ้นจากค่าปกติประมาณ 10–15% */
+private val WorkoutTypography = Typography(
+    displaySmall = base.displaySmall.copy(fontWeight = FontWeight.Bold),
+    headlineMedium = base.headlineMedium.copy(fontWeight = FontWeight.Bold),
+    headlineSmall = base.headlineSmall.copy(fontSize = 26.sp, lineHeight = 34.sp, fontWeight = FontWeight.SemiBold),
+    titleLarge = base.titleLarge.copy(fontSize = 24.sp, lineHeight = 32.sp, fontWeight = FontWeight.SemiBold),
+    titleMedium = base.titleMedium.copy(fontSize = 18.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold),
+    bodyLarge = base.bodyLarge.copy(fontSize = 18.sp, lineHeight = 26.sp),
+    bodyMedium = base.bodyMedium.copy(fontSize = 16.sp, lineHeight = 24.sp),
+    bodySmall = base.bodySmall.copy(fontSize = 14.sp, lineHeight = 20.sp),
+    labelLarge = base.labelLarge.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
+)
+
+/** ขนาดมาตรฐานที่ใช้ร่วมกันทั้งแอป */
+object Dimens {
+    val ScreenPadding = 16.dp
+    /** ปุ่มหลักขนาดใหญ่ กดง่ายด้วยนิ้วโป้ง */
+    val BigButtonHeight = 72.dp
+    val CardSpacing = 12.dp
+}
+
+@Composable
+fun WorkoutTheme(content: @Composable () -> Unit) {
+    MaterialTheme(colorScheme = WorkoutDarkColors, typography = WorkoutTypography, content = content)
+}

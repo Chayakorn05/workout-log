@@ -7,12 +7,14 @@
 | เฟส | งาน | สถานะ |
 |---|---|---|
 | 1 | ฐานข้อมูลใหม่ · ข้อมูลตั้งต้น 14 ท่า · สูตรคำนวณ + unit test | ✅ |
-| 2 | โครงแอป: ธีมมืด, Bottom Nav 4 แท็บ, Home, About | ⬜ |
+| 2 | โครงแอป: ธีมมืด, Bottom Nav 4 แท็บ, Home, About | ✅ |
 | 3 | Active Workout (บันทึกเซ็ต, Rest Timer เบื้องหลัง) + Workout Summary | ⬜ |
 | 4 | Routines & Exercise Manager, History | ⬜ |
 | 5 | Analytics (กราฟ e1RM, Effective Sets รายสัปดาห์) | ⬜ |
 
-ตอนนี้หน้าจอยังเป็นหน้าชั่วคราวที่แสดงตารางฝึกตั้งต้นเท่านั้น
+รายละเอียดแต่ละเฟส: [docs/PROGRESS.md](docs/PROGRESS.md)
+
+<img src="docs/screenshots/phase2-home.png" width="240"> <img src="docs/screenshots/phase2-about.png" width="240">
 
 ## Tech stack
 | ส่วน | ใช้อะไร |
@@ -27,6 +29,12 @@
 ```
 app/src/main/java/com/chayakorn/workoutlog/
 ├── MainActivity.kt
+├── ui/
+│   ├── theme/Theme.kt        # ธีมมืด, ตัวอักษร, ขนาดมาตรฐาน
+│   ├── navigation/           # Bottom Nav 4 แท็บ + routes
+│   ├── home/                 # หน้า Home + HomeViewModel
+│   ├── about/                # หน้า About
+│   └── common/               # หน้าชั่วคราวของแท็บที่ยังไม่ได้ทำ
 ├── data/                     # ฐานข้อมูล
 │   ├── Entities.kt           # Exercise, Routine, RoutineExercise, WorkoutSession, SetLog
 │   ├── MuscleGroup.kt        # กลุ่มกล้ามเนื้อ (ใช้นับ Effective Sets)
@@ -40,6 +48,7 @@ app/src/main/java/com/chayakorn/workoutlog/
 └── domain/                   # ตรรกะล้วน ไม่ขึ้นกับ Android (เทสต์ง่าย)
     ├── WorkoutMath.kt        # e1RM (Epley), Volume, Effective Sets
     ├── DoubleProgression.kt  # แนะนำเพิ่ม/คงน้ำหนัก
+    ├── ProgressionAlerts.kt  # รายการท่าพร้อมเพิ่มน้ำหนัก (หน้า Home)
     ├── PersonalRecords.kt    # หา New PR
     ├── Format.kt             # แสดงผลตัวเลข / Ghost Text
     └── Weeks.kt              # ช่วงสัปดาห์ (เริ่มวันจันทร์)

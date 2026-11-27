@@ -1,4 +1,6 @@
 <resources>
-    <!-- ธีมของระบบใช้แค่ตอนเปิดแอป หน้าจอจริงใช้ MaterialTheme ของ Compose -->
-    <style name="Theme.WorkoutLog" parent="android:Theme.Material.NoActionBar" />
+    <!-- ธีมของระบบใช้แค่ตอนเปิดแอป (สีพื้นก่อน Compose วาด) ให้ตรงกับพื้นหลังของ WorkoutTheme -->
+    <style name="Theme.WorkoutLog" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#0E1013</item>
+    </style>
 </resources>

@@ -1,0 +1,71 @@
+package com.chayakorn.workoutlog.ui.home
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.chayakorn.workoutlog.data.AppDatabase
+import com.chayakorn.workoutlog.data.Routine
+import com.chayakorn.workoutlog.domain.ProgressionAlert
+import com.chayakorn.workoutlog.domain.ProgressionAlerts
+import com.chayakorn.workoutlog.domain.Weeks
+import com.chayakorn.workoutlog.domain.WorkoutMath
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.stateIn
+
+data class HomeUiState(
+    val isLoading: Boolean = true,
+    val routine: Routine? = null,
+    val exerciseCount: Int = 0,
+    val sessionsThisWeek: Int = 0,
+    val effectiveSetsThisWeek: Int = 0,
+    val alerts: List<ProgressionAlert> = emptyList(),
+)
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class HomeViewModel(app: Application) : AndroidViewModel(app) {
+
+    private val db = AppDatabase.get(app)
+    private val routineDao = db.routineDao()
+    private val sessionDao = db.sessionDao()
+
+    /** สัปดาห์ปัจจุบัน (จันทร์–อาทิตย์) */
+    private val week = Weeks.weekOf(System.currentTimeMillis())
+
+    private val activeRoutine = routineDao.observeActiveRoutine()
+
+    private val routineItems = activeRoutine.flatMapLatest { routine ->
+        routine?.let { routineDao.observeRoutineExercises(it.id) } ?: flowOf(emptyList())
+    }
+
+    private val sessionsThisWeek = sessionDao.observeFinishedSessionCount(week.startMillis, week.endMillis)
+
+    private val effectiveSetsThisWeek = sessionDao.observeWorkingSetsInRange(week.startMillis, week.endMillis)
+        .map { rows -> rows.count { WorkoutMath.isEffective(it.set) } }
+
+    /** คำนวณใหม่ทุกครั้งที่ตารางฝึกเปลี่ยน หรือมีรอบซ้อมจบเพิ่ม */
+    private val alerts = combine(routineItems, sessionDao.observeFinishedSessions()) { items, _ -> items }
+        .mapLatest { items ->
+            val lastSets = items.associate { it.exercise.id to sessionDao.getLastSessionSets(it.exercise.id) }
+            ProgressionAlerts.build(items, lastSets)
+        }
+
+    val uiState: StateFlow<HomeUiState> = combine(
+        activeRoutine, routineItems, sessionsThisWeek, effectiveSetsThisWeek, alerts,
+    ) { routine, items, sessions, effective, alertList ->
+        HomeUiState(
+            isLoading = false,
+            routine = routine,
+            exerciseCount = items.size,
+            sessionsThisWeek = sessions,
+            effectiveSetsThisWeek = effective,
+            alerts = alertList,
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
+}
