@@ -21,3 +21,25 @@ data class SetWithGroup(
     val secondaryGroup: MuscleGroup?,
     val sessionStartedAt: Long,
 )
+
+/** ตารางฝึก + จำนวนท่า (หน้า Routines) */
+data class RoutineSummary(
+    @Embedded val routine: Routine,
+    val exerciseCount: Int,
+)
+
+/** 1 รอบในหน้า History */
+data class SessionListItem(
+    @Embedded val session: WorkoutSession,
+    val routineName: String?,
+    val workingSets: Int,
+    val exerciseCount: Int,
+    val volumeKg: Double,
+)
+
+/** เซ็ต + ชื่อท่า (หน้ารายละเอียดประวัติ) */
+data class SetWithExerciseName(
+    @Embedded val set: SetLog,
+    val exerciseName: String,
+    val position: Int?,
+)

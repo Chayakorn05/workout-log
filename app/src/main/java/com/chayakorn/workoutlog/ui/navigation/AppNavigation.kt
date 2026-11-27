@@ -28,7 +28,16 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.chayakorn.workoutlog.ui.about.AboutScreen
 import com.chayakorn.workoutlog.ui.common.PlaceholderScreen
+import com.chayakorn.workoutlog.ui.exercises.ExerciseEditorScreen
+import com.chayakorn.workoutlog.ui.exercises.ExerciseEditorViewModel
+import com.chayakorn.workoutlog.ui.exercises.ExerciseLibraryScreen
+import com.chayakorn.workoutlog.ui.history.HistoryScreen
+import com.chayakorn.workoutlog.ui.history.SessionDetailScreen
+import com.chayakorn.workoutlog.ui.history.SessionDetailViewModel
 import com.chayakorn.workoutlog.ui.home.HomeScreen
+import com.chayakorn.workoutlog.ui.routines.RoutineEditorScreen
+import com.chayakorn.workoutlog.ui.routines.RoutineEditorViewModel
+import com.chayakorn.workoutlog.ui.routines.RoutinesScreen
 import com.chayakorn.workoutlog.ui.summary.SummaryScreen
 import com.chayakorn.workoutlog.ui.summary.SummaryViewModel
 import com.chayakorn.workoutlog.ui.workout.ActiveWorkoutScreen
@@ -44,7 +53,16 @@ object Routes {
     const val ACTIVE_WORKOUT = "workout/{sessionId}"
     const val SUMMARY = "summary/{sessionId}"
 
+    const val ROUTINE_EDITOR = "routine/{routineId}"
+    const val EXERCISE_LIBRARY = "exercises"
+    const val EXERCISE_EDITOR = "exercise/{exerciseId}"
+    const val SESSION_DETAIL = "history/{sessionId}"
+
     fun activeWorkout(sessionId: Long) = "workout/$sessionId"
+    fun routineEditor(routineId: Long) = "routine/$routineId"
+    /** exerciseId = 0 คือสร้างท่าใหม่ */
+    fun exerciseEditor(exerciseId: Long = 0) = "exercise/$exerciseId"
+    fun sessionDetail(sessionId: Long) = "history/$sessionId"
     fun summary(sessionId: Long) = "summary/$sessionId"
 }
 
@@ -95,10 +113,41 @@ fun AppNavigation(navController: NavHostController = rememberNavController()) {
                 )
             }
             composable(Routes.ROUTINES) {
-                PlaceholderScreen("Routines", "จัดการตารางฝึกและคลังท่า — จะทำในเฟส 4")
+                RoutinesScreen(
+                    onOpenRoutine = { id -> navController.navigate(Routes.routineEditor(id)) },
+                    onOpenLibrary = { navController.navigate(Routes.EXERCISE_LIBRARY) },
+                )
+            }
+            composable(
+                Routes.ROUTINE_EDITOR,
+                arguments = listOf(navArgument(RoutineEditorViewModel.ARG_ROUTINE_ID) { type = NavType.LongType }),
+            ) {
+                RoutineEditorScreen(
+                    onBack = { navController.popBackStack() },
+                    onCreateExercise = { navController.navigate(Routes.exerciseEditor()) },
+                )
+            }
+            composable(Routes.EXERCISE_LIBRARY) {
+                ExerciseLibraryScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenExercise = { id -> navController.navigate(Routes.exerciseEditor(id)) },
+                    onCreateExercise = { navController.navigate(Routes.exerciseEditor()) },
+                )
+            }
+            composable(
+                Routes.EXERCISE_EDITOR,
+                arguments = listOf(navArgument(ExerciseEditorViewModel.ARG_EXERCISE_ID) { type = NavType.LongType }),
+            ) {
+                ExerciseEditorScreen(onDone = { navController.popBackStack() })
             }
             composable(Routes.HISTORY) {
-                PlaceholderScreen("History", "ประวัติการซ้อมย้อนหลัง — จะทำในเฟส 4")
+                HistoryScreen(onOpenSession = { id -> navController.navigate(Routes.sessionDetail(id)) })
+            }
+            composable(
+                Routes.SESSION_DETAIL,
+                arguments = listOf(navArgument(SessionDetailViewModel.ARG_SESSION_ID) { type = NavType.LongType }),
+            ) {
+                SessionDetailScreen(onBack = { navController.popBackStack() })
             }
             composable(Routes.ANALYTICS) {
                 PlaceholderScreen("Analytics", "กราฟ e1RM และ Effective Sets รายสัปดาห์ — จะทำในเฟส 5")

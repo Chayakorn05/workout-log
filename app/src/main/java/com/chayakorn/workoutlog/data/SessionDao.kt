@@ -38,6 +38,40 @@ interface SessionDao {
     @Query("SELECT * FROM workout_sessions WHERE endedAt IS NOT NULL ORDER BY startedAt DESC")
     fun observeFinishedSessions(): Flow<List<WorkoutSession>>
 
+    /** รายการประวัติพร้อมสรุปของแต่ละรอบ (ใหม่สุดก่อน) */
+    @Query(
+        """
+        SELECT ws.*, r.name AS routineName,
+            (SELECT COUNT(*) FROM set_logs s WHERE s.sessionId = ws.id AND s.isWarmup = 0) AS workingSets,
+            (SELECT COUNT(DISTINCT s.exerciseId) FROM set_logs s WHERE s.sessionId = ws.id) AS exerciseCount,
+            (SELECT COALESCE(SUM(s.weightKg * s.reps), 0) FROM set_logs s WHERE s.sessionId = ws.id AND s.isWarmup = 0) AS volumeKg
+        FROM workout_sessions ws LEFT JOIN routines r ON r.id = ws.routineId
+        WHERE ws.endedAt IS NOT NULL
+        ORDER BY ws.startedAt DESC
+        """
+    )
+    fun observeHistory(): Flow<List<SessionListItem>>
+
+    @Query("SELECT * FROM workout_sessions WHERE id = :id")
+    fun observeSession(id: Long): Flow<WorkoutSession?>
+
+    @Query("UPDATE workout_sessions SET notes = :notes WHERE id = :id")
+    suspend fun updateNotes(id: Long, notes: String)
+
+    /** เซ็ตของรอบนี้พร้อมชื่อท่า เรียงตามลำดับท่าในตาราง (หน้า History รายละเอียด) */
+    @Query(
+        """
+        SELECT s.*, e.name AS exerciseName, re.position AS position
+        FROM set_logs s
+        JOIN exercises e ON e.id = s.exerciseId
+        JOIN workout_sessions ws ON ws.id = s.sessionId
+        LEFT JOIN routine_exercises re ON re.routineId = ws.routineId AND re.exerciseId = s.exerciseId
+        WHERE s.sessionId = :sessionId
+        ORDER BY COALESCE(re.position, 9999), e.name, s.setOrder
+        """
+    )
+    fun observeSetsWithNames(sessionId: Long): Flow<List<SetWithExerciseName>>
+
     @Query("SELECT COUNT(*) FROM workout_sessions WHERE endedAt IS NOT NULL AND startedAt >= :from AND startedAt < :to")
     fun observeFinishedSessionCount(from: Long, to: Long): Flow<Int>
 

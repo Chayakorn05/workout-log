@@ -15,6 +15,18 @@ interface RoutineDao {
     @Query("SELECT * FROM routines ORDER BY name COLLATE NOCASE")
     fun observeRoutines(): Flow<List<Routine>>
 
+    /** รายการตารางฝึก + จำนวนท่า (ตารางหลักขึ้นก่อน) */
+    @Query(
+        """
+        SELECT r.*, (SELECT COUNT(*) FROM routine_exercises re WHERE re.routineId = r.id) AS exerciseCount
+        FROM routines r ORDER BY r.isActive DESC, r.name COLLATE NOCASE
+        """
+    )
+    fun observeRoutineSummaries(): Flow<List<RoutineSummary>>
+
+    @Query("SELECT * FROM routines WHERE id = :id")
+    fun observeRoutine(id: Long): Flow<Routine?>
+
     @Query("SELECT * FROM routines WHERE isActive = 1 LIMIT 1")
     fun observeActiveRoutine(): Flow<Routine?>
 
@@ -58,6 +70,16 @@ interface RoutineDao {
 
     @Update
     suspend fun updateRoutineExercises(items: List<RoutineExercise>)
+
+    @Update
+    suspend fun updateRoutineExercise(item: RoutineExercise)
+
+    @Query("SELECT COALESCE(MAX(position), 0) FROM routine_exercises WHERE routineId = :routineId")
+    suspend fun maxPosition(routineId: Long): Int
+
+    /** เอาท่านี้ออกจากทุกตาราง (ใช้ตอน archive ท่า) */
+    @Query("DELETE FROM routine_exercises WHERE exerciseId = :exerciseId")
+    suspend fun removeExerciseFromAllRoutines(exerciseId: Long)
 
     @Delete
     suspend fun deleteRoutineExercise(item: RoutineExercise)

@@ -1,0 +1,45 @@
+package com.chayakorn.workoutlog.domain
+
+import com.chayakorn.workoutlog.data.Exercise
+import com.chayakorn.workoutlog.data.MuscleGroup
+
+/** ฟอร์มสร้าง/แก้ไขท่าในคลัง (ยังไม่ได้ตรวจ) */
+data class ExerciseForm(
+    val name: String = "",
+    val targetMuscle: String = "",
+    val primaryGroup: MuscleGroup? = null,
+    val equipment: String = "",
+    val increment: String = "2.5",
+    val rest: String = "90",
+    val formNotes: String = "",
+) {
+    /** คืน (ท่าที่สร้างจากฟอร์ม, null) หรือ (null, ข้อความผิดพลาด)  base = ท่าเดิมถ้าเป็นการแก้ไข */
+    fun validate(base: Exercise? = null): Pair<Exercise?, String?> {
+        val n = name.trim()
+        val inc = increment.trim().replace(',', '.').toDoubleOrNull()
+        val restSec = rest.trim().toIntOrNull()
+        val error = when {
+            n.isEmpty() -> "กรุณาใส่ชื่อท่า"
+            n.length > 60 -> "ชื่อท่ายาวเกินไป"
+            primaryGroup == null -> "กรุณาเลือกกลุ่มกล้ามเนื้อหลัก"
+            inc == null || !inc.isFinite() || inc <= 0 || inc > 50 -> "น้ำหนักที่เพิ่มต่อรอบต้องมากกว่า 0 และไม่เกิน 50 kg"
+            restSec == null || restSec !in 0..900 -> "เวลาพักต้องอยู่ระหว่าง 0–900 วินาที"
+            else -> null
+        }
+        if (error != null) return null to error
+        val muscle = targetMuscle.trim().ifEmpty { primaryGroup!!.displayName }
+        val exercise = (base ?: Exercise(name = n, targetMuscle = muscle, primaryGroup = primaryGroup!!, defaultIncrementKg = inc!!, defaultRestSeconds = restSec!!))
+            .copy(
+                name = n, targetMuscle = muscle, primaryGroup = primaryGroup!!, equipment = equipment.trim(),
+                defaultIncrementKg = inc!!, defaultRestSeconds = restSec!!, formNotes = formNotes.trim(),
+            )
+        return exercise to null
+    }
+
+    companion object {
+        fun from(e: Exercise) = ExerciseForm(
+            name = e.name, targetMuscle = e.targetMuscle, primaryGroup = e.primaryGroup, equipment = e.equipment,
+            increment = Format.kg(e.defaultIncrementKg), rest = e.defaultRestSeconds.toString(), formNotes = e.formNotes,
+        )
+    }
+}
