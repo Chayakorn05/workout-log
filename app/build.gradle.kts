@@ -26,6 +26,19 @@ android {
                 "proguard-rules.pro"
             )
         }
+        // เวอร์ชันสำหรับติดตั้งลงมือถือก่อนมีกุญแจ release: ย่อโค้ดด้วย R8 (ไฟล์เล็กและเร็วกว่า debug)
+        // แต่เซ็นด้วยกุญแจ debug และใช้ applicationId เดิม จึงติดตั้งทับเวอร์ชัน debug ได้โดยข้อมูลไม่หาย
+        create("preview") {
+            initWith(getByName("debug"))
+            isDebuggable = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+            matchingFallbacks += listOf("debug")
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

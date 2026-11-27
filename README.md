@@ -89,6 +89,12 @@ Routine 1──* RoutineExercise *──1 Exercise 1──* SetLog *──1 Work
 ```powershell
 .\gradlew.bat assembleDebug
 ```
+
+ไฟล์สำหรับติดตั้งลงมือถือ (ย่อโค้ดด้วย R8 ประมาณ 1.4 MB · เซ็นด้วยกุญแจ debug จึงติดตั้งทับเวอร์ชัน debug ได้โดยข้อมูลไม่หาย) อยู่ที่ `app/build/outputs/apk/preview/app-preview.apk`:
+```powershell
+.\gradlew.bat assemblePreview
+```
+> ยังไม่ใช่ release จริง: ก่อนใช้งานระยะยาวหรือแจกคนอื่น ควรสร้างกุญแจ release ของตัวเอง (เปลี่ยนกุญแจภายหลังต้องถอนแอปเก่า = ข้อมูลหาย)
 ```powershell
 .\gradlew.bat testDebugUnitTest
 ```
