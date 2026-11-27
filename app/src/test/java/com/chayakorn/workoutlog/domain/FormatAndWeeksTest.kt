@@ -1,0 +1,39 @@
+package com.chayakorn.workoutlog.domain
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import java.time.LocalDateTime
+import java.time.ZoneId
+
+class FormatAndWeeksTest {
+
+    @Test fun `kg formatting drops trailing zeros`() {
+        assertEquals("60", Format.kg(60.0))
+        assertEquals("62.5", Format.kg(62.5))
+        assertEquals("61.25", Format.kg(61.25))
+        assertEquals("0", Format.kg(0.0))
+    }
+
+    @Test fun `rir 3 or more shows as 3+`() {
+        assertEquals("0", Format.rir(0.0))
+        assertEquals("1.5", Format.rir(1.5))
+        assertEquals("3+", Format.rir(3.0))
+    }
+
+    @Test fun `previous ghost text`() {
+        assertEquals("60kg x 8 @2RIR", Format.previous(working(60.0, 8, 2.0)))
+        assertEquals("62.5kg x 6", Format.previous(working(62.5, 6, null)))
+    }
+
+    @Test fun `week starts Monday midnight`() {
+        val zone = ZoneId.of("Asia/Bangkok")
+        // 27 พ.ย. 2026 เป็นวันศุกร์ -> สัปดาห์คือ จ. 23 ถึงก่อน จ. 30
+        val friday = LocalDateTime.of(2026, 11, 27, 21, 30).atZone(zone).toInstant().toEpochMilli()
+        val range = Weeks.weekOf(friday, zone)
+        assertEquals(LocalDateTime.of(2026, 11, 23, 0, 0).atZone(zone).toInstant().toEpochMilli(), range.startMillis)
+        assertEquals(LocalDateTime.of(2026, 11, 30, 0, 0).atZone(zone).toInstant().toEpochMilli(), range.endMillis)
+
+        // วันจันทร์ 00:00 พอดี เป็นวันแรกของสัปดาห์นั้น
+        assertEquals(range.endMillis, Weeks.weekOf(range.endMillis, zone).startMillis)
+    }
+}

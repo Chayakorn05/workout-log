@@ -1,0 +1,110 @@
+package com.chayakorn.workoutlog.data
+
+import androidx.room.Dao
+import androidx.room.Delete
+import androidx.room.Insert
+import androidx.room.Query
+import androidx.room.Update
+import kotlinx.coroutines.flow.Flow
+
+/** ประวัติการเล่นจริง: รอบการซ้อมและเซ็ต */
+@Dao
+interface SessionDao {
+
+    // ---------- รอบการซ้อม ----------
+
+    @Insert
+    suspend fun insertSession(session: WorkoutSession): Long
+
+    @Update
+    suspend fun updateSession(session: WorkoutSession)
+
+    @Delete
+    suspend fun deleteSession(session: WorkoutSession)
+
+    @Query("SELECT * FROM workout_sessions WHERE id = :id")
+    suspend fun getSession(id: Long): WorkoutSession?
+
+    /** รอบที่ยังไม่จบ (ใช้กู้คืนเมื่อเปิดแอปใหม่หลังแอปถูกปิดกลางคัน) */
+    @Query("SELECT * FROM workout_sessions WHERE endedAt IS NULL ORDER BY startedAt DESC LIMIT 1")
+    fun observeUnfinishedSession(): Flow<WorkoutSession?>
+
+    @Query("UPDATE workout_sessions SET endedAt = :endedAt WHERE id = :id")
+    suspend fun finishSession(id: Long, endedAt: Long)
+
+    @Query("SELECT * FROM workout_sessions WHERE endedAt IS NOT NULL ORDER BY startedAt DESC")
+    fun observeFinishedSessions(): Flow<List<WorkoutSession>>
+
+    @Query("SELECT COUNT(*) FROM workout_sessions WHERE endedAt IS NOT NULL AND startedAt >= :from AND startedAt < :to")
+    fun observeFinishedSessionCount(from: Long, to: Long): Flow<Int>
+
+    // ---------- เซ็ต ----------
+
+    /** บันทึกทันทีเมื่อกดติ๊กจบเซ็ต */
+    @Insert
+    suspend fun insertSet(set: SetLog): Long
+
+    @Update
+    suspend fun updateSet(set: SetLog)
+
+    @Delete
+    suspend fun deleteSet(set: SetLog)
+
+    @Query("SELECT * FROM set_logs WHERE sessionId = :sessionId ORDER BY exerciseId, setOrder")
+    fun observeSetsForSession(sessionId: Long): Flow<List<SetLog>>
+
+    @Query("SELECT * FROM set_logs WHERE sessionId = :sessionId ORDER BY exerciseId, setOrder")
+    suspend fun getSetsForSession(sessionId: Long): List<SetLog>
+
+    /**
+     * เซ็ตทั้งหมดของท่านี้จาก "รอบล่าสุดที่จบแล้ว" ที่มีท่านี้
+     * ใช้กับ Ghost Text (Previous) และ Double Progression
+     * excludeSessionId: ไม่นับรอบนี้ (เช่น รอบที่เพิ่งจบ ตอนทำหน้า Summary)
+     */
+    @Query(
+        """
+        SELECT * FROM set_logs
+        WHERE exerciseId = :exerciseId AND sessionId = (
+            SELECT ws.id FROM workout_sessions ws
+            WHERE ws.endedAt IS NOT NULL AND ws.id != :excludeSessionId
+              AND EXISTS (SELECT 1 FROM set_logs s WHERE s.sessionId = ws.id AND s.exerciseId = :exerciseId)
+            ORDER BY ws.startedAt DESC LIMIT 1
+        )
+        ORDER BY setOrder
+        """
+    )
+    suspend fun getLastSessionSets(exerciseId: Long, excludeSessionId: Long = -1): List<SetLog>
+
+    /** Working sets ทั้งหมดในอดีตของท่านี้ (ใช้หา PR) */
+    @Query(
+        """
+        SELECT s.* FROM set_logs s JOIN workout_sessions ws ON ws.id = s.sessionId
+        WHERE s.exerciseId = :exerciseId AND s.isWarmup = 0
+          AND ws.endedAt IS NOT NULL AND ws.id != :excludeSessionId
+        """
+    )
+    suspend fun getWorkingSetHistory(exerciseId: Long, excludeSessionId: Long = -1): List<SetLog>
+
+    /** Working sets ของท่านี้ทั้งหมดเรียงตามเวลา (กราฟ e1RM) */
+    @Query(
+        """
+        SELECT s.* FROM set_logs s JOIN workout_sessions ws ON ws.id = s.sessionId
+        WHERE s.exerciseId = :exerciseId AND s.isWarmup = 0 AND ws.endedAt IS NOT NULL
+        ORDER BY ws.startedAt, s.setOrder
+        """
+    )
+    fun observeWorkingSetHistory(exerciseId: Long): Flow<List<SetLog>>
+
+    /** Working sets ในช่วงเวลา [from, to) จากรอบที่จบแล้ว พร้อมกลุ่มกล้ามเนื้อ (สรุปรายสัปดาห์) */
+    @Query(
+        """
+        SELECT s.*, e.primaryGroup AS primaryGroup, e.secondaryGroup AS secondaryGroup, ws.startedAt AS sessionStartedAt
+        FROM set_logs s
+        JOIN workout_sessions ws ON ws.id = s.sessionId
+        JOIN exercises e ON e.id = s.exerciseId
+        WHERE s.isWarmup = 0 AND ws.endedAt IS NOT NULL
+          AND ws.startedAt >= :from AND ws.startedAt < :to
+        """
+    )
+    fun observeWorkingSetsInRange(from: Long, to: Long): Flow<List<SetWithGroup>>
+}

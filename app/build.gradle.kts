@@ -38,6 +38,11 @@ android {
     }
 }
 
+// Room export schema ของแต่ละ version ไว้ที่ app/schemas (ควร commit ไว้ ใช้เขียน/ทดสอบ Migration)
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
@@ -52,4 +57,6 @@ dependencies {
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
+
+    testImplementation(libs.junit)
 }
