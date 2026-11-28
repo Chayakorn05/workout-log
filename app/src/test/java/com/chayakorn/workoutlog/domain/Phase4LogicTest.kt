@@ -89,4 +89,14 @@ class ExerciseFormTest {
         listOf(ok.copy(name = "  "), ok.copy(primaryGroup = null), ok.copy(increment = "0"), ok.copy(rest = "abc"))
             .forEach { assertNotNull(it.toString(), it.validate().second) }
     }
+
+    @Test fun `secondaryGroup is saved, cleared if equal to primary, and round-trips`() {
+        val (saved, err) = ok.copy(secondaryGroup = com.chayakorn.workoutlog.data.MuscleGroup.GLUTES).validate()
+        assertNull(err)
+        assertEquals(com.chayakorn.workoutlog.data.MuscleGroup.GLUTES, saved!!.secondaryGroup)
+        assertEquals(com.chayakorn.workoutlog.data.MuscleGroup.GLUTES, ExerciseForm.from(saved).secondaryGroup)
+
+        val (sameAsPrimary, _) = ok.copy(secondaryGroup = com.chayakorn.workoutlog.data.MuscleGroup.QUADS).validate()
+        assertNull(sameAsPrimary!!.secondaryGroup)
+    }
 }

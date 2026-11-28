@@ -77,8 +77,6 @@ interface SessionDao {
     @Query("SELECT COUNT(*) FROM workout_sessions WHERE endedAt IS NOT NULL AND startedAt >= :from AND startedAt < :to")
     fun observeFinishedSessionCount(from: Long, to: Long): Flow<Int>
 
-    // ---------- เซ็ต ----------
-
     // ---------- ค่าที่กรอกค้างไว้ (draft) ----------
 
     @Query("SELECT * FROM set_drafts WHERE sessionId = :sessionId ORDER BY exerciseId, position")
@@ -117,6 +115,9 @@ interface SessionDao {
 
     @Query("UPDATE set_logs SET isWarmup = :isWarmup WHERE id = :id")
     suspend fun updateSetWarmup(id: Long, isWarmup: Boolean)
+
+    @Query("SELECT COALESCE(MAX(setOrder), 0) FROM set_logs WHERE sessionId = :sessionId AND exerciseId = :exerciseId")
+    suspend fun maxSetOrder(sessionId: Long, exerciseId: Long): Int
 
     @Query("SELECT * FROM set_logs WHERE sessionId = :sessionId ORDER BY exerciseId, setOrder")
     fun observeSetsForSession(sessionId: Long): Flow<List<SetLog>>
@@ -188,6 +189,7 @@ interface SessionDao {
         ORDER BY COALESCE((
             SELECT re.position FROM routine_exercises re JOIN routines r ON r.id = re.routineId
             WHERE r.isActive = 1 AND re.exerciseId = e.id
+            ORDER BY re.position LIMIT 1
         ), 9999), e.name COLLATE NOCASE
         """
     )

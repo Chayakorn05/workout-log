@@ -8,6 +8,7 @@ data class ExerciseForm(
     val name: String = "",
     val targetMuscle: String = "",
     val primaryGroup: MuscleGroup? = null,
+    val secondaryGroup: MuscleGroup? = null,
     val equipment: String = "",
     val increment: String = "2.5",
     val rest: String = "90",
@@ -28,17 +29,20 @@ data class ExerciseForm(
         }
         if (error != null) return null to error
         val muscle = targetMuscle.trim().ifEmpty { primaryGroup!!.displayName }
+        val secondary = secondaryGroup?.takeIf { it != primaryGroup }
         val exercise = (base ?: Exercise(name = n, targetMuscle = muscle, primaryGroup = primaryGroup!!, defaultIncrementKg = inc!!, defaultRestSeconds = restSec!!))
             .copy(
-                name = n, targetMuscle = muscle, primaryGroup = primaryGroup!!, equipment = equipment.trim(),
-                defaultIncrementKg = inc!!, defaultRestSeconds = restSec!!, formNotes = formNotes.trim(),
+                name = n, targetMuscle = muscle, primaryGroup = primaryGroup!!, secondaryGroup = secondary,
+                equipment = equipment.trim(), defaultIncrementKg = inc!!, defaultRestSeconds = restSec!!,
+                formNotes = formNotes.trim(),
             )
         return exercise to null
     }
 
     companion object {
         fun from(e: Exercise) = ExerciseForm(
-            name = e.name, targetMuscle = e.targetMuscle, primaryGroup = e.primaryGroup, equipment = e.equipment,
+            name = e.name, targetMuscle = e.targetMuscle, primaryGroup = e.primaryGroup,
+            secondaryGroup = e.secondaryGroup, equipment = e.equipment,
             increment = Format.kg(e.defaultIncrementKg), rest = e.defaultRestSeconds.toString(), formNotes = e.formNotes,
         )
     }

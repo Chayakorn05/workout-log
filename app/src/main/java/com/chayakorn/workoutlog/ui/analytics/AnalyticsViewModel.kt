@@ -43,6 +43,7 @@ class AnalyticsViewModel(app: Application) : AndroidViewModel(app) {
     private val routineDao = db.routineDao()
 
     private val selectedId = MutableStateFlow<Long?>(null)
+    private val baseWeek = MutableStateFlow(Weeks.weekOf(System.currentTimeMillis()))
     /** 0 = สัปดาห์นี้, -1 = สัปดาห์ที่แล้ว ... */
     private val weekOffset = MutableStateFlow(0)
 
@@ -57,9 +58,10 @@ class AnalyticsViewModel(app: Application) : AndroidViewModel(app) {
         if (id == null) flowOf(emptyList()) else sessionDao.observeWorkingSetsWithTime(id).map(Analytics::e1rmTrend)
     }
 
-    private val weekRange = weekOffset.map { offset ->
-        val now = Instant.now().atZone(ZoneId.systemDefault()).plusWeeks(offset.toLong()).toInstant().toEpochMilli()
-        Weeks.weekOf(now)
+    private val weekRange = combine(baseWeek, weekOffset) { base, offset ->
+        val millis = Instant.ofEpochMilli(base.startMillis).atZone(ZoneId.systemDefault())
+            .plusWeeks(offset.toLong()).toInstant().toEpochMilli()
+        Weeks.weekOf(millis)
     }
 
     /** กลุ่มกล้ามเนื้อในตารางหลัก แสดงเสมอแม้ยังเป็น 0 (เห็นว่ากลุ่มไหนยังไม่ได้เล่น) */
@@ -87,6 +89,10 @@ class AnalyticsViewModel(app: Application) : AndroidViewModel(app) {
 
     fun selectExercise(id: Long) {
         selectedId.value = id
+    }
+
+    fun refreshWeek() {
+        baseWeek.value = Weeks.weekOf(System.currentTimeMillis())
     }
 
     /** เลื่อนสัปดาห์ (ไม่เลยสัปดาห์ปัจจุบัน) */

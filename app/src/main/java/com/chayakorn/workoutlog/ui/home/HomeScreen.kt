@@ -32,9 +32,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.chayakorn.workoutlog.domain.ProgressionAlert
+import com.chayakorn.workoutlog.ui.common.ThaiDates
 import com.chayakorn.workoutlog.ui.theme.Dimens
 
 /** หน้า Home (requirement ข้อ 3.1) */
@@ -46,6 +48,11 @@ fun HomeScreen(
     viewModel: HomeViewModel = viewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+
+    LifecycleResumeEffect(Unit) {
+        viewModel.refreshWeek()
+        onPauseOrDispose { }
+    }
 
     Scaffold(
         topBar = {
@@ -112,16 +119,15 @@ private fun RoutineCard(state: HomeUiState, onStartWorkout: () -> Unit) {
             if (resuming) {
                 Text(
                     "มีการซ้อมที่ยังไม่จบ เริ่มเมื่อ " +
-                        java.text.SimpleDateFormat("d MMM HH:mm", java.util.Locale("th", "TH"))
-                            .format(java.util.Date(state.unfinishedSession!!.startedAt)),
+                        ThaiDates.shortDateTime(state.unfinishedSession!!.startedAt),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.secondary,
-                    modifier = Modifier.padding(top = 8.dp),
+                    modifier = Modifier.padding(bottom = 8.dp),
                 )
             }
             Button(
                 onClick = onStartWorkout,
-                enabled = state.routine != null,
+                enabled = resuming || state.routine != null,
                 modifier = Modifier.fillMaxWidth().height(Dimens.BigButtonHeight),
             ) {
                 Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(32.dp))

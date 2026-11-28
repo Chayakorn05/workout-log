@@ -34,9 +34,7 @@ import com.chayakorn.workoutlog.domain.ChartScale
 import com.chayakorn.workoutlog.domain.E1rmPoint
 import com.chayakorn.workoutlog.domain.Format
 import com.chayakorn.workoutlog.domain.MuscleVolume
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import com.chayakorn.workoutlog.ui.common.ThaiDates
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
@@ -48,8 +46,7 @@ import kotlin.math.max
  */
 val ChartSeriesColor = Color(0xFF6CA436)
 
-private val shortDate = SimpleDateFormat("d MMM", Locale("th", "TH"))
-fun formatShortDate(millis: Long): String = shortDate.format(Date(millis))
+fun formatShortDate(millis: Long): String = ThaiDates.shortDate(millis)
 
 /**
  * กราฟเส้น e1RM: เส้น 2dp, จุด 8dp มีขอบสีพื้น 2dp, กริดจาง

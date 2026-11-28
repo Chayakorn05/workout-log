@@ -64,7 +64,7 @@ object RestTimerController {
         val endAt = prefs.getLong(KEY_END, 0)
         if (endAt == 0L) return
         if (System.currentTimeMillis() - endAt > STALE_AFTER_MILLIS) {
-            clear()
+            skip()
         } else {
             _state.value = RestTimerState(endAt, prefs.getInt(KEY_TOTAL, 1), prefs.getString(KEY_LABEL, "") ?: "")
         }
@@ -90,6 +90,7 @@ object RestTimerController {
      * ครบเวลา: เรียกได้ทั้งจาก alarm และจากหน้าจอ (ถ้าเปิดแอปอยู่)
      * เรียกซ้ำได้ ทำงานแค่ครั้งแรก
      */
+    @Synchronized
     fun complete() {
         val current = _state.value ?: return
         if (!current.isFinished(System.currentTimeMillis() + ALARM_TOLERANCE_MILLIS)) return

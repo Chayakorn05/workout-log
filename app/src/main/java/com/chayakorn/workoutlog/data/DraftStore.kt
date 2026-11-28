@@ -27,6 +27,10 @@ object DraftStore {
         scope.launch { dao.clearDrafts(sessionId) }
     }
 
+    /** ล้าง draft ของรอบนี้และรอให้งานเขียนที่ค้างอยู่ทั้งหมดจบก่อน (ใช้ก่อนลบหรือจบรอบ) */
+    suspend fun clearAndWait(dao: SessionDao, sessionId: Long) =
+        withContext(queue) { dao.clearDrafts(sessionId) }
+
     /** อ่านหลังงานเขียนที่ค้างอยู่ทั้งหมดเสร็จแล้ว (คิวเดียวกัน จึงได้ค่าล่าสุดเสมอ) */
     suspend fun load(dao: SessionDao, sessionId: Long): List<SetDraft> =
         withContext(queue) { dao.getDrafts(sessionId) }

@@ -19,11 +19,13 @@ import com.chayakorn.workoutlog.domain.RestTimerState
 import com.chayakorn.workoutlog.domain.SetInput
 import com.chayakorn.workoutlog.domain.SetRows
 import com.chayakorn.workoutlog.timer.RestTimerController
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -95,6 +97,14 @@ class ActiveWorkoutViewModel(app: Application, savedStateHandle: SavedStateHandl
     /** เซ็ตของรอบที่แล้ว ต่อท่า (คอลัมน์ Previous) */
     private val lastSets = mutableMapOf<Long, List<SetLog>>()
     private var nextKey = 1L
+    private var finishing = false
+    private val pendingWrites = mutableSetOf<Job>()
+
+    private fun launchWrite(block: suspend () -> Unit) {
+        val job = viewModelScope.launch { block() }
+        pendingWrites += job
+        job.invokeOnCompletion { pendingWrites -= job }
+    }
 
     init {
         viewModelScope.launch { load() }
@@ -112,13 +122,42 @@ class ActiveWorkoutViewModel(app: Application, savedStateHandle: SavedStateHandl
         // ค่าที่กรอกค้างไว้จากครั้งก่อน (กด back / แอปถูกปิดกลางคัน)
         val drafts = DraftStore.load(sessionDao, sessionId).groupBy { it.exerciseId }
 
-        val blocks = items.map { item ->
+        val routineBlocks = items.map { item ->
             val last = sessionDao.getLastSessionSets(item.exercise.id, excludeSessionId = sessionId)
             lastSets[item.exercise.id] = last
             buildBlock(item, last, logged[item.exercise.id].orEmpty(), drafts[item.exercise.id].orEmpty())
         }
+        // ท่าที่บันทึกเซ็ตไปแล้วในรอบนี้ แต่ไม่อยู่ในตารางแล้ว (เช่น ถูกลบ/เอาออกจากตารางระหว่างซ้อม)
+        val inRoutine = items.mapTo(mutableSetOf()) { it.exercise.id }
+        val orphanBlocks = logged.keys.filter { it !in inRoutine }.mapIndexedNotNull { idx, exerciseId ->
+            val exercise = db.exerciseDao().getById(exerciseId) ?: return@mapIndexedNotNull null
+            val last = sessionDao.getLastSessionSets(exerciseId, excludeSessionId = sessionId)
+            lastSets[exerciseId] = last
+            val exLogged = logged[exerciseId].orEmpty()
+            val exDrafts = drafts[exerciseId].orEmpty()
+            val base = ExerciseBlockUi(
+                exerciseId = exercise.id,
+                position = items.size + idx + 1,
+                name = exercise.name,
+                targetMuscle = exercise.targetMuscle,
+                targetSets = maxOf(1, exLogged.count { !it.isWarmup }),
+                minReps = 8,
+                maxReps = 12,
+                targetRir = 2.0,
+                restSeconds = exercise.defaultRestSeconds,
+                formNotes = exercise.formNotes,
+                advice = ProgressionAdvice.NoHistory,
+                rows = emptyList(),
+            )
+            buildRows(base, targetSets = base.targetSets, logged = exLogged, drafts = exDrafts)
+        }
         _uiState.update {
-            it.copy(isLoading = false, routineName = routine?.name ?: "", startedAt = session.startedAt, blocks = blocks)
+            it.copy(
+                isLoading = false,
+                routineName = routine?.name ?: if (session.routineId == null) "ตารางที่ถูกลบไปแล้ว" else "",
+                startedAt = session.startedAt,
+                blocks = routineBlocks + orphanBlocks,
+            )
         }
     }
 
@@ -137,7 +176,15 @@ class ActiveWorkoutViewModel(app: Application, savedStateHandle: SavedStateHandl
             restSeconds = re.restSeconds, formNotes = item.exercise.formNotes,
             advice = advice, rows = emptyList(),
         )
+        return buildRows(base, re.targetSets, logged, drafts)
+    }
 
+    private fun buildRows(
+        base: ExerciseBlockUi,
+        targetSets: Int,
+        logged: List<SetLog>,
+        drafts: List<SetDraft>,
+    ): ExerciseBlockUi {
         // มี draft: คืนค่าตามที่ผู้ใช้กรอกไว้ทุกแถว (ไม่เติมน้ำหนักแนะนำทับ)
         DraftRestore.merge(drafts, logged)?.let { restored ->
             return refresh(base.copy(rows = restored.map {
@@ -153,7 +200,7 @@ class ActiveWorkoutViewModel(app: Application, savedStateHandle: SavedStateHandl
                 loggedSetId = set.id,
             )
         }.toMutableList()
-        val missing = re.targetSets - rows.count { !it.isWarmup }
+        val missing = targetSets - rows.count { !it.isWarmup }
         repeat(missing.coerceAtLeast(0)) {
             rows += SetRowUi(key = nextKey++, isWarmup = false, weight = "", reps = "", rir = null)
         }
@@ -186,6 +233,7 @@ class ActiveWorkoutViewModel(app: Application, savedStateHandle: SavedStateHandl
 
     /** แก้ไขการ์ดของท่าหนึ่ง แล้วบันทึก draft ของท่านั้นทันที */
     private fun updateBlock(exerciseId: Long, transform: (ExerciseBlockUi) -> ExerciseBlockUi) {
+        if (finishing) return
         _uiState.update { state ->
             state.copy(blocks = state.blocks.map { if (it.exerciseId == exerciseId) transform(it) else it })
         }
@@ -193,6 +241,7 @@ class ActiveWorkoutViewModel(app: Application, savedStateHandle: SavedStateHandl
     }
 
     private fun saveDraft(block: ExerciseBlockUi) {
+        if (finishing) return
         // ระหว่างรอ insert เซ็ต (PENDING) ยังไม่บันทึก รอบถัดไปที่ได้ id จริงจะบันทึกแทน
         if (block.rows.any { it.loggedSetId == PENDING }) return
         DraftStore.save(sessionDao, sessionId, block.exerciseId, block.rows.mapIndexed { i, row ->
@@ -214,19 +263,24 @@ class ActiveWorkoutViewModel(app: Application, savedStateHandle: SavedStateHandl
     }
 
     fun onWeightChange(exerciseId: Long, key: Long, text: String) {
+        if (finishing) return
         if (SetInput.isAcceptableWeightText(text)) updateRow(exerciseId, key) { it.copy(weight = text, hasError = false) }
     }
 
     fun onRepsChange(exerciseId: Long, key: Long, text: String) {
+        if (finishing) return
         if (SetInput.isAcceptableRepsText(text)) updateRow(exerciseId, key) { it.copy(reps = text, hasError = false) }
     }
 
     /** กดค่าเดิมซ้ำ = ยกเลิกการเลือก */
-    fun onRirSelect(exerciseId: Long, key: Long, rir: Double) =
+    fun onRirSelect(exerciseId: Long, key: Long, rir: Double) {
+        if (finishing) return
         updateRow(exerciseId, key) { if (it.isDone) it else it.copy(rir = if (it.rir == rir) null else rir) }
+    }
 
     /** สลับ Warm-up ⇄ Working (เซ็ตที่บันทึกแล้วก็สลับได้ อัปเดตใน DB ด้วย) */
     fun onToggleWarmup(exerciseId: Long, key: Long) {
+        if (finishing) return
         val (block, index) = findRow(exerciseId, key) ?: return
         val row = block.rows[index]
         val newValue = !row.isWarmup
@@ -240,18 +294,27 @@ class ActiveWorkoutViewModel(app: Application, savedStateHandle: SavedStateHandl
             prefillWeights(refresh(b.copy(rows = updated)))
         }
         val id = row.loggedSetId
-        if (id != null && id != PENDING) viewModelScope.launch { sessionDao.updateSetWarmup(id, newValue) }
+        if (id != null && id != PENDING) {
+            launchWrite { withContext(NonCancellable) { sessionDao.updateSetWarmup(id, newValue) } }
+        }
     }
 
-    fun onAddSet(exerciseId: Long) = updateBlock(exerciseId) { block ->
-        val lastRow = block.rows.lastOrNull()
-        val newRow = SetRowUi(key = nextKey++, isWarmup = false, weight = lastRow?.weight ?: "", reps = "", rir = null)
-        prefillWeights(refresh(block.copy(rows = block.rows + newRow)))
+    fun onAddSet(exerciseId: Long) {
+        if (finishing) return
+        updateBlock(exerciseId) { block ->
+            val lastRow = block.rows.lastOrNull()
+            val newRow = SetRowUi(key = nextKey++, isWarmup = false, weight = lastRow?.weight ?: "", reps = "", rir = null)
+            prefillWeights(refresh(block.copy(rows = block.rows + newRow)))
+        }
     }
 
-    /** ลบแถวที่ยังไม่ได้บันทึก */
-    fun onRemoveRow(exerciseId: Long, key: Long) = updateBlock(exerciseId) { block ->
-        refresh(block.copy(rows = block.rows.filterNot { it.key == key && !it.isDone }))
+    /** ลบแถวที่ยังไม่ได้บันทึก (เหลือไว้อย่างน้อย 1 แถว) */
+    fun onRemoveRow(exerciseId: Long, key: Long) {
+        if (finishing) return
+        updateBlock(exerciseId) { block ->
+            if (block.rows.size <= 1) block
+            else refresh(block.copy(rows = block.rows.filterNot { it.key == key && !it.isDone }))
+        }
     }
 
     /**
@@ -259,6 +322,7 @@ class ActiveWorkoutViewModel(app: Application, savedStateHandle: SavedStateHandl
      * @return true ถ้าบันทึกได้ (หน้าจอจะสั่นตอบสนอง)
      */
     fun onCompleteSet(exerciseId: Long, key: Long): Boolean {
+        if (finishing) return false
         val (block, index) = findRow(exerciseId, key) ?: return false
         val row = block.rows[index]
         if (row.isDone) return false
@@ -270,7 +334,7 @@ class ActiveWorkoutViewModel(app: Application, savedStateHandle: SavedStateHandl
         }
 
         updateRow(exerciseId, key) { it.copy(loggedSetId = PENDING, weight = Format.kg(weight), reps = reps.toString()) }
-        viewModelScope.launch {
+        launchWrite {
             // NonCancellable: ถ้าผู้ใช้กด back ทันทีหลังติ๊ก เซ็ตยังถูกบันทึกจนเสร็จ
             val id = withContext(NonCancellable) {
                 sessionDao.insertSet(
@@ -280,7 +344,7 @@ class ActiveWorkoutViewModel(app: Application, savedStateHandle: SavedStateHandl
                     )
                 )
             }
-            updateRow(exerciseId, key) { it.copy(loggedSetId = id) }
+            if (!finishing) updateRow(exerciseId, key) { it.copy(loggedSetId = id) }
         }
 
         val rest = if (row.isWarmup) RestTimerState.WARMUP_REST_SECONDS else block.restSeconds
@@ -290,11 +354,12 @@ class ActiveWorkoutViewModel(app: Application, savedStateHandle: SavedStateHandl
 
     /** กดติ๊กซ้ำที่เซ็ตที่จบแล้ว = ยกเลิก (ลบออกจาก DB แล้วแก้ไขได้) */
     fun onUndoSet(exerciseId: Long, key: Long) {
+        if (finishing) return
         val (block, index) = findRow(exerciseId, key) ?: return
         val id = block.rows[index].loggedSetId ?: return
         if (id == PENDING) return
         updateRow(exerciseId, key) { it.copy(loggedSetId = null) }
-        viewModelScope.launch { sessionDao.deleteSetById(id) }
+        launchWrite { withContext(NonCancellable) { sessionDao.deleteSetById(id) } }
     }
 
     fun onToggleKeepScreenOn() {
@@ -304,13 +369,16 @@ class ActiveWorkoutViewModel(app: Application, savedStateHandle: SavedStateHandl
     }
 
     /**
-     * จบการซ้อม
+     * จบการซ้อม (รอคิวเขียนเซ็ตและ draft ที่ค้างอยู่ทั้งหมดให้เสร็จก่อน เพื่อกัน race condition)
      * @param onDone sessionId ถ้าบันทึกผล, null ถ้าไม่มีเซ็ตเลย (ลบรอบนี้ทิ้ง)
      */
     fun finishWorkout(onDone: (Long?) -> Unit) {
+        if (finishing) return
+        finishing = true
         RestTimerController.skip()
-        DraftStore.clear(sessionDao, sessionId)
         viewModelScope.launch {
+            pendingWrites.toList().joinAll()
+            DraftStore.clearAndWait(sessionDao, sessionId)
             val hasSets = sessionDao.getSetsForSession(sessionId).isNotEmpty()
             if (hasSets) {
                 sessionDao.finishSession(sessionId, System.currentTimeMillis())

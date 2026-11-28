@@ -24,6 +24,9 @@ class ExerciseLibraryViewModel(app: Application) : AndroidViewModel(app) {
     val exercises: StateFlow<List<Exercise>?> = db.exerciseDao().observeAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    val archivedExercises: StateFlow<List<Exercise>> = db.exerciseDao().observeArchived()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     /**
      * ลบท่า: ถ้ายังไม่เคยบันทึกเซ็ต ลบจริง  ถ้ามีประวัติแล้ว ซ่อน (archive) เพื่อเก็บประวัติไว้
      * ทั้งสองกรณีท่าจะถูกเอาออกจากทุกตาราง
@@ -42,6 +45,13 @@ class ExerciseLibraryViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             onDone(archived)
+        }
+    }
+
+    fun unarchive(exercise: Exercise, onDone: () -> Unit) {
+        viewModelScope.launch {
+            db.exerciseDao().unarchive(exercise.id)
+            onDone()
         }
     }
 }

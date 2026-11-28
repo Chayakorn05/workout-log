@@ -31,6 +31,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun exerciseDao(): ExerciseDao
     abstract fun routineDao(): RoutineDao
     abstract fun sessionDao(): SessionDao
+    abstract fun backupDao(): BackupDao
 
     companion object {
         @Volatile

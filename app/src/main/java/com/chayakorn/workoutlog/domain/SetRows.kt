@@ -46,3 +46,42 @@ object SetRows {
         else -> previous?.weightKg
     }
 }
+
+/** ฟอร์มแก้ไข / เพิ่มเซ็ตย้อนหลังในหน้า History */
+data class SetEditForm(
+    val weight: String,
+    val reps: String,
+    val rir: Double?,
+    val isWarmup: Boolean,
+    val note: String = "",
+) {
+    data class Validated(
+        val weightKg: Double,
+        val reps: Int,
+        val rir: Double?,
+        val isWarmup: Boolean,
+        val note: String,
+    )
+
+    fun validate(): Pair<Validated?, String?> {
+        val w = SetInput.parseWeight(weight)
+        val r = SetInput.parseReps(reps)
+        val error = when {
+            w == null -> "น้ำหนักต้องอยู่ระหว่าง 0–${SetInput.MAX_WEIGHT_KG.toInt()} kg"
+            r == null -> "จำนวนครั้งต้องอยู่ระหว่าง 1–${SetInput.MAX_REPS}"
+            else -> null
+        }
+        if (error != null) return null to error
+        return Validated(w!!, r!!, rir, isWarmup, note.trim()) to null
+    }
+
+    companion object {
+        fun from(set: SetLog) = SetEditForm(
+            weight = Format.kg(set.weightKg),
+            reps = set.reps.toString(),
+            rir = set.rir,
+            isWarmup = set.isWarmup,
+            note = set.note,
+        )
+    }
+}

@@ -22,6 +22,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -36,12 +38,14 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,6 +70,8 @@ fun ExerciseLibraryScreen(
     viewModel: ExerciseLibraryViewModel = viewModel(),
 ) {
     val exercises by viewModel.exercises.collectAsStateWithLifecycle()
+    val archived by viewModel.archivedExercises.collectAsStateWithLifecycle()
+    var showArchived by rememberSaveable { mutableStateOf(false) }
     var toRemove by remember { mutableStateOf<Exercise?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -110,6 +116,59 @@ fun ExerciseLibraryScreen(
                     }
                 }
                 HorizontalDivider()
+            }
+            if (archived.isNotEmpty()) {
+                item(key = "archived-header") {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable { showArchived = !showArchived }
+                            .padding(horizontal = Dimens.ScreenPadding, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "ท่าที่ซ่อนไว้ (${archived.size})",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Icon(
+                            if (showArchived) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                            contentDescription = if (showArchived) "ซ่อนรายการ" else "แสดงรายการ",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    HorizontalDivider()
+                }
+                if (showArchived) {
+                    items(archived, key = { "archived-${it.id}" }) { ex ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(start = Dimens.ScreenPadding, end = 8.dp, top = 10.dp, bottom = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    ex.name,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    ex.targetMuscle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                )
+                            }
+                            TextButton(onClick = {
+                                viewModel.unarchive(ex) {
+                                    scope.launch { snackbar.showSnackbar("กู้คืนท่า \"${ex.name}\" แล้ว") }
+                                }
+                            }) { Text("กู้คืน") }
+                        }
+                        HorizontalDivider()
+                    }
+                }
             }
         }
     }
@@ -168,7 +227,33 @@ fun ExerciseEditorScreen(onDone: () -> Unit, viewModel: ExerciseEditorViewModel 
                 MuscleGroup.entries.forEach { group ->
                     FilterChip(
                         selected = form.primaryGroup == group,
-                        onClick = { viewModel.onChange { it.copy(primaryGroup = group) } },
+                        onClick = {
+                            viewModel.onChange {
+                                it.copy(
+                                    primaryGroup = group,
+                                    secondaryGroup = if (it.secondaryGroup == group) null else it.secondaryGroup,
+                                )
+                            }
+                        },
+                        label = { Text(group.displayName) },
+                    )
+                }
+            }
+            Text("กลุ่มกล้ามเนื้อรอง (ไม่บังคับ · นับ 0.5 เซ็ต)", style = MaterialTheme.typography.bodyMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = form.secondaryGroup == null,
+                    onClick = { viewModel.onChange { it.copy(secondaryGroup = null) } },
+                    label = { Text("ไม่มี") },
+                )
+                MuscleGroup.entries.filter { it != form.primaryGroup }.forEach { group ->
+                    FilterChip(
+                        selected = form.secondaryGroup == group,
+                        onClick = {
+                            viewModel.onChange {
+                                it.copy(secondaryGroup = if (it.secondaryGroup == group) null else group)
+                            }
+                        },
                         label = { Text(group.displayName) },
                     )
                 }

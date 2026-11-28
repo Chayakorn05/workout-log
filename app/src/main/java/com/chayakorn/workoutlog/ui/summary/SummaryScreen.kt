@@ -46,7 +46,7 @@ import com.chayakorn.workoutlog.ui.theme.Dimens
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SummaryScreen(onDone: () -> Unit, viewModel: SummaryViewModel = viewModel()) {
-    val summary by viewModel.summary.collectAsStateWithLifecycle()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
 
     Scaffold(
         topBar = { TopAppBar(title = { Text("สรุปการซ้อม") }) },
@@ -61,11 +61,15 @@ fun SummaryScreen(onDone: () -> Unit, viewModel: SummaryViewModel = viewModel())
             ) { Text("เสร็จสิ้น", style = MaterialTheme.typography.titleLarge) }
         },
     ) { padding ->
-        val s = summary
-        if (s == null) {
-            Box(Modifier.padding(padding).fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-        } else {
-            SummaryContent(s, Modifier.padding(padding))
+        val s = state.summary
+        when {
+            state.isLoading -> Box(Modifier.padding(padding).fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+            s == null -> Box(Modifier.padding(padding).fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+                Text("ไม่พบรอบการซ้อมนี้", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            else -> SummaryContent(s, Modifier.padding(padding))
         }
     }
 }

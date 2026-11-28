@@ -30,6 +30,15 @@ interface RoutineDao {
     @Query("SELECT * FROM routines WHERE isActive = 1 LIMIT 1")
     fun observeActiveRoutine(): Flow<Routine?>
 
+    @Query("SELECT EXISTS(SELECT 1 FROM routines WHERE isActive = 1)")
+    suspend fun hasActiveRoutine(): Boolean
+
+    @Query("SELECT id FROM routines ORDER BY name COLLATE NOCASE LIMIT 1")
+    suspend fun getFirstRoutineId(): Long?
+
+    @Query("SELECT EXISTS(SELECT 1 FROM routine_exercises WHERE routineId = :routineId AND exerciseId = :exerciseId)")
+    suspend fun containsExercise(routineId: Long, exerciseId: Long): Boolean
+
     @Query("SELECT * FROM routines WHERE id = :id")
     suspend fun getRoutine(id: Long): Routine?
 

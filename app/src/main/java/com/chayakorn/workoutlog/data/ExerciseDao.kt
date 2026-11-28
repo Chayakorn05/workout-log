@@ -15,6 +15,9 @@ interface ExerciseDao {
     @Query("SELECT * FROM exercises WHERE isArchived = 0 ORDER BY name COLLATE NOCASE")
     fun observeAll(): Flow<List<Exercise>>
 
+    @Query("SELECT * FROM exercises WHERE isArchived = 1 ORDER BY name COLLATE NOCASE")
+    fun observeArchived(): Flow<List<Exercise>>
+
     @Query("SELECT * FROM exercises WHERE id = :id")
     fun observeById(id: Long): Flow<Exercise?>
 
@@ -30,6 +33,9 @@ interface ExerciseDao {
 
     @Query("UPDATE exercises SET isArchived = 1 WHERE id = :id")
     suspend fun archive(id: Long)
+
+    @Query("UPDATE exercises SET isArchived = 0 WHERE id = :id")
+    suspend fun unarchive(id: Long)
 
     @Delete
     suspend fun delete(exercise: Exercise)

@@ -3,6 +3,7 @@ package com.chayakorn.workoutlog.domain
 import com.chayakorn.workoutlog.data.SetLog
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -14,12 +15,16 @@ class SetInputTest {
     }
 
     @Test fun `weight rejects junk, negative, NaN, Infinity`() {
-        listOf("", "abc", "-5", "NaN", "Infinity", "2000").forEach { assertNull(it, SetInput.parseWeight(it)) }
+        listOf("", "abc", "..", ".", ",", "-5", "NaN", "Infinity", "1000.1", "2000", "9999").forEach {
+            assertNull(it, SetInput.parseWeight(it))
+        }
     }
 
     @Test fun `reps must be 1 to 100`() {
         assertEquals(8, SetInput.parseReps("8"))
-        listOf("", "0", "-1", "101", "8.5").forEach { assertNull(it, SetInput.parseReps(it)) }
+        assertEquals(1, SetInput.parseReps("1"))
+        assertEquals(100, SetInput.parseReps("100"))
+        listOf("", "0", "-1", "101", "8.5", "abc").forEach { assertNull(it, SetInput.parseReps(it)) }
     }
 
     @Test fun `typing filter`() {
@@ -110,5 +115,29 @@ class SessionSummaryTest {
         assertTrue(s.recommendations[0].isIncrease)
         assertEquals("พร้อมเพิ่มน้ำหนักเป็น 62.5 kg (เป้าใหม่: 8 ครั้ง)", s.recommendations[0].message)
         assertFalse(s.recommendations[1].isIncrease)
+    }
+}
+
+class SetEditFormTest {
+    @Test fun `valid edit form parses weight, reps, rir, warmup and trims note`() {
+        val form = SetEditForm(weight = "62,5", reps = "10", rir = 1.0, isWarmup = true, note = "  ช้าๆ  ")
+        val (validated, err) = form.validate()
+        assertNull(err)
+        assertEquals(62.5, validated!!.weightKg, 0.0)
+        assertEquals(10, validated.reps)
+        assertEquals(1.0, validated.rir!!, 0.0)
+        assertTrue(validated.isWarmup)
+        assertEquals("ช้าๆ", validated.note)
+    }
+
+    @Test fun `invalid weight or reps returns error`() {
+        assertNotNull(SetEditForm("-1", "8", null, false).validate().second)
+        assertNotNull(SetEditForm("60", "0", null, false).validate().second)
+        assertNotNull(SetEditForm("60", "101", null, false).validate().second)
+    }
+
+    @Test fun `from builds form matching existing SetLog`() {
+        val log = SetLog(id = 9, sessionId = 1, exerciseId = 2, setOrder = 1, isWarmup = false, weightKg = 60.0, reps = 8, rir = 2.0, note = "ok")
+        assertEquals(SetEditForm("60", "8", 2.0, false, "ok"), SetEditForm.from(log))
     }
 }

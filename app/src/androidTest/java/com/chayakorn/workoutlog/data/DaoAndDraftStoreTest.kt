@@ -1,0 +1,191 @@
+package com.chayakorn.workoutlog.data
+
+import androidx.room.Room
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.chayakorn.workoutlog.domain.BackupCodec
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class DaoAndDraftStoreTest {
+
+    private lateinit var db: AppDatabase
+
+    @Before
+    fun setUp() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+    }
+
+    @After
+    fun tearDown() {
+        db.close()
+    }
+
+    private fun exercise(name: String, primary: MuscleGroup = MuscleGroup.CHEST, secondary: MuscleGroup? = null) = Exercise(
+        name = name,
+        targetMuscle = primary.displayName,
+        primaryGroup = primary,
+        secondaryGroup = secondary,
+        defaultIncrementKg = 2.5,
+        defaultRestSeconds = 90,
+    )
+
+    @Test
+    fun routineDao_activeAndDuplicateGuard() = runBlocking {
+        val rDao = db.routineDao()
+        val eDao = db.exerciseDao()
+
+        assertFalse(rDao.hasActiveRoutine())
+        val r1 = rDao.insertRoutine(Routine(name = "B Routine", isActive = false))
+        val r2 = rDao.insertRoutine(Routine(name = "A Routine", isActive = false))
+        assertEquals(r2, rDao.getFirstRoutineId())
+
+        rDao.setActiveRoutine(r1)
+        assertTrue(rDao.hasActiveRoutine())
+        assertEquals(r1, rDao.observeActiveRoutine().first()?.id)
+
+        rDao.setActiveRoutine(r2)
+        assertEquals(r2, rDao.observeActiveRoutine().first()?.id)
+
+        val exId = eDao.insert(exercise("Bench Press"))
+        assertFalse(rDao.containsExercise(r2, exId))
+        rDao.insertRoutineExercise(
+            RoutineExercise(routineId = r2, exerciseId = exId, position = 1, targetSets = 2, minReps = 8, maxReps = 10, targetRir = 1.5, restSeconds = 120)
+        )
+        assertTrue(rDao.containsExercise(r2, exId))
+
+        rDao.removeExerciseFromAllRoutines(exId)
+        assertFalse(rDao.containsExercise(r2, exId))
+    }
+
+    @Test
+    fun exerciseDao_archiveUnarchiveAndHasHistory() = runBlocking {
+        val eDao = db.exerciseDao()
+        val sDao = db.sessionDao()
+
+        val exId = eDao.insert(exercise("Squat", MuscleGroup.QUADS, MuscleGroup.GLUTES))
+        assertFalse(eDao.hasHistory(exId))
+
+        val sessionId = sDao.insertSession(WorkoutSession(routineId = null, startedAt = 1000L, endedAt = 2000L))
+        sDao.insertSet(SetLog(sessionId = sessionId, exerciseId = exId, setOrder = 1, weightKg = 100.0, reps = 5, rir = 2.0))
+        assertTrue(eDao.hasHistory(exId))
+
+        eDao.archive(exId)
+        assertTrue(eDao.observeAll().first().isEmpty())
+        assertEquals(listOf(exId), eDao.observeArchived().first().map { it.id })
+
+        eDao.unarchive(exId)
+        assertEquals(listOf(exId), eDao.observeAll().first().map { it.id })
+        assertTrue(eDao.observeArchived().first().isEmpty())
+    }
+
+    @Test
+    fun sessionDao_lastSessionHistoryWeeklyAndMaxSetOrder() = runBlocking {
+        val rDao = db.routineDao()
+        val eDao = db.exerciseDao()
+        val sDao = db.sessionDao()
+
+        val routineId = rDao.insertRoutine(Routine(name = "Full Body", isActive = true))
+        val exA = eDao.insert(exercise("Bench", MuscleGroup.CHEST))
+        val exB = eDao.insert(exercise("Row", MuscleGroup.BACK))
+        rDao.insertRoutineExercise(RoutineExercise(routineId = routineId, exerciseId = exB, position = 1, targetSets = 2, minReps = 8, maxReps = 10, targetRir = 2.0, restSeconds = 90))
+        rDao.insertRoutineExercise(RoutineExercise(routineId = routineId, exerciseId = exA, position = 2, targetSets = 2, minReps = 8, maxReps = 10, targetRir = 2.0, restSeconds = 90))
+
+        // Finished session 1
+        val s1 = sDao.insertSession(WorkoutSession(routineId = routineId, startedAt = 1_000L, endedAt = 2_000L))
+        sDao.insertSet(SetLog(sessionId = s1, exerciseId = exA, setOrder = 1, isWarmup = true, weightKg = 20.0, reps = 10, rir = null))
+        sDao.insertSet(SetLog(sessionId = s1, exerciseId = exA, setOrder = 2, isWarmup = false, weightKg = 60.0, reps = 8, rir = 2.0))
+        sDao.insertSet(SetLog(sessionId = s1, exerciseId = exB, setOrder = 1, isWarmup = false, weightKg = 50.0, reps = 10, rir = 1.0))
+
+        // Finished session 2 (to be excluded when querying previous for s2)
+        val s2 = sDao.insertSession(WorkoutSession(routineId = routineId, startedAt = 5_000L, endedAt = 6_000L))
+        sDao.insertSet(SetLog(sessionId = s2, exerciseId = exA, setOrder = 1, isWarmup = false, weightKg = 62.5, reps = 8, rir = 1.0))
+
+        // Unfinished session (should be ignored by getLastSessionSets)
+        val s3 = sDao.insertSession(WorkoutSession(routineId = routineId, startedAt = 9_000L, endedAt = null))
+        sDao.insertSet(SetLog(sessionId = s3, exerciseId = exA, setOrder = 1, isWarmup = false, weightKg = 70.0, reps = 8, rir = 1.0))
+
+        assertEquals(2, sDao.maxSetOrder(s1, exA))
+        assertEquals(0, sDao.maxSetOrder(s1, 999L))
+
+        val lastForS2 = sDao.getLastSessionSets(exA, excludeSessionId = s2)
+        assertEquals(listOf(20.0, 60.0), lastForS2.map { it.weightKg })
+
+        val history = sDao.observeHistory().first()
+        assertEquals(listOf(s2, s1), history.map { it.session.id })
+        val h1 = history.first { it.session.id == s1 }
+        assertEquals(2, h1.workingSets) // excludes warm-up
+        assertEquals(60.0 * 8 + 50.0 * 10, h1.volumeKg, 1e-6)
+
+        val rangeSets = sDao.observeWorkingSetsInRange(0L, 10_000L).first()
+        assertEquals(3, rangeSets.size) // excludes s3 (unfinished) and warm-up
+
+        // Ordered by active routine position: exB (pos 1) then exA (pos 2)
+        val withHistory = sDao.observeExercisesWithHistory().first()
+        assertEquals(listOf(exB, exA), withHistory.map { it.id })
+    }
+
+    @Test
+    fun draftStore_saveLoadAndClearAndWait() = runBlocking {
+        val sDao = db.sessionDao()
+        val sessionId = sDao.insertSession(WorkoutSession(routineId = null, startedAt = 1000L, endedAt = null))
+
+        DraftStore.save(
+            sDao,
+            sessionId,
+            exerciseId = 10L,
+            drafts = listOf(SetDraft(sessionId, 10L, 0, false, "60", "8", 2.0, null)),
+        )
+        val loaded = DraftStore.load(sDao, sessionId)
+        assertEquals(1, loaded.size)
+        assertEquals("60", loaded.single().weightText)
+
+        DraftStore.clearAndWait(sDao, sessionId)
+        assertTrue(DraftStore.load(sDao, sessionId).isEmpty())
+
+        val session = sDao.getSession(sessionId)
+        assertNotNull(session)
+        sDao.deleteSession(session!!)
+        assertNull(sDao.getSession(sessionId))
+    }
+
+    @Test
+    fun backupManager_exportAndRestoreRoundTrip() = runBlocking {
+        val rDao = db.routineDao()
+        val eDao = db.exerciseDao()
+        val sDao = db.sessionDao()
+
+        val ex1 = eDao.insert(exercise("RDL", MuscleGroup.HAMSTRINGS, MuscleGroup.GLUTES))
+        val ex2 = eDao.insert(exercise("Curl", MuscleGroup.BICEPS, null))
+        val r1 = rDao.insertRoutine(Routine(name = "Full Body", description = "หลัก", isActive = true, createdAt = 123L))
+        rDao.insertRoutineExercise(
+            RoutineExercise(routineId = r1, exerciseId = ex1, position = 1, targetSets = 2, minReps = 6, maxReps = 8, targetRir = 2.0, restSeconds = 150, incrementKgOverride = 5.0)
+        )
+        val s1 = sDao.insertSession(WorkoutSession(routineId = r1, startedAt = 1000L, endedAt = 2000L, notes = "ดีมาก"))
+        sDao.insertSet(SetLog(sessionId = s1, exerciseId = ex1, setOrder = 1, isWarmup = false, weightKg = 80.0, reps = 8, rir = 2.0, note = "ฟอร์มนิ่ง", loggedAt = 1500L))
+
+        val exported = BackupManager.export(db, appVersion = "1.2.0", nowMillis = 9999L)
+        val json = BackupCodec.encode(exported)
+        val (decoded, err) = BackupCodec.decode(json)
+        assertNull(err)
+        assertNotNull(decoded)
+
+        // Wipe and restore into clean database
+        BackupManager.restore(db, decoded!!)
+
+        val reExported = BackupManager.export(db, appVersion = "1.2.0", nowMillis = 9999L)
+        assertEquals(exported, reExported)
+        assertEquals(listOf(ex1, ex2), db.backupDao().getAllExercises().map { it.id })
+    }
+}

@@ -1,8 +1,11 @@
 package com.chayakorn.workoutlog.domain
 
+import com.chayakorn.workoutlog.ui.common.ThaiDates
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDateTime
+import java.time.YearMonth
 import java.time.ZoneId
 
 class FormatAndWeeksTest {
@@ -35,5 +38,16 @@ class FormatAndWeeksTest {
 
         // วันจันทร์ 00:00 พอดี เป็นวันแรกของสัปดาห์นั้น
         assertEquals(range.endMillis, Weeks.weekOf(range.endMillis, zone).startMillis)
+    }
+
+    @Test fun `thai dates format deterministically with explicit zone`() {
+        val zone = ZoneId.of("Asia/Bangkok")
+        val millis = LocalDateTime.of(2026, 11, 27, 21, 30).atZone(zone).toInstant().toEpochMilli()
+        assertEquals("21:30", ThaiDates.time(millis, zone))
+        assertTrue(ThaiDates.shortDate(millis, zone).contains("27"))
+        assertTrue(ThaiDates.shortDateTime(millis, zone).endsWith("21:30"))
+        assertTrue(ThaiDates.dayAndTime(millis, zone).contains("2026"))
+        assertTrue(ThaiDates.fullDate(millis, zone).contains("2026"))
+        assertTrue(ThaiDates.month(YearMonth.of(2026, 11), zone).contains("2026"))
     }
 }

@@ -57,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.chayakorn.workoutlog.domain.Format
 import com.chayakorn.workoutlog.domain.RestTimerState
+import com.chayakorn.workoutlog.domain.SetInput
 import kotlinx.coroutines.delay
 
 /** ความกว้างคอลัมน์ของตารางเซ็ต (หัวตารางกับแถวต้องตรงกัน) */
@@ -142,6 +143,7 @@ fun ExerciseCard(
                 SetRow(
                     row = row,
                     repsPlaceholder = "${block.minReps}–${block.maxReps}",
+                    canRemove = !row.isDone && block.rows.size > 1,
                     onWeightChange = { onWeightChange(row.key, it) },
                     onRepsChange = { onRepsChange(row.key, it) },
                     onRirSelect = { onRirSelect(row.key, it) },
@@ -204,6 +206,7 @@ private fun SetTableHeader() {
 private fun SetRow(
     row: SetRowUi,
     repsPlaceholder: String,
+    canRemove: Boolean,
     onWeightChange: (String) -> Unit,
     onRepsChange: (String) -> Unit,
     onRirSelect: (Double) -> Unit,
@@ -251,12 +254,12 @@ private fun SetRow(
             )
             NumberField(
                 value = row.weight, onValueChange = onWeightChange, placeholder = "kg",
-                decimal = true, enabled = !row.isDone, isError = row.hasError && row.weight.isBlank(),
+                decimal = true, enabled = !row.isDone, isError = row.hasError && SetInput.parseWeight(row.weight) == null,
                 modifier = Modifier.width(ColWeight),
             )
             NumberField(
                 value = row.reps, onValueChange = onRepsChange, placeholder = repsPlaceholder,
-                decimal = false, enabled = !row.isDone, isError = row.hasError,
+                decimal = false, enabled = !row.isDone, isError = row.hasError && SetInput.parseReps(row.reps) == null,
                 modifier = Modifier.width(ColReps),
             )
             TickButton(done = row.isDone, onClick = onTick)
@@ -276,7 +279,7 @@ private fun SetRow(
             RIR_OPTIONS.forEach { (value, label) ->
                 RirButton(label, selected = row.rir == value, enabled = !row.isDone, onClick = { onRirSelect(value) }, modifier = Modifier.weight(1f))
             }
-            if (!row.isDone && row.weight.isBlank() && row.reps.isBlank()) {
+            if (canRemove) {
                 IconButton(onClick = onRemove, modifier = Modifier.size(ColTick, 40.dp)) {
                     Icon(Icons.Filled.Close, contentDescription = "ลบแถว", tint = colors.onSurfaceVariant)
                 }

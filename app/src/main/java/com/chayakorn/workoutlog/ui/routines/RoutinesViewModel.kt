@@ -33,8 +33,11 @@ class RoutinesViewModel(app: Application) : AndroidViewModel(app) {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return
         viewModelScope.launch {
-            val hasActive = routines.value.orEmpty().any { it.routine.isActive }
-            onCreated(routineDao.insertRoutine(Routine(name = trimmed, isActive = !hasActive)))
+            val id = db.withTransaction {
+                val hasActive = routineDao.hasActiveRoutine()
+                routineDao.insertRoutine(Routine(name = trimmed, isActive = !hasActive))
+            }
+            onCreated(id)
         }
     }
 
@@ -47,9 +50,8 @@ class RoutinesViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             db.withTransaction {
                 routineDao.deleteRoutine(routine)
-                if (routine.isActive) {
-                    routines.value.orEmpty().firstOrNull { it.routine.id != routine.id }
-                        ?.let { routineDao.markActive(it.routine.id) }
+                if (!routineDao.hasActiveRoutine()) {
+                    routineDao.getFirstRoutineId()?.let { routineDao.markActive(it) }
                 }
             }
         }
@@ -109,18 +111,21 @@ class RoutineEditorViewModel(app: Application, savedStateHandle: SavedStateHandl
     /** เพิ่มท่าต่อท้ายตาราง ด้วยเป้าหมายเริ่มต้น (แก้ได้ภายหลัง) */
     fun addExercise(exercise: Exercise) {
         viewModelScope.launch {
-            routineDao.insertRoutineExercise(
-                RoutineExercise(
-                    routineId = routineId,
-                    exerciseId = exercise.id,
-                    position = routineDao.maxPosition(routineId) + 1,
-                    targetSets = DEFAULT_SETS,
-                    minReps = DEFAULT_MIN_REPS,
-                    maxReps = DEFAULT_MAX_REPS,
-                    targetRir = DEFAULT_RIR,
-                    restSeconds = exercise.defaultRestSeconds,
+            db.withTransaction {
+                if (routineDao.containsExercise(routineId, exercise.id)) return@withTransaction
+                routineDao.insertRoutineExercise(
+                    RoutineExercise(
+                        routineId = routineId,
+                        exerciseId = exercise.id,
+                        position = routineDao.maxPosition(routineId) + 1,
+                        targetSets = DEFAULT_SETS,
+                        minReps = DEFAULT_MIN_REPS,
+                        maxReps = DEFAULT_MAX_REPS,
+                        targetRir = DEFAULT_RIR,
+                        restSeconds = exercise.defaultRestSeconds,
+                    )
                 )
-            )
+            }
         }
     }
 

@@ -10,10 +10,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import java.text.SimpleDateFormat
+import java.time.Instant
 import java.time.YearMonth
 import java.time.ZoneId
-import java.util.Date
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /** ช่องกรอกตัวเลขในฟอร์ม (แป้นตัวเลข) */
@@ -67,16 +67,29 @@ fun ConfirmDialog(
 
 /** วันเวลาภาษาไทย (ชื่อวัน/เดือนภาษาไทย ปีเป็น ค.ศ. ตามปฏิทินของเครื่อง) */
 object ThaiDates {
-    private val thai = Locale("th", "TH")
+    private val thai = Locale.forLanguageTag("th-TH")
+    private val dayAndTimeFormatter = DateTimeFormatter.ofPattern("EEE d MMM yyyy · HH:mm", thai)
+    private val fullDateFormatter = DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", thai)
+    private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm", thai)
+    private val shortDateFormatter = DateTimeFormatter.ofPattern("d MMM", thai)
+    private val shortDateTimeFormatter = DateTimeFormatter.ofPattern("d MMM HH:mm", thai)
+    private val monthFormatter = DateTimeFormatter.ofPattern("MMMM yyyy", thai)
 
-    fun dayAndTime(millis: Long): String = SimpleDateFormat("EEE d MMM yyyy · HH:mm", thai).format(Date(millis))
+    fun dayAndTime(millis: Long, zone: ZoneId = ZoneId.systemDefault()): String =
+        dayAndTimeFormatter.format(Instant.ofEpochMilli(millis).atZone(zone))
 
-    fun fullDate(millis: Long): String = SimpleDateFormat("EEEE d MMMM yyyy", thai).format(Date(millis))
+    fun fullDate(millis: Long, zone: ZoneId = ZoneId.systemDefault()): String =
+        fullDateFormatter.format(Instant.ofEpochMilli(millis).atZone(zone))
 
-    fun time(millis: Long): String = SimpleDateFormat("HH:mm", thai).format(Date(millis))
+    fun time(millis: Long, zone: ZoneId = ZoneId.systemDefault()): String =
+        timeFormatter.format(Instant.ofEpochMilli(millis).atZone(zone))
 
-    fun month(month: YearMonth): String {
-        val millis = month.atDay(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        return SimpleDateFormat("MMMM yyyy", thai).format(Date(millis))
-    }
+    fun shortDate(millis: Long, zone: ZoneId = ZoneId.systemDefault()): String =
+        shortDateFormatter.format(Instant.ofEpochMilli(millis).atZone(zone))
+
+    fun shortDateTime(millis: Long, zone: ZoneId = ZoneId.systemDefault()): String =
+        shortDateTimeFormatter.format(Instant.ofEpochMilli(millis).atZone(zone))
+
+    fun month(month: YearMonth, zone: ZoneId = ZoneId.systemDefault()): String =
+        monthFormatter.format(month.atDay(1).atStartOfDay(zone))
 }

@@ -14,19 +14,28 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
+data class SummaryUiState(
+    val isLoading: Boolean = true,
+    val summary: SessionSummary? = null,
+)
+
 /** หน้า Workout Summary: คำนวณครั้งเดียวตอนเปิดหน้า */
 class SummaryViewModel(app: Application, savedStateHandle: SavedStateHandle) : AndroidViewModel(app) {
 
     private val sessionId: Long = checkNotNull(savedStateHandle[ARG_SESSION_ID])
     private val db = AppDatabase.get(app)
 
-    private val _summary = MutableStateFlow<SessionSummary?>(null)
-    val summary: StateFlow<SessionSummary?> = _summary.asStateFlow()
+    private val _uiState = MutableStateFlow(SummaryUiState())
+    val uiState: StateFlow<SummaryUiState> = _uiState.asStateFlow()
 
     init {
         viewModelScope.launch {
             val sessionDao = db.sessionDao()
-            val session = sessionDao.getSession(sessionId) ?: return@launch
+            val session = sessionDao.getSession(sessionId)
+            if (session == null) {
+                _uiState.value = SummaryUiState(isLoading = false, summary = null)
+                return@launch
+            }
             val sets = sessionDao.getSetsForSession(sessionId)
             val routineItems = session.routineId?.let { db.routineDao().getRoutineExercises(it) }.orEmpty()
                 .associateBy { it.exercise.id }
@@ -43,13 +52,14 @@ class SummaryViewModel(app: Application, savedStateHandle: SavedStateHandle) : A
             }
             val history = exerciseIds.associateWith { sessionDao.getWorkingSetHistory(it, excludeSessionId = sessionId) }
 
-            _summary.value = SessionSummaries.build(
+            val built = SessionSummaries.build(
                 startedAt = session.startedAt,
                 endedAt = session.endedAt ?: System.currentTimeMillis(),
                 sets = sets,
                 exercises = exercises,
                 history = history,
             )
+            _uiState.value = SummaryUiState(isLoading = false, summary = built)
         }
     }
 

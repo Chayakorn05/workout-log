@@ -4,22 +4,31 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -45,8 +54,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.chayakorn.workoutlog.data.SessionListItem
 import com.chayakorn.workoutlog.data.SetLog
 import com.chayakorn.workoutlog.domain.Format
+import com.chayakorn.workoutlog.domain.SetEditForm
 import com.chayakorn.workoutlog.domain.SetRows
 import com.chayakorn.workoutlog.ui.common.ConfirmDialog
+import com.chayakorn.workoutlog.ui.common.NumberField
 import com.chayakorn.workoutlog.ui.common.ThaiDates
 import com.chayakorn.workoutlog.ui.theme.Dimens
 import kotlin.math.roundToLong
@@ -122,6 +133,8 @@ private fun SessionCard(item: SessionListItem, onClick: () -> Unit) {
 fun SessionDetailScreen(onBack: () -> Unit, viewModel: SessionDetailViewModel = viewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
+    var editingSet by remember { mutableStateOf<Pair<String, SetLog>?>(null) }
+    var addingToBlock by remember { mutableStateOf<ExerciseHistoryBlock?>(null) }
     val session = state.session
 
     Scaffold(
@@ -173,11 +186,45 @@ fun SessionDetailScreen(onBack: () -> Unit, viewModel: SessionDetailViewModel = 
                         )
                         HorizontalDivider(Modifier.padding(vertical = 6.dp))
                         val labels = SetRows.labels(block.sets.map { it.isWarmup })
-                        block.sets.forEachIndexed { i, set -> SetLine(labels[i], set) }
+                        block.sets.forEachIndexed { i, set ->
+                            SetLine(labels[i], set, onClick = { editingSet = block.name to set })
+                        }
+                        TextButton(onClick = { addingToBlock = block }) {
+                            Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("เพิ่มเซ็ต")
+                        }
                     }
                 }
             }
         }
+    }
+
+    editingSet?.let { (exerciseName, set) ->
+        SetEditDialog(
+            title = "แก้ไขเซ็ต · $exerciseName",
+            initial = SetEditForm.from(set),
+            canDelete = true,
+            onSave = { validated -> viewModel.updateSet(set, validated) },
+            onDelete = { viewModel.deleteSet(set) },
+            onDismiss = { editingSet = null },
+        )
+    }
+    addingToBlock?.let { block ->
+        val last = block.sets.lastOrNull()
+        SetEditDialog(
+            title = "เพิ่มเซ็ต · ${block.name}",
+            initial = SetEditForm(
+                weight = last?.let { Format.kg(it.weightKg) } ?: "",
+                reps = last?.reps?.toString() ?: "",
+                rir = last?.rir,
+                isWarmup = false,
+            ),
+            canDelete = false,
+            onSave = { validated -> viewModel.addSet(block.exerciseId, validated) },
+            onDelete = {},
+            onDismiss = { addingToBlock = null },
+        )
     }
 
     if (confirmDelete) {
@@ -192,25 +239,133 @@ fun SessionDetailScreen(onBack: () -> Unit, viewModel: SessionDetailViewModel = 
 }
 
 @Composable
-private fun SetLine(label: String, set: SetLog) {
+private fun SetLine(label: String, set: SetLog, onClick: () -> Unit) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            label,
-            style = MaterialTheme.typography.titleMedium,
-            color = if (set.isWarmup) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurface,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.width(36.dp),
-        )
-        Text("${Format.kg(set.weightKg)} kg × ${set.reps}", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-        Text(
-            set.rir?.let { "RIR ${Format.rir(it)}" } ?: "RIR –",
-            style = MaterialTheme.typography.bodyMedium,
-            color = muted,
-        )
+    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 4.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                label,
+                style = MaterialTheme.typography.titleMedium,
+                color = if (set.isWarmup) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.width(36.dp),
+            )
+            Text("${Format.kg(set.weightKg)} kg × ${set.reps}", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            Text(
+                set.rir?.let { "RIR ${Format.rir(it)}" } ?: "RIR –",
+                style = MaterialTheme.typography.bodyMedium,
+                color = muted,
+            )
+            Spacer(Modifier.width(8.dp))
+            Icon(Icons.Filled.Edit, contentDescription = "แก้ไขเซ็ต", tint = muted, modifier = Modifier.size(16.dp))
+        }
+        if (set.note.isNotBlank()) {
+            Text(set.note, style = MaterialTheme.typography.bodySmall, color = muted, modifier = Modifier.padding(start = 36.dp))
+        }
     }
-    if (set.note.isNotBlank()) {
-        Text(set.note, style = MaterialTheme.typography.bodySmall, color = muted, modifier = Modifier.padding(start = 36.dp))
+}
+
+private val RIR_EDIT_OPTIONS: List<Pair<Double?, String>> = listOf(
+    null to "ไม่ระบุ",
+    0.0 to "0",
+    1.0 to "1",
+    2.0 to "2",
+    3.0 to "3+",
+)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SetEditDialog(
+    title: String,
+    initial: SetEditForm,
+    canDelete: Boolean,
+    onSave: (SetEditForm.Validated) -> Unit,
+    onDelete: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var form by remember(title, initial) { mutableStateOf(initial) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var confirmDelete by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = !form.isWarmup,
+                        onClick = { form = form.copy(isWarmup = false) },
+                        label = { Text("Working") },
+                    )
+                    FilterChip(
+                        selected = form.isWarmup,
+                        onClick = { form = form.copy(isWarmup = true) },
+                        label = { Text("Warm-up") },
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    NumberField(
+                        value = form.weight,
+                        onValueChange = { form = form.copy(weight = it); error = null },
+                        label = "น้ำหนัก (kg)",
+                        decimal = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    NumberField(
+                        value = form.reps,
+                        onValueChange = { form = form.copy(reps = it); error = null },
+                        label = "จำนวนครั้ง",
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Text("RIR", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    RIR_EDIT_OPTIONS.forEach { (value, label) ->
+                        FilterChip(
+                            selected = form.rir == value,
+                            onClick = { form = form.copy(rir = value) },
+                            label = { Text(label) },
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = form.note,
+                    onValueChange = { form = form.copy(note = it) },
+                    label = { Text("โน้ตเซ็ต (ไม่บังคับ)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                if (canDelete) {
+                    TextButton(onClick = { confirmDelete = true }) {
+                        Text("ลบเซ็ตนี้", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val (validated, err) = form.validate()
+                if (validated != null) {
+                    onSave(validated)
+                    onDismiss()
+                } else {
+                    error = err
+                }
+            }) { Text("บันทึก") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("ยกเลิก") } },
+    )
+
+    if (confirmDelete) {
+        ConfirmDialog(
+            title = "ลบเซ็ตนี้?",
+            message = "เซ็ตนี้จะถูกลบออกจากรอบซ้อมและสถิติทั้งหมดที่เกี่ยวข้อง",
+            confirmLabel = "ลบเซ็ต",
+            onConfirm = { onDelete(); onDismiss() },
+            onDismiss = { confirmDelete = false },
+        )
     }
 }
 

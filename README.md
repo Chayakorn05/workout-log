@@ -13,8 +13,10 @@
 | 5 | Analytics (กราฟ e1RM, Effective Sets รายสัปดาห์) | ✅ |
 | – | เตรียมใช้งานจริง: ค่าที่กรอกไม่หาย + Migration ฐานข้อมูล | ✅ |
 | – | Release v1.1.0 (กุญแจของเจ้าของ + ไอคอนแอป) | ✅ |
+| – | Patch v1.1.1 (ความเสถียร + แก้บั๊ก UX + คุณภาพโค้ด) | ✅ |
+| – | Feature v1.2.0 (Backup/Restore JSON, แก้ไขเซ็ตย้อนหลัง, กู้คืนท่า, กลุ่มกล้ามเนื้อรอง) | ✅ |
 
-รายละเอียดแต่ละเฟส: [docs/PROGRESS.md](docs/PROGRESS.md)
+รายละเอียดแต่ละเฟส: [docs/PROGRESS.md](docs/PROGRESS.md) · แผนปรับปรุง: [docs/IMPROVEMENT_PLAN.md](docs/IMPROVEMENT_PLAN.md)
 
 <img src="docs/screenshots/phase2-home.png" width="200"> <img src="docs/screenshots/phase3-workout.png" width="200"> <img src="docs/screenshots/phase3-rest-timer.png" width="200"> <img src="docs/screenshots/phase3-summary.png" width="200">
 <img src="docs/screenshots/phase4-routine-editor.png" width="200"> <img src="docs/screenshots/phase4-exercise-library.png" width="200"> <img src="docs/screenshots/phase4-session-detail.png" width="200">
@@ -43,7 +45,7 @@ app/src/main/java/com/chayakorn/workoutlog/
 │   ├── exercises/            # คลังท่า + หน้าสร้าง/แก้ไขท่า
 │   ├── history/              # แท็บ History + รายละเอียดรอบซ้อม
 │   ├── analytics/            # แท็บ Analytics + กราฟ (Compose Canvas)
-│   ├── about/                # หน้า About
+│   ├── about/                # หน้า About + สำรอง/กู้คืนข้อมูล JSON
 │   └── common/               # ส่วนที่ใช้ร่วมกัน (ช่องตัวเลข, กล่องยืนยัน, วันที่ภาษาไทย)
 ├── timer/                    # Rest Timer: alarm + การแจ้งเตือน (ทำงานตอนล็อกจอ)
 ├── data/                     # ฐานข้อมูล
@@ -53,11 +55,14 @@ app/src/main/java/com/chayakorn/workoutlog/
 │   ├── ExerciseDao.kt        # คลังท่า
 │   ├── RoutineDao.kt         # ตารางฝึก
 │   ├── SessionDao.kt         # รอบการซ้อม + เซ็ต
+│   ├── BackupDao.kt          # อ่าน/เขียนทั้ง 5 ตารางสำหรับสำรองข้อมูล
+│   ├── BackupManager.kt      # Export/Restore ภายใต้ transaction เดียว
 │   ├── SeedData.kt           # ตาราง "Full Body (Science-Based)" 14 ท่า
 │   ├── DraftStore.kt         # บันทึกค่าที่กรอกค้างระหว่างซ้อม (ตามลำดับ ไม่หายเมื่อกด back)
 │   ├── Converters.kt
 │   └── AppDatabase.kt
 └── domain/                   # ตรรกะล้วน ไม่ขึ้นกับ Android (เทสต์ง่าย)
+    ├── BackupCodec.kt        # แปลงและตรวจไฟล์สำรอง JSON (pure Kotlin)
     ├── WorkoutMath.kt        # e1RM (Epley), Volume, Effective Sets
     ├── DoubleProgression.kt  # แนะนำเพิ่ม/คงน้ำหนัก
     ├── ProgressionAlerts.kt  # รายการท่าพร้อมเพิ่มน้ำหนัก (หน้า Home)

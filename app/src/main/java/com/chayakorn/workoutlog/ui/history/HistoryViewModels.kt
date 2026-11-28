@@ -10,6 +10,7 @@ import com.chayakorn.workoutlog.data.SetLog
 import com.chayakorn.workoutlog.data.WorkoutSession
 import com.chayakorn.workoutlog.domain.HistoryGrouping
 import com.chayakorn.workoutlog.domain.MonthGroup
+import com.chayakorn.workoutlog.domain.SetEditForm
 import com.chayakorn.workoutlog.domain.WorkoutMath
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -69,6 +70,42 @@ class SessionDetailViewModel(app: Application, savedStateHandle: SavedStateHandl
 
     fun saveNotes(notes: String) {
         viewModelScope.launch { dao.updateNotes(sessionId, notes.trim()) }
+    }
+
+    fun updateSet(original: SetLog, validated: SetEditForm.Validated) {
+        viewModelScope.launch {
+            dao.updateSet(
+                original.copy(
+                    weightKg = validated.weightKg,
+                    reps = validated.reps,
+                    rir = validated.rir,
+                    isWarmup = validated.isWarmup,
+                    note = validated.note,
+                )
+            )
+        }
+    }
+
+    fun addSet(exerciseId: Long, validated: SetEditForm.Validated) {
+        viewModelScope.launch {
+            val order = dao.maxSetOrder(sessionId, exerciseId) + 1
+            dao.insertSet(
+                SetLog(
+                    sessionId = sessionId,
+                    exerciseId = exerciseId,
+                    setOrder = order,
+                    isWarmup = validated.isWarmup,
+                    weightKg = validated.weightKg,
+                    reps = validated.reps,
+                    rir = validated.rir,
+                    note = validated.note,
+                )
+            )
+        }
+    }
+
+    fun deleteSet(set: SetLog) {
+        viewModelScope.launch { dao.deleteSet(set) }
     }
 
     /** ลบรอบนี้ออกจากประวัติ (เซ็ตทั้งหมดถูกลบตาม) */

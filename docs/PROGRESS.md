@@ -13,6 +13,35 @@
 | หลังเฟส | เตรียมใช้งานจริง: ค่าที่กรอกไม่หาย + Migration ของฐานข้อมูล | ✅ เสร็จ |
 
 | release | เวอร์ชัน release เซ็นด้วยกุญแจของเจ้าของ + ไอคอนแอป (v1.1.0) | ✅ เสร็จ |
+| patch | ปรับปรุงความเสถียร + แก้บั๊ก UX + คุณภาพโค้ด รอบที่ 1 (v1.1.1) | ✅ เสร็จ |
+| feature | ฟีเจอร์ใช้งานระยะยาว: Backup/Restore, แก้ไขเซ็ตย้อนหลัง, กู้คืนท่า, secondaryGroup, DAO tests (v1.2.0) | ✅ เสร็จ |
+
+---
+
+## ฟีเจอร์ใช้งานระยะยาว v1.2.0 (2026-11-29)
+- **Export / Import สำรองข้อมูล JSON** (`BackupCodec`, `BackupDao`, `BackupManager`, `AboutViewModel`, `AboutScreen`): ส่งออกและนำเข้าข้อมูลทั้งหมด 5 ตารางผ่าน Storage Access Framework (SAF) โดยไม่เพิ่ม dependency ภายนอก พร้อมตรวจรูปแบบ, Foreign Key, ป้องกันไฟล์ใหญ่เกิน 10 MB และยืนยันก่อนแทนที่ข้อมูล
+- **แก้ไข / เพิ่ม / ลบเซ็ตย้อนหลังในหน้า History** (`SetEditForm`, `SessionDetailViewModel`, `SessionDetailScreen`): แตะเซ็ตเพื่อแก้ kg, Reps, RIR, Warm-up, โน้ต หรือลบเซ็ต และเพิ่มเซ็ตใหม่ให้ท่าในรอบนั้นได้
+- **ดูและกู้คืนท่าที่ซ่อนไว้ (Archive)** (`ExerciseDao`, `ExerciseLibraryViewModel`, `ExerciseLibraryScreen`): ส่วน "ท่าที่ซ่อนไว้" พับ/กางได้ในคลังท่า พร้อมปุ่ม "กู้คืน"
+- **กลุ่มกล้ามเนื้อรอง (`secondaryGroup`)** (`ExerciseForm`, `ExerciseEditorScreen`): เลือก/แก้กลุ่มกล้ามเนื้อรอง (นับ 0.5 Effective Set) ได้ทั้งท่าใหม่และท่าเดิม
+- **เทสต์เพิ่ม**: `BackupCodecTest`, `ExerciseFormTest`, `SetEditFormTest` (unit tests) และ `DaoAndDraftStoreTest` (`androidTest`) · เพิ่ม `versionCode = 9` (`1.2.0`)
+
+### ทดสอบบน emulator (Android 16)
+- `testDebugUnitTest` ผ่าน **71/71 เคส** · `connectedDebugAndroidTest` ผ่าน **7/7 เคส** (`MigrationTest` 2 + `DaoAndDraftStoreTest` 5) ✅
+- Build signed release APK (`app-release.apk` ขนาด **1.35 MB**, R8 minify) ผ่านและไม่มี warning จาก Kotlin compiler ✅
+- ทดสอบ Release APK บน emulator จริง: Home → About ("เวอร์ชัน 1.2.0" + ส่งออก/นำเข้า JSON) → Start Workout (กรอกเซ็ต + Rest Timer bar) → Finish → Summary → History Detail (ปุ่มแก้ไข/เพิ่มเซ็ต) → คลังท่า / Exercise Editor ("กลุ่มกล้ามเนื้อรอง") ทำงานครบ ไม่มี crash (`AndroidRuntime:E` ว่างเปล่า) ✅
+- **ติดตั้ง release ทับตัวเองแล้วข้อมูลอยู่ครบ** (ซ้อมสัปดาห์นี้ 1 ครั้ง / Effective Sets 1 เซ็ต) ✅
+
+---
+
+## แพตช์ v1.1.1 (2026-11-29)
+- แผนปรับปรุงทั้งหมด (รอบที่ 1 และรอบที่ 2) บันทึกไว้ใน [docs/IMPROVEMENT_PLAN.md](IMPROVEMENT_PLAN.md)
+- ปิด Race Condition ระหว่าง `DraftStore` กับการจบ/ลบรอบใน `ActiveWorkoutViewModel` (`clearAndWait`, `pendingWrites`, `finishing`, `NonCancellable` บน `onUndoSet` / `onToggleWarmup`)
+- รองรับกรณีตารางฝึกถูกลบหรือเอาท่าออกระหว่างมีรอบซ้อมค้าง (ปุ่ม "ซ้อมต่อ" กดได้เสมอ และแสดงท่าที่มี `SetLog` ไปแล้วในหน้า Active Workout)
+- ปรับ Transaction ของ `RoutinesViewModel` / `RoutineEditorViewModel` ให้อ่านสถานะจาก DB โดยตรงและกันท่าซ้ำในตารางเดียว
+- แก้ `RestTimerController` ให้ล้างแจ้งเตือนค้างเมื่อหมดอายุเกิน 60 วินาที และป้องกัน `complete()` ซ้อนด้วย `@Synchronized`
+- อัปเดตช่วงสัปดาห์บนหน้า Home / Analytics อัตโนมัติเมื่อกลับมาโฟกัส และกันกด Start Workout ซ้ำ
+- แก้ UX หน้า Active Workout: ลบแถวเซ็ตที่ยังไม่ติ๊กได้ทันที (เหลืออย่างน้อย 1 แถว) และแสดงขอบแดง Error แยกช่อง `kg` / `Reps` ตามค่าที่ผิดจริง
+- แก้หน้า `SummaryScreen` ไม่ให้หมุนค้างเมื่อไม่พบรอบซ้อม, เปลี่ยน `ThaiDates` เป็น `DateTimeFormatter` (thread-safe), ย้าย `mipmap-anydpi-v26` เป็น `mipmap-anydpi`, เพิ่ม `versionCode = 8` (`1.1.1`)
 
 ---
 

@@ -1,0 +1,131 @@
+package com.chayakorn.workoutlog.domain
+
+import com.chayakorn.workoutlog.data.Exercise
+import com.chayakorn.workoutlog.data.MuscleGroup
+import com.chayakorn.workoutlog.data.Routine
+import com.chayakorn.workoutlog.data.RoutineExercise
+import com.chayakorn.workoutlog.data.SetLog
+import com.chayakorn.workoutlog.data.WorkoutSession
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class BackupCodecTest {
+
+    private fun sampleBackup() = BackupData(
+        formatVersion = 1,
+        exportedAt = 1_700_000_000_000L,
+        appVersion = "1.2.0",
+        exercises = listOf(
+            Exercise(
+                id = 1, name = "RDL \"Barbell\"\nLine2", targetMuscle = "Hamstrings & Glutes",
+                primaryGroup = MuscleGroup.HAMSTRINGS, secondaryGroup = MuscleGroup.GLUTES,
+                equipment = "Barbell \\ Rack", defaultIncrementKg = 5.0, defaultRestSeconds = 150,
+                formNotes = "คุมจังหวะ \"ช้า\"\t2 วิ", isArchived = false,
+            ),
+            Exercise(
+                id = 2, name = "Curl", targetMuscle = "Biceps",
+                primaryGroup = MuscleGroup.BICEPS, secondaryGroup = null,
+                equipment = "", defaultIncrementKg = 2.5, defaultRestSeconds = 90,
+                formNotes = "", isArchived = true,
+            ),
+        ),
+        routines = listOf(
+            Routine(id = 10, name = "Full Body", description = "ตารางหลัก", isActive = true, createdAt = 100L),
+            Routine(id = 11, name = "Upper", description = "", isActive = false, createdAt = 200L),
+        ),
+        routineExercises = listOf(
+            RoutineExercise(100, 10, 1, 1, 2, 6, 8, 2.0, 150, 5.0),
+            RoutineExercise(101, 10, 2, 2, 2, 10, 12, 1.0, 90, null),
+        ),
+        sessions = listOf(
+            WorkoutSession(id = 1000, routineId = 10, startedAt = 5000L, endedAt = 8000L, notes = "นอนพอ"),
+            WorkoutSession(id = 1001, routineId = null, startedAt = 9000L, endedAt = null, notes = ""),
+        ),
+        setLogs = listOf(
+            SetLog(1, 1000, 1, 1, true, 40.0, 8, null, "วอร์ม", 5100L),
+            SetLog(2, 1000, 1, 2, false, 80.0, 8, 2.0, "", 5300L),
+        ),
+    )
+
+    @Test
+    fun `encode and decode round-trips all fields including Thai and special characters`() {
+        val original = sampleBackup()
+        val json = BackupCodec.encode(original)
+        val (decoded, err) = BackupCodec.decode(json)
+        assertNull(err)
+        assertEquals(original, decoded)
+    }
+
+    @Test
+    fun `rejects malformed json and unsupported format version`() {
+        val (badJson, err1) = BackupCodec.decode("{broken")
+        assertNull(badJson)
+        assertNotNull(err1)
+
+        val futureJson = BackupCodec.encode(sampleBackup().copy(formatVersion = 2))
+        val (future, err2) = BackupCodec.decode(futureJson)
+        assertNull(future)
+        assertTrue(err2!!.contains("v2"))
+    }
+
+    @Test
+    fun `rejects unknown muscle group and duplicate exercise names`() {
+        val valid = BackupCodec.encode(sampleBackup())
+        val badGroup = valid.replace("\"HAMSTRINGS\"", "\"UNKNOWN_MUSCLE\"")
+        assertNull(BackupCodec.decode(badGroup).first)
+
+        val dupNames = BackupCodec.encode(
+            sampleBackup().copy(
+                exercises = listOf(
+                    sampleBackup().exercises[0],
+                    sampleBackup().exercises[1].copy(name = "rdl \"barbell\"\nline2"),
+                )
+            )
+        )
+        assertNull(BackupCodec.decode(dupNames).first)
+    }
+
+    @Test
+    fun `rejects broken foreign keys`() {
+        val brokenRe = sampleBackup().copy(
+            routineExercises = listOf(RoutineExercise(100, 999, 1, 1, 2, 6, 8, 2.0, 150, null))
+        )
+        assertNull(BackupCodec.decode(BackupCodec.encode(brokenRe)).first)
+
+        val brokenSession = sampleBackup().copy(
+            sessions = listOf(WorkoutSession(1000, 999, 5000L, 8000L, ""))
+        )
+        assertNull(BackupCodec.decode(BackupCodec.encode(brokenSession)).first)
+
+        val brokenSet = sampleBackup().copy(
+            setLogs = listOf(SetLog(1, 1000, 999, 1, false, 60.0, 8, 2.0, "", 5100L))
+        )
+        assertNull(BackupCodec.decode(BackupCodec.encode(brokenSet)).first)
+    }
+
+    @Test
+    fun `normalizes active routine when 0 or multiple active`() {
+        val zeroActive = sampleBackup().copy(
+            routines = listOf(
+                Routine(id = 10, name = "Zulu", isActive = false, createdAt = 100L),
+                Routine(id = 11, name = "Alpha", isActive = false, createdAt = 200L),
+            )
+        )
+        val (resZero, errZero) = BackupCodec.decode(BackupCodec.encode(zeroActive))
+        assertNull(errZero)
+        assertEquals(listOf(false, true), resZero!!.routines.map { it.isActive })
+
+        val twoActive = sampleBackup().copy(
+            routines = listOf(
+                Routine(id = 10, name = "First", isActive = true, createdAt = 100L),
+                Routine(id = 11, name = "Second", isActive = true, createdAt = 200L),
+            )
+        )
+        val (resTwo, errTwo) = BackupCodec.decode(BackupCodec.encode(twoActive))
+        assertNull(errTwo)
+        assertEquals(listOf(true, false), resTwo!!.routines.map { it.isActive })
+    }
+}
