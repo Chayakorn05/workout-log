@@ -20,7 +20,7 @@
 
 v1.3.0:
 
-<img src="docs/screenshots/v130-home.png" width="200"> <img src="docs/screenshots/v130-workout.png" width="200"> <img src="docs/screenshots/v130-summary.png" width="200">
+<img src="docs/screenshots/v130-home.png" width="200"> <img src="docs/screenshots/v130-workout.png" width="200"> <img src="docs/screenshots/v130-rir-picker.png" width="200"> <img src="docs/screenshots/v130-summary.png" width="200">
 <img src="docs/screenshots/v130-e1rm.png" width="200"> <img src="docs/screenshots/v130-weekly-sets.png" width="200"> <img src="docs/screenshots/v130-history.png" width="200">
 
 เวอร์ชันก่อนหน้า:

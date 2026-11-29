@@ -28,12 +28,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.TrendingUp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -57,6 +58,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.chayakorn.workoutlog.domain.Format
 import com.chayakorn.workoutlog.domain.RestTimerState
 import com.chayakorn.workoutlog.domain.SetInput
@@ -65,16 +67,38 @@ import com.chayakorn.workoutlog.ui.theme.tabular
 import kotlinx.coroutines.delay
 
 /** ความกว้างคอลัมน์ของตารางเซ็ต (หัวตารางกับแถวต้องตรงกัน) */
-// รวมความกว้างคงที่ ~234dp เหลือให้คอลัมน์ Previous ~85dp บนจอแคบ 360dp
+// รวมความกว้างคงที่ 248dp + ช่องว่าง 20dp = 268dp เหลือให้ Previous ~52dp บนจอแคบ 360dp
 private val ColSet = 40.dp
-private val ColWeight = 70.dp
-private val ColReps = 56.dp
-private val ColTick = 52.dp
+private val ColWeight = 64.dp
+private val ColReps = 52.dp
+private val ColRir = 44.dp
+private val ColTick = 48.dp
 private val ColGap = 4.dp
 
 private val RIR_OPTIONS = listOf(0.0 to "0", 1.0 to "1", 2.0 to "2", 3.0 to "3+")
 
-/** การ์ดของท่า 1 ท่า: หัวการ์ด + ป้ายแนะนำ + โน้ตฟอร์ม + ตารางเซ็ต */
+/** ท่านี้ทำครบเป้าแล้ว และไม่มีแถวที่ยังไม่ได้ติ๊กค้างอยู่ */
+internal fun ExerciseBlockUi.isAllComplete(): Boolean =
+    doneWorkingSets >= targetSets && rows.none { !it.isDone }
+
+/** ย่อข้อความ Previous จาก "60kg x 8 @2RIR" เป็น "60×8\n@2" เพื่อให้พอดีคอลัมน์แคบ */
+private fun formatCompactPrevious(previousText: String?): String {
+    if (previousText.isNullOrBlank()) return "–"
+    val parts = previousText.split(" @", limit = 2)
+    val main = parts[0].replace("kg x ", "×").trim()
+    val rir = parts.getOrNull(1)?.removeSuffix("RIR")?.trim()
+    return if (!rir.isNullOrEmpty()) "$main\n@$rir" else main
+}
+
+/** สรุปเซ็ตแบบสั้นเมื่อพับการ์ด เช่น "65×6 · 65×6" */
+private fun formatCollapsedSummary(block: ExerciseBlockUi): String {
+    val doneWorking = block.rows.filter { it.isDone && !it.isWarmup }
+    val doneSets = if (doneWorking.isNotEmpty()) doneWorking else block.rows.filter { it.isDone }
+    if (doneSets.isEmpty()) return "เป้า ${block.targetSets} เซ็ต × ${block.minReps}–${block.maxReps} ครั้ง"
+    return doneSets.joinToString(" · ") { "${it.weight}×${it.reps}" }
+}
+
+/** การ์ดของท่า 1 ท่า: หัวการ์ด (แตะพับ/กางได้) + ป้ายแนะนำ + โน้ตฟอร์ม + ตารางเซ็ตบรรทัดเดียว */
 @Composable
 fun ExerciseCard(
     block: ExerciseBlockUi,
@@ -86,16 +110,42 @@ fun ExerciseCard(
     onRemoveRow: (Long) -> Unit,
     onAddSet: () -> Unit,
 ) {
+    val isComplete = block.isAllComplete()
+    var expanded by rememberSaveable(block.exerciseId) { mutableStateOf(!isComplete) }
+    var wasComplete by rememberSaveable(block.exerciseId) { mutableStateOf(isComplete) }
     var showNotes by rememberSaveable(block.exerciseId) { mutableStateOf(false) }
+
+    // พับอัตโนมัติเมื่อเพิ่งทำครบ และกางกลับถ้ามีการเพิ่ม/ยกเลิกเซ็ตจนยังไม่ครบ
+    LaunchedEffect(isComplete) {
+        if (isComplete && !wasComplete) {
+            expanded = false
+        } else if (!isComplete && wasComplete) {
+            expanded = true
+        }
+        wasComplete = isComplete
+    }
 
     val colors = MaterialTheme.colorScheme
     val isTargetReached = block.doneWorkingSets >= block.targetSets
 
     WorkoutCard(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 14.dp, bottom = 6.dp)) {
+        Column(
+            Modifier.padding(
+                start = 12.dp,
+                end = 12.dp,
+                top = 12.dp,
+                bottom = if (expanded) 6.dp else 10.dp,
+            )
+        ) {
+            // หัวการ์ด: แตะเพื่อกางหรือพับได้ทุกเมื่อ
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable { expanded = !expanded }
+                    .padding(vertical = 2.dp),
             ) {
                 // ป้ายเลขลำดับท่า
                 Box(
@@ -115,76 +165,114 @@ fun ExerciseCard(
                     block.name,
                     style = MaterialTheme.typography.titleMedium,
                     color = colors.onSurface,
+                    maxLines = if (expanded) Int.MAX_VALUE else 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                // ป้าย เสร็จ/เป้า เปลี่ยนเป็นสีเขียวมะนาวเมื่อทำครบเป้า
+                // ป้าย เสร็จ/เป้า (มีไอคอนเช็ก + พื้นเขียวมะนาวเมื่อทำครบเป้า)
                 Surface(
                     color = if (isTargetReached) colors.primary else colors.surfaceContainerHighest,
                     contentColor = if (isTargetReached) colors.onPrimary else colors.onSurfaceVariant,
                     shape = RoundedCornerShape(999.dp),
                 ) {
-                    Text(
-                        "${block.doneWorkingSets}/${block.targetSets}",
-                        style = MaterialTheme.typography.labelLarge.tabular(),
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                    ) {
+                        if (isComplete) {
+                            Icon(
+                                Icons.Filled.Check,
+                                contentDescription = "ทำครบเป้า",
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                        Text(
+                            "${block.doneWorkingSets}/${block.targetSets}",
+                            style = MaterialTheme.typography.labelLarge.tabular(),
+                        )
+                    }
                 }
-            }
-            Text(
-                block.targetMuscle,
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-            Text(
-                "เป้า ${block.targetSets} เซ็ต × ${block.minReps}–${block.maxReps} ครั้ง · RIR ${Format.rir(block.targetRir)} · พัก ${Format.countdown(block.restSeconds * 1000L)}",
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.onSurface,
-                modifier = Modifier.padding(top = 2.dp),
-            )
-
-            block.adviceMessage?.let { message ->
-                AdviceBadge(message, highlight = block.canIncrease)
-            }
-
-            if (block.formNotes.isNotBlank()) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { showNotes = !showNotes }
-                        .padding(vertical = 6.dp),
-                ) {
-                    Text("คำแนะนำฟอร์ม", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary)
-                    Icon(
-                        if (showNotes) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                        contentDescription = if (showNotes) "ซ่อน" else "แสดง",
-                        tint = MaterialTheme.colorScheme.secondary,
-                    )
-                }
-                AnimatedVisibility(showNotes) {
-                    Text(block.formNotes, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = 6.dp))
-                }
-            }
-
-            SetTableHeader()
-            block.rows.forEach { row ->
-                SetRow(
-                    row = row,
-                    repsPlaceholder = "${block.minReps}–${block.maxReps}",
-                    canRemove = !row.isDone && block.rows.size > 1,
-                    onWeightChange = { onWeightChange(row.key, it) },
-                    onRepsChange = { onRepsChange(row.key, it) },
-                    onRirSelect = { onRirSelect(row.key, it) },
-                    onToggleWarmup = { onToggleWarmup(row.key) },
-                    onTick = { onTick(row) },
-                    onRemove = { onRemoveRow(row.key) },
+                Icon(
+                    if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                    contentDescription = if (expanded) "พับการ์ดท่า" else "กางการ์ดท่า",
+                    tint = colors.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
                 )
             }
-            TextButton(onClick = onAddSet) {
-                Icon(Icons.Filled.Add, contentDescription = null)
-                Spacer(Modifier.width(4.dp))
-                Text("เพิ่มเซ็ต")
+
+            // สรุปสั้นๆ เมื่อพับการ์ด
+            AnimatedVisibility(visible = !expanded) {
+                Text(
+                    formatCollapsedSummary(block),
+                    style = MaterialTheme.typography.bodySmall.tabular(),
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 4.dp, start = 36.dp),
+                )
+            }
+
+            // เนื้อหาเต็มของท่าเมื่อกางออก
+            AnimatedVisibility(visible = expanded) {
+                Column {
+                    Text(
+                        block.targetMuscle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                    Text(
+                        "เป้า ${block.targetSets} เซ็ต × ${block.minReps}–${block.maxReps} ครั้ง · RIR ${Format.rir(block.targetRir)} · พัก ${Format.countdown(block.restSeconds * 1000L)}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurface,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+
+                    block.adviceMessage?.let { message ->
+                        AdviceBadge(message, highlight = block.canIncrease)
+                    }
+
+                    if (block.formNotes.isNotBlank()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { showNotes = !showNotes }
+                                .padding(vertical = 6.dp),
+                        ) {
+                            Text("คำแนะนำฟอร์ม", style = MaterialTheme.typography.labelLarge, color = colors.secondary)
+                            Icon(
+                                if (showNotes) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                contentDescription = if (showNotes) "ซ่อนคำแนะนำฟอร์ม" else "แสดงคำแนะนำฟอร์ม",
+                                tint = colors.secondary,
+                            )
+                        }
+                        AnimatedVisibility(showNotes) {
+                            Text(block.formNotes, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = 6.dp))
+                        }
+                    }
+
+                    SetTableHeader()
+                    block.rows.forEach { row ->
+                        SetRow(
+                            row = row,
+                            repsPlaceholder = "${block.minReps}–${block.maxReps}",
+                            canRemove = !row.isDone && block.rows.size > 1,
+                            onWeightChange = { onWeightChange(row.key, it) },
+                            onRepsChange = { onRepsChange(row.key, it) },
+                            onRirSelect = { onRirSelect(row.key, it) },
+                            onToggleWarmup = { onToggleWarmup(row.key) },
+                            onTick = { onTick(row) },
+                            onRemove = { onRemoveRow(row.key) },
+                        )
+                    }
+                    TextButton(onClick = onAddSet) {
+                        Icon(Icons.Filled.Add, contentDescription = null)
+                        Spacer(Modifier.width(4.dp))
+                        Text("เพิ่มเซ็ต")
+                    }
+                }
             }
         }
     }
@@ -223,14 +311,15 @@ private fun SetTableHeader() {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text("Set", style = style, color = color, textAlign = TextAlign.Center, modifier = Modifier.width(ColSet))
-        Text("Previous", style = style, color = color, modifier = Modifier.weight(1f))
+        Text("Previous", style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         Text("kg", style = style, color = color, textAlign = TextAlign.Center, modifier = Modifier.width(ColWeight))
         Text("Reps", style = style, color = color, textAlign = TextAlign.Center, modifier = Modifier.width(ColReps))
+        Text("RIR", style = style, color = color, textAlign = TextAlign.Center, modifier = Modifier.width(ColRir))
         Spacer(Modifier.width(ColTick))
     }
 }
 
-/** แถวเซ็ต 2 บรรทัด: [Set | Previous | kg | Reps | ✓] และ [RIR 0 1 2 3+] */
+/** แถวเซ็ตบรรทัดเดียวแบบกระชับ: [Set | Previous | kg | Reps | RIR | ✓] */
 @Composable
 private fun SetRow(
     row: SetRowUi,
@@ -250,113 +339,199 @@ private fun SetRow(
         label = "setRowBackground",
     )
 
-    Column(
+    Row(
         Modifier
             .fillMaxWidth()
-            .padding(vertical = 3.dp)
+            .padding(vertical = 2.dp)
             .background(rowBackground, RoundedCornerShape(12.dp))
-            .padding(vertical = 4.dp)
+            .padding(vertical = 3.dp),
+        horizontalArrangement = Arrangement.spacedBy(ColGap),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(ColGap),
-            verticalAlignment = Alignment.CenterVertically,
+        SetBadgeButton(
+            label = row.label,
+            isWarmup = row.isWarmup,
+            canRemove = canRemove,
+            onToggleWarmup = onToggleWarmup,
+            onRemove = onRemove,
+        )
+        Text(
+            formatCompactPrevious(row.previousText),
+            style = MaterialTheme.typography.bodySmall.tabular().copy(lineHeight = 16.sp),
+            color = colors.onSurfaceVariant.copy(alpha = 0.7f),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        NumberField(
+            value = row.weight, onValueChange = onWeightChange, placeholder = "kg",
+            decimal = true, enabled = !row.isDone, isError = row.hasError && SetInput.parseWeight(row.weight) == null,
+            modifier = Modifier.width(ColWeight),
+        )
+        NumberField(
+            value = row.reps, onValueChange = onRepsChange, placeholder = repsPlaceholder,
+            decimal = false, enabled = !row.isDone, isError = row.hasError && SetInput.parseReps(row.reps) == null,
+            modifier = Modifier.width(ColReps),
+        )
+        RirPickerButton(
+            rir = row.rir,
+            enabled = !row.isDone,
+            onSelect = onRirSelect,
+        )
+        TickButton(done = row.isDone, onClick = onTick)
+    }
+}
+
+/** ช่อง Set: แตะเปิดเมนูสลับ Warm-up / Working set และลบแถว */
+@Composable
+private fun SetBadgeButton(
+    label: String,
+    isWarmup: Boolean,
+    canRemove: Boolean,
+    onToggleWarmup: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    var menuOpen by remember { mutableStateOf(false) }
+
+    Box {
+        Box(
+            Modifier
+                .size(ColSet, 48.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(if (isWarmup) colors.secondary.copy(alpha = 0.18f) else colors.surfaceContainerHighest)
+                .clickable { menuOpen = true },
+            contentAlignment = Alignment.Center,
         ) {
-            // Set: กดสลับ W ⇄ ตัวเลข
-            Box(
-                Modifier
-                    .size(ColSet, 48.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(if (row.isWarmup) colors.secondary.copy(alpha = 0.18f) else colors.surfaceContainerHighest)
-                    .clickable(onClick = onToggleWarmup),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    row.label,
-                    style = MaterialTheme.typography.titleMedium.tabular(),
-                    color = if (row.isWarmup) colors.secondary else colors.onSurface,
+            Text(
+                label,
+                style = MaterialTheme.typography.titleMedium.tabular(),
+                color = if (isWarmup) colors.secondary else colors.onSurface,
+            )
+        }
+        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            DropdownMenuItem(
+                text = { Text("Working set") },
+                trailingIcon = if (!isWarmup) {
+                    { Icon(Icons.Filled.Check, contentDescription = "เลือกอยู่", tint = colors.primary) }
+                } else null,
+                onClick = {
+                    menuOpen = false
+                    if (isWarmup) onToggleWarmup()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("Warm-up") },
+                trailingIcon = if (isWarmup) {
+                    { Icon(Icons.Filled.Check, contentDescription = "เลือกอยู่", tint = colors.secondary) }
+                } else null,
+                onClick = {
+                    menuOpen = false
+                    if (!isWarmup) onToggleWarmup()
+                },
+            )
+            if (canRemove) {
+                HorizontalDivider()
+                DropdownMenuItem(
+                    text = { Text("ลบแถว", color = colors.error) },
+                    onClick = {
+                        menuOpen = false
+                        onRemove()
+                    },
                 )
             }
-            Text(
-                row.previousText ?: "–",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant.copy(alpha = 0.7f),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            NumberField(
-                value = row.weight, onValueChange = onWeightChange, placeholder = "kg",
-                decimal = true, enabled = !row.isDone, isError = row.hasError && SetInput.parseWeight(row.weight) == null,
-                modifier = Modifier.width(ColWeight),
-            )
-            NumberField(
-                value = row.reps, onValueChange = onRepsChange, placeholder = repsPlaceholder,
-                decimal = false, enabled = !row.isDone, isError = row.hasError && SetInput.parseReps(row.reps) == null,
-                modifier = Modifier.width(ColReps),
-            )
-            TickButton(done = row.isDone, onClick = onTick)
         }
-        Row(
-            Modifier.fillMaxWidth().padding(top = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(ColGap),
-            verticalAlignment = Alignment.CenterVertically,
+    }
+}
+
+/** ปุ่มเลือก RIR แบบกะทัดรัดในแถวเดียว: แตะเปิด DropdownMenu (0, 1, 2, 3+, ไม่ระบุ) */
+@Composable
+private fun RirPickerButton(
+    rir: Double?,
+    enabled: Boolean,
+    onSelect: (Double) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    var menuOpen by remember { mutableStateOf(false) }
+    val selected = rir != null
+    val shape = RoundedCornerShape(10.dp)
+
+    Box {
+        Box(
+            Modifier
+                .size(ColRir, 48.dp)
+                .clip(shape)
+                .background(
+                    when {
+                        selected -> colors.secondary
+                        enabled -> colors.surfaceContainerHighest
+                        else -> colors.surface.copy(alpha = 0f)
+                    }
+                )
+                .border(
+                    width = 1.dp,
+                    color = when {
+                        selected -> colors.secondary
+                        enabled -> colors.outline
+                        else -> colors.surface.copy(alpha = 0f)
+                    },
+                    shape = shape,
+                )
+                .clickable(enabled = enabled) { menuOpen = true },
+            contentAlignment = Alignment.Center,
         ) {
             Text(
-                "RIR",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.width(ColSet),
+                text = rir?.let(Format::rir) ?: "RIR",
+                style = if (selected) MaterialTheme.typography.labelLarge.tabular() else MaterialTheme.typography.bodySmall,
+                color = when {
+                    selected -> colors.onSecondary
+                    enabled -> colors.onSurfaceVariant.copy(alpha = 0.75f)
+                    else -> colors.onSurfaceVariant.copy(alpha = 0.5f)
+                },
+                maxLines = 1,
+                softWrap = false,
             )
-            RIR_OPTIONS.forEach { (value, label) ->
-                RirButton(label, selected = row.rir == value, enabled = !row.isDone, onClick = { onRirSelect(value) }, modifier = Modifier.weight(1f))
+        }
+        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            RIR_OPTIONS.forEach { (value, optionLabel) ->
+                val isCurrent = rir == value
+                DropdownMenuItem(
+                    text = { Text("RIR $optionLabel") },
+                    trailingIcon = if (isCurrent) {
+                        { Icon(Icons.Filled.Check, contentDescription = "เลือกอยู่", tint = colors.secondary) }
+                    } else null,
+                    onClick = {
+                        menuOpen = false
+                        if (!isCurrent) onSelect(value)
+                    },
+                )
             }
-            if (canRemove) {
-                IconButton(onClick = onRemove, modifier = Modifier.size(ColTick, 40.dp)) {
-                    Icon(Icons.Filled.Close, contentDescription = "ลบแถว", tint = colors.onSurfaceVariant)
-                }
-            } else {
-                Spacer(Modifier.width(ColTick))
-            }
+            HorizontalDivider()
+            DropdownMenuItem(
+                text = { Text("ไม่ระบุ", color = colors.onSurfaceVariant) },
+                trailingIcon = if (rir == null) {
+                    { Icon(Icons.Filled.Check, contentDescription = "เลือกอยู่", tint = colors.onSurfaceVariant) }
+                } else null,
+                onClick = {
+                    menuOpen = false
+                    // ส่งค่าที่เลือกอยู่ซ้ำเพื่อล้างค่าตามพฤติกรรม onRirSelect ของ ViewModel
+                    rir?.let(onSelect)
+                },
+            )
         }
     }
 }
 
-@Composable
-private fun RirButton(label: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit, modifier: Modifier) {
-    val colors = MaterialTheme.colorScheme
-    Box(
-        modifier
-            .height(40.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) colors.secondary else colors.surfaceContainerHighest)
-            .border(1.dp, if (selected) colors.secondary else colors.outline, RoundedCornerShape(10.dp))
-            .clickable(enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.labelLarge,
-            color = when {
-                selected -> colors.onSecondary
-                enabled -> colors.onSurface
-                else -> colors.onSurfaceVariant.copy(alpha = 0.5f)
-            },
-        )
-    }
-}
-
-/** ปุ่มติ๊กจบเซ็ตขนาดใหญ่ */
+/** ปุ่มติ๊กจบเซ็ต */
 @Composable
 private fun TickButton(done: Boolean, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Box(
         Modifier
-            .size(ColTick, 52.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .size(ColTick, 48.dp)
+            .clip(RoundedCornerShape(12.dp))
             .background(if (done) colors.primary else colors.surfaceContainerHighest)
-            .border(2.dp, if (done) colors.primary else colors.outline, RoundedCornerShape(14.dp))
+            .border(2.dp, if (done) colors.primary else colors.outline, RoundedCornerShape(12.dp))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -364,7 +539,7 @@ private fun TickButton(done: Boolean, onClick: () -> Unit) {
             Icons.Filled.Check,
             contentDescription = if (done) "ยกเลิกเซ็ตนี้" else "จบเซ็ต",
             tint = if (done) colors.onPrimary else colors.onSurfaceVariant,
-            modifier = Modifier.size(30.dp),
+            modifier = Modifier.size(26.dp),
         )
     }
 }

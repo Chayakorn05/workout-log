@@ -7,19 +7,28 @@ import android.view.HapticFeedbackConstants
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material3.AlertDialog
@@ -31,6 +40,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -41,10 +51,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextOverflow
@@ -57,6 +69,7 @@ import com.chayakorn.workoutlog.domain.RestTimerState
 import com.chayakorn.workoutlog.timer.RestTimerController
 import com.chayakorn.workoutlog.ui.theme.tabular
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** หน้า Active Workout (requirement ข้อ 3.2) */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -70,7 +83,34 @@ fun ActiveWorkoutScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val restTimer by RestTimerController.state.collectAsStateWithLifecycle()
     val view = LocalView.current
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
     var showFinishDialog by rememberSaveable { mutableStateOf(false) }
+
+    // จำสถานะ "ครบ" ของแต่ละท่า เพื่อเลื่อนไปท่าถัดไปเฉพาะตอนเปลี่ยนจากไม่ครบ → ครบ
+    var prevCompleteById by remember { mutableStateOf<Map<Long, Boolean>?>(null) }
+    val currentCompleteById = remember(state.blocks) {
+        state.blocks.associate { it.exerciseId to it.isAllComplete() }
+    }
+    LaunchedEffect(currentCompleteById) {
+        if (state.isLoading || state.blocks.isEmpty()) return@LaunchedEffect
+        val previous = prevCompleteById
+        prevCompleteById = currentCompleteById
+        if (previous == null) return@LaunchedEffect // เปิดหน้าครั้งแรก ไม่เลื่อนอัตโนมัติ
+
+        val newlyCompletedIndex = state.blocks.indexOfFirst { block ->
+            currentCompleteById[block.exerciseId] == true && previous[block.exerciseId] == false
+        }
+        if (newlyCompletedIndex >= 0) {
+            val nextIncomplete = ((newlyCompletedIndex + 1)..state.blocks.lastIndex)
+                .firstOrNull { !state.blocks[it].isAllComplete() }
+                ?: (0 until newlyCompletedIndex).firstOrNull { !state.blocks[it].isAllComplete() }
+            if (nextIncomplete != null) {
+                delay(180)
+                listState.animateScrollToItem(nextIncomplete)
+            }
+        }
+    }
 
     RequestNotificationPermission()
 
@@ -115,7 +155,7 @@ fun ActiveWorkoutScreen(
                         }
                     },
                 )
-                // แถบความคืบหน้ารวมทั้งรอบ เทียบเซ็ตที่ทำแล้วกับเซ็ตเป้าหมายทั้งหมด
+                // แถบความคืบหน้ารวมทั้งรอบ + ปุ่มลัดไปท่าที่ยังไม่เสร็จ
                 if (!state.isLoading && !state.sessionMissing && state.blocks.isNotEmpty()) {
                     val totalTargetSets = state.blocks.sumOf { it.targetSets }
                     val totalDoneSets = state.blocks.sumOf { it.doneWorkingSets.coerceAtMost(it.targetSets) }
@@ -128,15 +168,72 @@ fun ActiveWorkoutScreen(
                         targetValue = progress,
                         label = "workoutProgress",
                     )
+                    val firstIncompleteIndex = state.blocks.indexOfFirst { !it.isAllComplete() }.takeIf { it >= 0 }
+                    val colors = MaterialTheme.colorScheme
+
                     LinearProgressIndicator(
                         progress = { animatedProgress },
                         modifier = Modifier.fillMaxWidth().height(4.dp),
-                        color = MaterialTheme.colorScheme.primary,
-                        trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        color = colors.primary,
+                        trackColor = colors.surfaceContainerHigh,
                         // ปิดช่องว่างและจุดท้ายแถบของ Material 3 ให้เป็นแถบเรียบต่อเนื่อง
                         gapSize = 0.dp,
                         drawStopIndicator = {},
                     )
+                    Surface(color = colors.surface) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                "ทำแล้ว $totalDoneSets/$totalTargetSets เซ็ต",
+                                style = MaterialTheme.typography.bodySmall.tabular(),
+                                color = colors.onSurfaceVariant,
+                            )
+                            if (firstIncompleteIndex != null) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .clickable {
+                                            scope.launch { listState.animateScrollToItem(firstIncompleteIndex) }
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Filled.ArrowDownward,
+                                        contentDescription = "ไปท่าที่ยังไม่เสร็จ",
+                                        tint = colors.primary,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        "ไปท่าที่ยังไม่เสร็จ",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.primary,
+                                    )
+                                }
+                            } else {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        Icons.Filled.Check,
+                                        contentDescription = "ครบทุกท่าแล้ว",
+                                        tint = colors.primary,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        "ครบทุกท่าแล้ว",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.primary,
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         },
@@ -160,6 +257,7 @@ fun ActiveWorkoutScreen(
                 Text("ไม่พบรอบการซ้อมนี้")
             }
             else -> LazyColumn(
+                state = listState,
                 modifier = Modifier.padding(padding).fillMaxSize().imePadding(),
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
