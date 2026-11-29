@@ -37,7 +37,8 @@
   - ทดสอบบน emulator ด้วยข้อมูลตัวอย่าง: ปฏิทิน พ.ย. ตรงกับวันที่ซ้อมจริง, streak 7 สัปดาห์ถูกต้อง, แตะวันแสดงรอบของวันนั้น, ทำ RDL 100 kg → หน้าสรุปขึ้น PR 2 รายการพร้อมแอนิเมชัน
 - แก้เพิ่ม: ปิดช่องว่างและจุดท้ายแถบของ `LinearProgressIndicator` (ค่าเริ่มต้น Material 3) ให้เป็นแถบเรียบ
 - ทดสอบ: unit test 71 เคสผ่าน, lint 0 error, ดูหน้าจอจริงบน emulator Android 16 (Home, Active Workout + ตัวจับเวลา, Summary, Analytics, History) ไม่มี crash · ภาพหน้าจอ `docs/screenshots/v130-*.png`
-- ยังไม่ได้ build/แจกไฟล์ release 1.3.0 และยังไม่ได้รัน instrumented test ของ 1.2.0 บน emulator
+- **Release 1.3.0 (2026-11-30):** build ไฟล์ release (versionCode 10, 1.45 MB) เซ็นด้วยกุญแจเดียวกับ 1.1.0 (SHA-256 `9663c161…`) · ฐานข้อมูลยังเป็น version 3 จึงอัปเดตทับ 1.1.0/1.2.0 ได้โดยข้อมูลไม่หาย · ทดสอบ release บน emulator: ซ้อม → เมนู RIR → ติ๊กเซ็ต → สรุป → ปฏิทิน → Analytics ไม่มี crash · อัปโหลด `WorkoutLog-1.3.0-release.apk` ขึ้น Google Drive แล้ว
+- ยังไม่ได้รัน instrumented test ของ 1.2.0 (`DaoAndDraftStoreTest`, `MigrationTest`) บน emulator
 
 
 ## ฟีเจอร์ใช้งานระยะยาว v1.2.0 (2026-11-29)
