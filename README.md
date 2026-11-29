@@ -18,6 +18,13 @@
 
 รายละเอียดแต่ละเฟส: [docs/PROGRESS.md](docs/PROGRESS.md) · แผนปรับปรุง: [docs/IMPROVEMENT_PLAN.md](docs/IMPROVEMENT_PLAN.md)
 
+v1.3.0:
+
+<img src="docs/screenshots/v130-home.png" width="200"> <img src="docs/screenshots/v130-workout.png" width="200"> <img src="docs/screenshots/v130-summary.png" width="200">
+<img src="docs/screenshots/v130-e1rm.png" width="200"> <img src="docs/screenshots/v130-weekly-sets.png" width="200"> <img src="docs/screenshots/v130-history.png" width="200">
+
+เวอร์ชันก่อนหน้า:
+
 <img src="docs/screenshots/phase2-home.png" width="200"> <img src="docs/screenshots/phase3-workout.png" width="200"> <img src="docs/screenshots/phase3-rest-timer.png" width="200"> <img src="docs/screenshots/phase3-summary.png" width="200">
 <img src="docs/screenshots/phase4-routine-editor.png" width="200"> <img src="docs/screenshots/phase4-exercise-library.png" width="200"> <img src="docs/screenshots/phase4-session-detail.png" width="200">
 <img src="docs/screenshots/phase5-e1rm.png" width="200"> <img src="docs/screenshots/phase5-weekly-sets.png" width="200">

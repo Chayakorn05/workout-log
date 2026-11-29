@@ -1,10 +1,14 @@
 package com.chayakorn.workoutlog.ui.home
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -13,31 +17,40 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.automirrored.outlined.TrendingUp
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.FitnessCenter
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.chayakorn.workoutlog.domain.ProgressionAlert
 import com.chayakorn.workoutlog.ui.common.ThaiDates
+import com.chayakorn.workoutlog.ui.common.WorkoutCard
 import com.chayakorn.workoutlog.ui.theme.Dimens
+import com.chayakorn.workoutlog.ui.theme.tabular
 
 /** หน้า Home (requirement ข้อ 3.1) */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -81,13 +94,7 @@ fun HomeScreen(
                 )
             }
             if (state.alerts.isEmpty()) {
-                item {
-                    Text(
-                        "ยังไม่มีท่าที่ผ่านเกณฑ์ ทำครบจำนวนครั้งสูงสุดทุกเซ็ตที่ RIR ตามเป้า แล้วท่านั้นจะขึ้นที่นี่",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                item { EmptyProgressionCard() }
             } else {
                 items(state.alerts, key = { it.exerciseId }) { ProgressionAlertCard(it) }
             }
@@ -97,21 +104,54 @@ fun HomeScreen(
 
 @Composable
 private fun RoutineCard(state: HomeUiState, onStartWorkout: () -> Unit) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+    val colors = MaterialTheme.colorScheme
+    // การ์ดหลักแบบ Hero: ไล่เฉดเขียวมะนาวจางๆ บนพื้นผิวเข้ม
+    WorkoutCard(
+        borderColor = colors.primary.copy(alpha = 0.28f),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(Modifier.padding(20.dp)) {
-            Text("ตารางฝึกหลัก", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            colors.primary.copy(alpha = 0.14f),
+                            colors.surfaceContainerHigh,
+                        )
+                    )
+                )
+                .padding(20.dp),
+        ) {
+            Surface(
+                color = colors.primaryContainer,
+                contentColor = colors.onPrimaryContainer,
+                shape = RoundedCornerShape(999.dp),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Icon(
+                        Icons.Outlined.FitnessCenter,
+                        contentDescription = null,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Text("ตารางหลัก", style = MaterialTheme.typography.labelMedium)
+                }
+            }
+            Spacer(Modifier.height(10.dp))
             Text(
                 state.routine?.name ?: if (state.isLoading) "" else "ยังไม่ได้เลือกตารางฝึก",
                 style = MaterialTheme.typography.headlineSmall,
+                color = colors.onSurface,
             )
             if (state.routine != null) {
                 Text(
                     "${state.exerciseCount} ท่า",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = colors.onSurfaceVariant,
                 )
             }
             Spacer(Modifier.height(16.dp))
@@ -121,13 +161,14 @@ private fun RoutineCard(state: HomeUiState, onStartWorkout: () -> Unit) {
                     "มีการซ้อมที่ยังไม่จบ เริ่มเมื่อ " +
                         ThaiDates.shortDateTime(state.unfinishedSession!!.startedAt),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.secondary,
+                    color = colors.secondary,
                     modifier = Modifier.padding(bottom = 8.dp),
                 )
             }
             Button(
                 onClick = onStartWorkout,
                 enabled = resuming || state.routine != null,
+                shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth().height(Dimens.BigButtonHeight),
             ) {
                 Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(32.dp))
@@ -140,25 +181,113 @@ private fun RoutineCard(state: HomeUiState, onStartWorkout: () -> Unit) {
 
 @Composable
 private fun WeeklySummaryRow(state: HomeUiState) {
-    Row(horizontalArrangement = Arrangement.spacedBy(Dimens.CardSpacing)) {
-        StatCard("ซ้อมสัปดาห์นี้", state.sessionsThisWeek.toString(), "ครั้ง", Modifier.weight(1f))
-        StatCard("Effective Sets", state.effectiveSetsThisWeek.toString(), "เซ็ต", Modifier.weight(1f))
+    Row(
+        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+        horizontalArrangement = Arrangement.spacedBy(Dimens.CardSpacing),
+    ) {
+        StatCard(
+            label = "ซ้อมสัปดาห์นี้",
+            value = state.sessionsThisWeek.toString(),
+            unit = "ครั้ง",
+            icon = Icons.Outlined.CalendarToday,
+            modifier = Modifier.weight(1f).fillMaxHeight(),
+        )
+        StatCard(
+            label = "Effective Sets",
+            value = state.effectiveSetsThisWeek.toString(),
+            unit = "เซ็ต",
+            icon = Icons.Outlined.Bolt,
+            modifier = Modifier.weight(1f).fillMaxHeight(),
+        )
     }
 }
 
 @Composable
-private fun StatCard(label: String, value: String, unit: String, modifier: Modifier = Modifier) {
-    Card(modifier = modifier) {
+private fun StatCard(
+    label: String,
+    value: String,
+    unit: String,
+    icon: ImageVector,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    WorkoutCard(modifier = modifier) {
         Column(Modifier.padding(16.dp)) {
-            Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    icon,
+                    contentDescription = null,
+                    tint = colors.primary,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    label,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.Bottom) {
-                Text(value, style = MaterialTheme.typography.headlineMedium)
+                Text(
+                    value,
+                    style = MaterialTheme.typography.headlineMedium.tabular(),
+                    color = colors.onSurface,
+                )
                 Spacer(Modifier.width(6.dp))
                 Text(
                     unit,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = colors.onSurfaceVariant,
                     modifier = Modifier.padding(bottom = 4.dp),
+                )
+            }
+        }
+    }
+}
+
+/** การ์ดแสดงเมื่อยังไม่มีท่าที่เข้าเกณฑ์เพิ่มน้ำหนัก */
+@Composable
+private fun EmptyProgressionCard() {
+    val colors = MaterialTheme.colorScheme
+    WorkoutCard(
+        containerColor = colors.surface,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surfaceContainerHigh),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Outlined.TrendingUp,
+                    contentDescription = null,
+                    tint = colors.onSurfaceVariant,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column {
+                Text(
+                    "ยังไม่มีท่าที่ผ่านเกณฑ์",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.onSurface,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    "ทำครบจำนวนครั้งสูงสุดทุกเซ็ตที่ RIR ตามเป้า แล้วท่านั้นจะขึ้นที่นี่",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
                 )
             }
         }
@@ -167,15 +296,18 @@ private fun StatCard(label: String, value: String, unit: String, modifier: Modif
 
 @Composable
 private fun ProgressionAlertCard(alert: ProgressionAlert) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+    val colors = MaterialTheme.colorScheme
+    WorkoutCard(
+        containerColor = colors.primaryContainer,
+        contentColor = colors.onSurface,
+        borderColor = colors.primary.copy(alpha = 0.35f),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(
                 Icons.AutoMirrored.Outlined.TrendingUp,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                tint = colors.onPrimaryContainer,
             )
             Spacer(Modifier.width(12.dp))
             Column {
@@ -183,7 +315,7 @@ private fun ProgressionAlertCard(alert: ProgressionAlert) {
                 Text(
                     alert.message,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    color = colors.onPrimaryContainer,
                 )
             }
         }

@@ -6,11 +6,14 @@ import android.os.Build
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -25,6 +28,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -43,6 +47,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -50,6 +55,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.chayakorn.workoutlog.domain.Format
 import com.chayakorn.workoutlog.domain.RestTimerState
 import com.chayakorn.workoutlog.timer.RestTimerController
+import com.chayakorn.workoutlog.ui.theme.tabular
 import kotlinx.coroutines.delay
 
 /** หน้า Active Workout (requirement ข้อ 3.2) */
@@ -76,37 +82,63 @@ fun ActiveWorkoutScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "กลับหน้าหลัก (ยังไม่จบการซ้อม)")
+            Column {
+                TopAppBar(
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "กลับหน้าหลัก (ยังไม่จบการซ้อม)")
+                        }
+                    },
+                    title = {
+                        Column {
+                            SessionTimer(state.startedAt)
+                            Text(
+                                state.routineName,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = viewModel::onToggleKeepScreenOn) {
+                            Icon(
+                                if (state.keepScreenOn) Icons.Filled.LightMode else Icons.Outlined.LightMode,
+                                contentDescription = if (state.keepScreenOn) "กันจอดับ: เปิด" else "กันจอดับ: ปิด",
+                                tint = if (state.keepScreenOn) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Button(onClick = { showFinishDialog = true }, modifier = Modifier.padding(end = 8.dp)) {
+                            Text("Finish")
+                        }
+                    },
+                )
+                // แถบความคืบหน้ารวมทั้งรอบ เทียบเซ็ตที่ทำแล้วกับเซ็ตเป้าหมายทั้งหมด
+                if (!state.isLoading && !state.sessionMissing && state.blocks.isNotEmpty()) {
+                    val totalTargetSets = state.blocks.sumOf { it.targetSets }
+                    val totalDoneSets = state.blocks.sumOf { it.doneWorkingSets.coerceAtMost(it.targetSets) }
+                    val progress = if (totalTargetSets > 0) {
+                        (totalDoneSets.toFloat() / totalTargetSets).coerceIn(0f, 1f)
+                    } else {
+                        0f
                     }
-                },
-                title = {
-                    Column {
-                        SessionTimer(state.startedAt)
-                        Text(
-                            state.routineName,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                        )
-                    }
-                },
-                actions = {
-                    IconButton(onClick = viewModel::onToggleKeepScreenOn) {
-                        Icon(
-                            if (state.keepScreenOn) Icons.Filled.LightMode else Icons.Outlined.LightMode,
-                            contentDescription = if (state.keepScreenOn) "กันจอดับ: เปิด" else "กันจอดับ: ปิด",
-                            tint = if (state.keepScreenOn) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Button(onClick = { showFinishDialog = true }, modifier = Modifier.padding(end = 8.dp)) {
-                        Text("Finish")
-                    }
-                },
-            )
+                    val animatedProgress by animateFloatAsState(
+                        targetValue = progress,
+                        label = "workoutProgress",
+                    )
+                    LinearProgressIndicator(
+                        progress = { animatedProgress },
+                        modifier = Modifier.fillMaxWidth().height(4.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        // ปิดช่องว่างและจุดท้ายแถบของ Material 3 ให้เป็นแถบเรียบต่อเนื่อง
+                        gapSize = 0.dp,
+                        drawStopIndicator = {},
+                    )
+                }
+            }
         },
         bottomBar = {
             restTimer?.let { timer ->
@@ -193,7 +225,7 @@ private fun SessionTimer(startedAt: Long) {
     }
     Text(
         if (startedAt == 0L) "" else Format.duration(now - startedAt),
-        style = MaterialTheme.typography.titleLarge,
+        style = MaterialTheme.typography.titleLarge.tabular(),
     )
 }
 

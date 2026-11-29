@@ -5,6 +5,7 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -50,18 +51,21 @@ private val WorkoutDarkColors = darkColorScheme(
 
 private val base = Typography()
 
-/** ขยายตัวอักษรขึ้นจากค่าปกติประมาณ 10–15% */
+/** ขยายตัวอักษรขึ้นจากค่าปกติประมาณ 10–15% และใช้ tabular figures กับสไตล์หัวข้อ/ตัวเลขเด่น */
 private val WorkoutTypography = Typography(
-    displaySmall = base.displaySmall.copy(fontWeight = FontWeight.Bold),
-    headlineMedium = base.headlineMedium.copy(fontWeight = FontWeight.Bold),
-    headlineSmall = base.headlineSmall.copy(fontSize = 26.sp, lineHeight = 34.sp, fontWeight = FontWeight.SemiBold),
-    titleLarge = base.titleLarge.copy(fontSize = 24.sp, lineHeight = 32.sp, fontWeight = FontWeight.SemiBold),
+    displaySmall = base.displaySmall.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
+    headlineMedium = base.headlineMedium.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
+    headlineSmall = base.headlineSmall.copy(fontSize = 26.sp, lineHeight = 34.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
+    titleLarge = base.titleLarge.copy(fontSize = 24.sp, lineHeight = 32.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
     titleMedium = base.titleMedium.copy(fontSize = 18.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold),
     bodyLarge = base.bodyLarge.copy(fontSize = 18.sp, lineHeight = 26.sp),
     bodyMedium = base.bodyMedium.copy(fontSize = 16.sp, lineHeight = 24.sp),
     bodySmall = base.bodySmall.copy(fontSize = 14.sp, lineHeight = 20.sp),
     labelLarge = base.labelLarge.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
 )
+
+/** เปิดใช้ Tabular Figures (tnum) เพื่อไม่ให้ตัวเลข/ตัวจับเวลากระตุกเวลาเปลี่ยนค่า */
+fun TextStyle.tabular(): TextStyle = copy(fontFeatureSettings = "tnum")
 
 /** ขนาดมาตรฐานที่ใช้ร่วมกันทั้งแอป */
 object Dimens {

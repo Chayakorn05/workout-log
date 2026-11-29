@@ -1,9 +1,13 @@
 package com.chayakorn.workoutlog.ui.workout
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,8 +31,6 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -42,8 +44,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,6 +60,8 @@ import androidx.compose.ui.unit.dp
 import com.chayakorn.workoutlog.domain.Format
 import com.chayakorn.workoutlog.domain.RestTimerState
 import com.chayakorn.workoutlog.domain.SetInput
+import com.chayakorn.workoutlog.ui.common.WorkoutCard
+import com.chayakorn.workoutlog.ui.theme.tabular
 import kotlinx.coroutines.delay
 
 /** ความกว้างคอลัมน์ของตารางเซ็ต (หัวตารางกับแถวต้องตรงกัน) */
@@ -84,33 +88,58 @@ fun ExerciseCard(
 ) {
     var showNotes by rememberSaveable(block.exerciseId) { mutableStateOf(false) }
 
-    // พื้นการ์ดเข้มกว่าปุ่มในการ์ด (ค่าเริ่มต้นของ M3 Card สีเดียวกับปุ่ม ทำให้มองไม่เห็นขอบปุ่ม)
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
+    val colors = MaterialTheme.colorScheme
+    val isTargetReached = block.doneWorkingSets >= block.targetSets
+
+    WorkoutCard(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 14.dp, bottom = 6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                // ป้ายเลขลำดับท่า
+                Box(
+                    Modifier
+                        .size(28.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (isTargetReached) colors.primaryContainer else colors.surfaceContainerHighest),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        "${block.position}",
+                        style = MaterialTheme.typography.labelLarge.tabular(),
+                        color = if (isTargetReached) colors.onPrimaryContainer else colors.onSurface,
+                    )
+                }
                 Text(
-                    "${block.position}. ${block.name}",
+                    block.name,
                     style = MaterialTheme.typography.titleMedium,
+                    color = colors.onSurface,
                     modifier = Modifier.weight(1f),
                 )
-                Text(
-                    "${block.doneWorkingSets}/${block.targetSets}",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = if (block.doneWorkingSets >= block.targetSets) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                // ป้าย เสร็จ/เป้า เปลี่ยนเป็นสีเขียวมะนาวเมื่อทำครบเป้า
+                Surface(
+                    color = if (isTargetReached) colors.primary else colors.surfaceContainerHighest,
+                    contentColor = if (isTargetReached) colors.onPrimary else colors.onSurfaceVariant,
+                    shape = RoundedCornerShape(999.dp),
+                ) {
+                    Text(
+                        "${block.doneWorkingSets}/${block.targetSets}",
+                        style = MaterialTheme.typography.labelLarge.tabular(),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
             }
             Text(
                 block.targetMuscle,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
             )
             Text(
-                "เป้า ${block.targetSets} เซ็ต × ${block.minReps}–${block.maxReps} ครั้ง · RIR ${Format.rir(block.targetRir)} · พัก ${block.restSeconds} วิ",
+                "เป้า ${block.targetSets} เซ็ต × ${block.minReps}–${block.maxReps} ครั้ง · RIR ${Format.rir(block.targetRir)} · พัก ${Format.countdown(block.restSeconds * 1000L)}",
                 style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurface,
                 modifier = Modifier.padding(top = 2.dp),
             )
 
@@ -215,7 +244,11 @@ private fun SetRow(
     onRemove: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val rowBackground = if (row.isDone) colors.primaryContainer.copy(alpha = 0.35f) else colors.surface.copy(alpha = 0f)
+    // แอนิเมชันเปลี่ยนสีพื้นหลังแถวอย่างนุ่มนวลเมื่อติ๊กจบเซ็ต
+    val rowBackground by animateColorAsState(
+        targetValue = if (row.isDone) colors.primaryContainer.copy(alpha = 0.45f) else colors.surface.copy(alpha = 0f),
+        label = "setRowBackground",
+    )
 
     Column(
         Modifier
@@ -240,7 +273,7 @@ private fun SetRow(
             ) {
                 Text(
                     row.label,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleMedium.tabular(),
                     color = if (row.isWarmup) colors.secondary else colors.onSurface,
                 )
             }
@@ -349,13 +382,26 @@ private fun NumberField(
 ) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(10.dp)
+    val interactionSource = remember { MutableInteractionSource() }
+    val isFocused by interactionSource.collectIsFocusedAsState()
+    val borderColor by animateColorAsState(
+        targetValue = when {
+            isError -> colors.error
+            isFocused && enabled -> colors.primary
+            enabled -> colors.outline
+            else -> colors.surface.copy(alpha = 0f)
+        },
+        label = "numberFieldBorder",
+    )
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
         enabled = enabled,
         singleLine = true,
-        textStyle = MaterialTheme.typography.titleMedium.copy(
-            color = if (enabled) colors.onSurface else colors.onSurfaceVariant,
+        interactionSource = interactionSource,
+        textStyle = MaterialTheme.typography.titleMedium.tabular().copy(
+            // คงความคมชัดของตัวเลขเมื่อติ๊กจบเซ็ตแล้ว
+            color = colors.onSurface,
             textAlign = TextAlign.Center,
             fontWeight = FontWeight.SemiBold,
         ),
@@ -371,12 +417,8 @@ private fun NumberField(
                     .fillMaxSize()
                     .background(if (enabled) colors.background else colors.surface.copy(alpha = 0f), shape)
                     .border(
-                        width = if (isError) 2.dp else 1.dp,
-                        color = when {
-                            isError -> colors.error
-                            enabled -> colors.outline
-                            else -> colors.surface.copy(alpha = 0f)
-                        },
+                        width = if (isError || (isFocused && enabled)) 2.dp else 1.dp,
+                        color = borderColor,
                         shape = shape,
                     )
                     .padding(horizontal = 4.dp),
@@ -418,21 +460,26 @@ fun RestTimerBar(
     }
     val colors = MaterialTheme.colorScheme
 
+    val barShape = RoundedCornerShape(20.dp)
     Surface(
         color = colors.surfaceContainerHighest,
-        shape = RoundedCornerShape(20.dp),
+        shape = barShape,
+        border = BorderStroke(1.dp, colors.outlineVariant),
         shadowElevation = 8.dp,
         modifier = Modifier
             .navigationBarsPadding()
             .padding(horizontal = 12.dp, vertical = 8.dp)
             .fillMaxWidth(),
     ) {
-        Column {
+        // คลิปตามมุมมน 20.dp เพื่อไม่ให้แถบ LinearProgressIndicator ตัดเหลี่ยมเกินขอบการ์ด
+        Column(Modifier.clip(barShape)) {
             LinearProgressIndicator(
                 progress = { state.fractionRemaining(now) },
                 modifier = Modifier.fillMaxWidth().height(4.dp),
                 color = colors.primary,
                 trackColor = colors.surfaceContainerHigh,
+                gapSize = 0.dp,
+                drawStopIndicator = {},
             )
             Row(
                 Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -449,7 +496,7 @@ fun RestTimerBar(
                     )
                     Text(
                         Format.countdown(state.remainingMillis(now)),
-                        style = MaterialTheme.typography.headlineMedium,
+                        style = MaterialTheme.typography.headlineMedium.tabular(),
                         color = colors.primary,
                     )
                 }

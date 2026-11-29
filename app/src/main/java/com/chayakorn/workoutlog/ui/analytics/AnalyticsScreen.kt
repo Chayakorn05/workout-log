@@ -15,8 +15,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -42,7 +40,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.chayakorn.workoutlog.domain.Analytics
 import com.chayakorn.workoutlog.domain.E1rmPoint
 import com.chayakorn.workoutlog.domain.Format
+import com.chayakorn.workoutlog.ui.common.WorkoutCard
 import com.chayakorn.workoutlog.ui.theme.Dimens
+import com.chayakorn.workoutlog.ui.theme.tabular
 import kotlin.math.abs
 
 /** แท็บ Analytics: กราฟ e1RM รายท่า + Effective Sets รายสัปดาห์ต่อกลุ่มกล้ามเนื้อ */
@@ -70,10 +70,9 @@ fun AnalyticsScreen(viewModel: AnalyticsViewModel = viewModel()) {
 
 @Composable
 private fun ChartCard(content: @Composable () -> Unit) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-        modifier = Modifier.fillMaxWidth(),
-    ) { Column(Modifier.padding(16.dp)) { content() } }
+    WorkoutCard(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) { content() }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -133,22 +132,32 @@ private fun StrengthCard(state: AnalyticsUiState, onSelect: (Long) -> Unit) {
 
 @Composable
 private fun HeadlineValue(point: E1rmPoint, change: Double?, firstTime: Long) {
+    val colors = MaterialTheme.colorScheme
     Row(verticalAlignment = Alignment.Bottom) {
-        Text(Format.kg(Math.round(point.e1rm * 10) / 10.0), style = MaterialTheme.typography.headlineMedium)
-        Text(" kg", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(bottom = 4.dp))
+        Text(
+            Format.kg(Math.round(point.e1rm * 10) / 10.0),
+            style = MaterialTheme.typography.headlineMedium.tabular(),
+            color = colors.onSurface,
+        )
+        Text(
+            " kg",
+            style = MaterialTheme.typography.bodyLarge,
+            color = colors.onSurface,
+            modifier = Modifier.padding(bottom = 4.dp),
+        )
         Spacer(Modifier.width(12.dp))
         Column(Modifier.padding(bottom = 2.dp)) {
             Text(
                 "${formatShortDate(point.sessionStartedAt)} · ${Format.kg(point.bestSet.weightKg)} kg × ${point.bestSet.reps}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall.tabular(),
+                color = colors.onSurfaceVariant,
             )
             change?.let {
                 val sign = if (it >= 0) "+" else "−"
                 Text(
                     "$sign${Format.kg(Math.round(abs(it) * 10) / 10.0)} kg ตั้งแต่ ${formatShortDate(firstTime)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall.tabular(),
+                    color = colors.onSurfaceVariant,
                 )
             }
         }
@@ -157,7 +166,8 @@ private fun HeadlineValue(point: E1rmPoint, change: Double?, firstTime: Long) {
 
 @Composable
 private fun TrendTable(points: List<E1rmPoint>) {
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val colors = MaterialTheme.colorScheme
+    val muted = colors.onSurfaceVariant
     Column {
         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
             Text("วันที่", style = MaterialTheme.typography.bodySmall, color = muted, modifier = Modifier.weight(1f))
@@ -167,11 +177,12 @@ private fun TrendTable(points: List<E1rmPoint>) {
         HorizontalDivider()
         points.asReversed().forEach { p ->
             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                Text(formatShortDate(p.sessionStartedAt), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                Text("${Format.kg(p.bestSet.weightKg)} × ${p.bestSet.reps}", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                Text(formatShortDate(p.sessionStartedAt), style = MaterialTheme.typography.bodyMedium, color = colors.onSurface, modifier = Modifier.weight(1f))
+                Text("${Format.kg(p.bestSet.weightKg)} × ${p.bestSet.reps}", style = MaterialTheme.typography.bodyMedium.tabular(), color = colors.onSurface, modifier = Modifier.weight(1f))
                 Text(
                     Format.kg(Math.round(p.e1rm * 10) / 10.0),
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyMedium.tabular(),
+                    color = colors.onSurface,
                     textAlign = TextAlign.End,
                     modifier = Modifier.width(64.dp),
                 )
@@ -216,8 +227,9 @@ private fun VolumeCard(state: AnalyticsUiState, onShiftWeek: (Int) -> Unit) {
             val within = state.volumes.count { it.effectiveSets in Analytics.WEEKLY_TARGET_MIN..Analytics.WEEKLY_TARGET_MAX }
             Text(
                 "ตามเป้า $within จาก ${state.volumes.size} กลุ่ม",
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(top = 6.dp),
+                style = MaterialTheme.typography.bodyMedium.tabular(),
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(top = 8.dp),
             )
         }
     }

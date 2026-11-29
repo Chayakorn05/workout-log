@@ -15,8 +15,19 @@
 | release | เวอร์ชัน release เซ็นด้วยกุญแจของเจ้าของ + ไอคอนแอป (v1.1.0) | ✅ เสร็จ |
 | patch | ปรับปรุงความเสถียร + แก้บั๊ก UX + คุณภาพโค้ด รอบที่ 1 (v1.1.1) | ✅ เสร็จ |
 | feature | ฟีเจอร์ใช้งานระยะยาว: Backup/Restore, แก้ไขเซ็ตย้อนหลัง, กู้คืนท่า, secondaryGroup, DAO tests (v1.2.0) | ✅ เสร็จ |
+| ui | ปรับโฉม UI ตาม docs/UI_POLISH_PLAN.md เฟส A–C (v1.3.0) | ✅ เสร็จ |
 
 ---
+
+## ปรับโฉม UI v1.3.0 (2026-11-29)
+ทำตาม [UI_POLISH_PLAN.md](UI_POLISH_PLAN.md) ครบทั้ง 3 เฟส · ไม่แตะฐานข้อมูล (ยังเป็น version 3) · ไม่เพิ่ม dependency · ไม่เปลี่ยน logic
+- **เฟส A:** การ์ดมาตรฐาน `WorkoutCard` (ข้อความสี onSurface คมชัด, มุมมน 16dp, ขอบบาง) · ตัวเลขแบบ tabular (`tnum`) ไม่กระตุก · เส้นคั่นเหนือเมนูล่าง
+- **เฟส B:** Home การ์ดตารางหลักแบบเด่น + ไอคอนในการ์ดสถิติ + empty state · Active Workout แถบความคืบหน้าทั้งรอบ, badge ลำดับท่า/เสร็จต่อเป้า, เวลาพักแบบ 2:30, ขอบช่องกรอกตอนโฟกัส, แถบจับเวลามุมมน · Summary หัวข้อถ้วยรางวัล + การ์ดสถิติสูงเท่ากัน
+- **เฟส C:** Analytics ไล่เฉดใต้กราฟเส้น, โซนเป้า 10–20 ต่อเนื่องพร้อมหัวแกน, ป้ายสถานะแบบ pill (มีข้อความเสมอ) · History ข้อมูลสรุปเป็นป้ายเล็ก · Routines/RoutineEditor/About ใช้การ์ดมาตรฐาน
+- แก้เพิ่ม: ปิดช่องว่างและจุดท้ายแถบของ `LinearProgressIndicator` (ค่าเริ่มต้น Material 3) ให้เป็นแถบเรียบ
+- ทดสอบ: unit test 71 เคสผ่าน, lint 0 error, ดูหน้าจอจริงบน emulator Android 16 (Home, Active Workout + ตัวจับเวลา, Summary, Analytics, History) ไม่มี crash · ภาพหน้าจอ `docs/screenshots/v130-*.png`
+- ยังไม่ได้ build/แจกไฟล์ release 1.3.0 และยังไม่ได้รัน instrumented test ของ 1.2.0 บน emulator
+
 
 ## ฟีเจอร์ใช้งานระยะยาว v1.2.0 (2026-11-29)
 - **Export / Import สำรองข้อมูล JSON** (`BackupCodec`, `BackupDao`, `BackupManager`, `AboutViewModel`, `AboutScreen`): ส่งออกและนำเข้าข้อมูลทั้งหมด 5 ตารางผ่าน Storage Access Framework (SAF) โดยไม่เพิ่ม dependency ภายนอก พร้อมตรวจรูปแบบ, Foreign Key, ป้องกันไฟล์ใหญ่เกิน 10 MB และยืนยันก่อนแทนที่ข้อมูล

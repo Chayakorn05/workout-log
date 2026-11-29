@@ -1,15 +1,20 @@
 package com.chayakorn.workoutlog.ui.analytics
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -18,6 +23,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
@@ -28,13 +34,16 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.chayakorn.workoutlog.domain.Analytics
 import com.chayakorn.workoutlog.domain.ChartScale
 import com.chayakorn.workoutlog.domain.E1rmPoint
 import com.chayakorn.workoutlog.domain.Format
 import com.chayakorn.workoutlog.domain.MuscleVolume
+import com.chayakorn.workoutlog.domain.VolumeStatus
 import com.chayakorn.workoutlog.ui.common.ThaiDates
+import com.chayakorn.workoutlog.ui.theme.tabular
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
@@ -111,20 +120,34 @@ fun E1rmLineChart(
             drawText(last, topLeft = Offset(left + plotW - last.size.width, size.height - last.size.height))
         }
 
+        // ไล่เฉดจางๆ ใต้เส้นกราฟ (alpha <= 0.25) และเส้นข้อมูล
+        if (points.size > 1) {
+            val linePath = Path().apply {
+                points.indices.forEach { i -> if (i == 0) moveTo(x(i), y(points[i].e1rm)) else lineTo(x(i), y(points[i].e1rm)) }
+            }
+            val fillPath = Path().apply {
+                moveTo(x(0), top + plotH)
+                points.indices.forEach { i -> lineTo(x(i), y(points[i].e1rm)) }
+                lineTo(x(points.lastIndex), top + plotH)
+                close()
+            }
+            drawPath(
+                path = fillPath,
+                brush = Brush.verticalGradient(
+                    colors = listOf(ChartSeriesColor.copy(alpha = 0.20f), ChartSeriesColor.copy(alpha = 0f)),
+                    startY = top,
+                    endY = top + plotH,
+                ),
+            )
+            drawPath(linePath, ChartSeriesColor, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+
         // เส้นแนวตั้งของจุดที่เลือก
         selectedIndex?.takeIf { it in points.indices }?.let { i ->
             drawLine(
                 colors.onSurfaceVariant.copy(alpha = 0.6f), Offset(x(i), top), Offset(x(i), top + plotH),
                 strokeWidth = 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)),
             )
-        }
-
-        // เส้นข้อมูล
-        if (points.size > 1) {
-            val path = Path().apply {
-                points.indices.forEach { i -> if (i == 0) moveTo(x(i), y(points[i].e1rm)) else lineTo(x(i), y(points[i].e1rm)) }
-            }
-            drawPath(path, ChartSeriesColor, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
 
         // จุด: วงสีพื้น 2dp รอบจุดสีข้อมูล (ช่วยแยกจุดที่ใกล้กัน)
@@ -147,60 +170,144 @@ private fun nearestIndex(px: Float, width: Float, left: Float, right: Float, cou
     return (0 until count).minByOrNull { i -> abs(left + xFraction(i) * plotW - px) } ?: 0
 }
 
+/** ความกว้างคอลัมน์ของกราฟแท่ง (ให้แถบโซนเป้าต่อเนื่องกับแต่ละแถวตรงกันพอดี) */
+private val BarLabelWidth = 88.dp
+private val BarValueWidth = 38.dp
+private val BarStatusWidth = 74.dp
+private val BarColGap = 6.dp
+
 /**
- * แถบ Effective Sets ต่อกลุ่มกล้ามเนื้อ (แนวนอน) พร้อมแถบจางแสดงช่วงเป้า 10–20
- * ค่าตัวเลขและสถานะเป็นข้อความ จึงไม่พึ่งสีอย่างเดียว
+ * แถบ Effective Sets ต่อกลุ่มกล้ามเนื้อ (แนวนอน) พร้อมโซนเป้าหมาย 10–20 ต่อเนื่องตลอดความสูง
+ * ป้ายสถานะคงข้อความไว้ครบ (ไม่พึ่งสีอย่างเดียว)
  */
 @Composable
 fun MuscleVolumeBars(volumes: List<MuscleVolume>, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
     val scaleMax = max(24.0, ceil(volumes.maxOfOrNull { it.effectiveSets } ?: 0.0) + 2)
-    androidx.compose.foundation.layout.Column(modifier) {
-        volumes.forEach { v ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(v.group.displayName, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.width(92.dp))
-                Box(Modifier.weight(1f).height(22.dp)) {
-                    Canvas(Modifier.matchParentSize()) {
-                        val w = size.width
-                        val h = size.height
-                        // ช่วงเป้า 10–20
-                        val zx0 = (Analytics.WEEKLY_TARGET_MIN / scaleMax * w).toFloat()
-                        val zx1 = (Analytics.WEEKLY_TARGET_MAX / scaleMax * w).toFloat()
-                        drawRect(colors.onSurface.copy(alpha = 0.08f), topLeft = Offset(zx0, 0f), size = Size(zx1 - zx0, h))
-                        // เส้นฐาน
-                        drawLine(colors.outline, Offset(0f, 0f), Offset(0f, h), strokeWidth = 1.dp.toPx())
-                        // แท่งข้อมูล: ปลายมน 4dp ฝั่งค่า ฐานตรง
-                        val bw = (v.effectiveSets / scaleMax * w).toFloat()
-                        if (bw > 0f) {
-                            val barH = 14.dp.toPx()
-                            val r = 4.dp.toPx()
-                            val path = Path().apply {
-                                addRoundRect(
-                                    RoundRect(
-                                        left = 0f, top = (h - barH) / 2, right = bw, bottom = (h + barH) / 2,
-                                        topLeftCornerRadius = CornerRadius.Zero, bottomLeftCornerRadius = CornerRadius.Zero,
-                                        topRightCornerRadius = CornerRadius(r, r), bottomRightCornerRadius = CornerRadius(r, r),
-                                    )
-                                )
+    val measurer = rememberTextMeasurer()
+    val axisStyle = MaterialTheme.typography.labelSmall.tabular().copy(color = colors.onSurfaceVariant)
+
+    Column(modifier.fillMaxWidth()) {
+        // หัวแกนกำกับตำแหน่ง 0, 10, 20 ของโซนเป้าหมาย
+        Canvas(Modifier.fillMaxWidth().height(18.dp)) {
+            val plotLeft = (BarLabelWidth + BarColGap).toPx()
+            val plotRight = size.width - (BarColGap + BarValueWidth + BarColGap + BarStatusWidth).toPx()
+            val plotW = (plotRight - plotLeft).coerceAtLeast(0f)
+            if (plotW > 0f) {
+                val x0 = plotLeft
+                val x10 = plotLeft + (Analytics.WEEKLY_TARGET_MIN / scaleMax * plotW).toFloat()
+                val x20 = plotLeft + (Analytics.WEEKLY_TARGET_MAX / scaleMax * plotW).toFloat()
+                val l0 = measurer.measure("0", axisStyle)
+                val l10 = measurer.measure("10", axisStyle)
+                val l20 = measurer.measure("20", axisStyle)
+                val y = size.height - l10.size.height
+                drawText(l0, topLeft = Offset(x0, y))
+                drawText(l10, topLeft = Offset(x10 - l10.size.width / 2f, y))
+                drawText(l20, topLeft = Offset((x20 - l20.size.width / 2f).coerceAtMost(plotRight - l20.size.width), y))
+            }
+        }
+
+        // พื้นหลังโซนเป้าหมาย 10–20 ต่อเนื่องตลอดทุกแถว + เส้นประแนวตั้ง
+        Box(Modifier.fillMaxWidth()) {
+            Canvas(Modifier.matchParentSize()) {
+                val plotLeft = (BarLabelWidth + BarColGap).toPx()
+                val plotRight = size.width - (BarColGap + BarValueWidth + BarColGap + BarStatusWidth).toPx()
+                val plotW = (plotRight - plotLeft).coerceAtLeast(0f)
+                if (plotW > 0f) {
+                    val zx0 = plotLeft + (Analytics.WEEKLY_TARGET_MIN / scaleMax * plotW).toFloat()
+                    val zx1 = plotLeft + (Analytics.WEEKLY_TARGET_MAX / scaleMax * plotW).toFloat()
+                    val dash = PathEffect.dashPathEffect(floatArrayOf(6f, 6f))
+                    val guideColor = colors.onSurfaceVariant.copy(alpha = 0.45f)
+                    drawRect(colors.onSurface.copy(alpha = 0.06f), topLeft = Offset(zx0, 0f), size = Size(zx1 - zx0, size.height))
+                    drawLine(colors.outline, Offset(plotLeft, 0f), Offset(plotLeft, size.height), strokeWidth = 1.dp.toPx())
+                    drawLine(guideColor, Offset(zx0, 0f), Offset(zx0, size.height), strokeWidth = 1.dp.toPx(), pathEffect = dash)
+                    drawLine(guideColor, Offset(zx1, 0f), Offset(zx1, size.height), strokeWidth = 1.dp.toPx(), pathEffect = dash)
+                }
+            }
+
+            Column(Modifier.fillMaxWidth()) {
+                volumes.forEach { v ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            v.group.displayName,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.width(BarLabelWidth),
+                        )
+                        Spacer(Modifier.width(BarColGap))
+                        Box(Modifier.weight(1f).height(20.dp)) {
+                            Canvas(Modifier.matchParentSize()) {
+                                val bw = (v.effectiveSets / scaleMax * size.width).toFloat()
+                                if (bw > 0f) {
+                                    val barH = 14.dp.toPx()
+                                    val r = 4.dp.toPx()
+                                    val path = Path().apply {
+                                        addRoundRect(
+                                            RoundRect(
+                                                left = 0f, top = (size.height - barH) / 2, right = bw, bottom = (size.height + barH) / 2,
+                                                topLeftCornerRadius = CornerRadius.Zero, bottomLeftCornerRadius = CornerRadius.Zero,
+                                                topRightCornerRadius = CornerRadius(r, r), bottomRightCornerRadius = CornerRadius(r, r),
+                                            )
+                                        )
+                                    }
+                                    drawPath(path, ChartSeriesColor)
+                                }
                             }
-                            drawPath(path, ChartSeriesColor)
+                        }
+                        Spacer(Modifier.width(BarColGap))
+                        Text(
+                            Format.kg(v.effectiveSets),
+                            style = MaterialTheme.typography.titleMedium.tabular(),
+                            color = colors.onSurface,
+                            textAlign = TextAlign.End,
+                            modifier = Modifier.width(BarValueWidth),
+                        )
+                        Spacer(Modifier.width(BarColGap))
+                        Box(Modifier.width(BarStatusWidth), contentAlignment = Alignment.CenterEnd) {
+                            VolumeStatusPill(v.status)
                         }
                     }
                 }
-                Text(
-                    Format.kg(v.effectiveSets),
-                    style = MaterialTheme.typography.titleMedium,
-                    textAlign = TextAlign.End,
-                    modifier = Modifier.width(44.dp),
-                )
-                Text(
-                    v.status.label,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                    textAlign = TextAlign.End,
-                    modifier = Modifier.width(72.dp),
-                )
             }
         }
+    }
+}
+
+/** ป้ายสถานะแบบ pill: คงข้อความไว้ครบ และใช้สีข้อความมาตรฐาน (onSurface / onSurfaceVariant) */
+@Composable
+private fun VolumeStatusPill(status: VolumeStatus) {
+    val colors = MaterialTheme.colorScheme
+    val (bg, border, textColor) = when (status) {
+        VolumeStatus.WITHIN -> Triple(
+            colors.primaryContainer,
+            colors.primary.copy(alpha = 0.45f),
+            colors.onSurface,
+        )
+        VolumeStatus.BELOW -> Triple(
+            colors.surfaceContainerHighest,
+            colors.outlineVariant,
+            colors.onSurfaceVariant,
+        )
+        VolumeStatus.ABOVE -> Triple(
+            colors.error.copy(alpha = 0.18f),
+            colors.error.copy(alpha = 0.45f),
+            colors.onSurface,
+        )
+    }
+    Surface(
+        color = bg,
+        shape = RoundedCornerShape(999.dp),
+        border = BorderStroke(1.dp, border),
+    ) {
+        Text(
+            status.label,
+            style = MaterialTheme.typography.labelSmall,
+            color = textColor,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+        )
     }
 }

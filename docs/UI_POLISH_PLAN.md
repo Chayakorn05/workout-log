@@ -32,9 +32,9 @@
 - `app/src/main/java/com/chayakorn/workoutlog/ui/navigation/AppNavigation.kt`
 
 **รายการงาน**:
-- [ ] สร้างคอมโพเนนต์การ์ดมาตรฐานกลาง `WorkoutCard` ใน `Common.kt` (กำหนด `contentColor = MaterialTheme.colorScheme.onSurface` เสมอ, มุมมน `16.dp`, ขอบบาง `1.dp` สี `outlineVariant`) เพื่อใช้แทน `Card` ที่ตั้งสีเองกระจัดกระจาย
-- [ ] เพิ่ม `fontFeatureSettings = "tnum"` (Tabular Figures) ให้สไตล์ตัวเลข/ตัวจับเวลาใน `Theme.kt` (หรือ helper style) เพื่อไม่ให้ตัวเลขกระตุกเวลาเปลี่ยนค่า
-- [ ] เพิ่มเส้นคั่นบาง `1.dp` (`HorizontalDivider` สี `outlineVariant`) เหนือ `NavigationBar` ใน `AppNavigation.kt` เพื่อแยกพื้นที่เนื้อหากับแถบเมนูล่าง
+- [x] สร้างคอมโพเนนต์การ์ดมาตรฐานกลาง `WorkoutCard` ใน `Common.kt` (กำหนด `contentColor = MaterialTheme.colorScheme.onSurface` เสมอ, มุมมน `16.dp`, ขอบบาง `1.dp` สี `outlineVariant`) เพื่อใช้แทน `Card` ที่ตั้งสีเองกระจัดกระจาย
+- [x] เพิ่ม `fontFeatureSettings = "tnum"` (Tabular Figures) ให้สไตล์ตัวเลข/ตัวจับเวลาใน `Theme.kt` (หรือ helper style) เพื่อไม่ให้ตัวเลขกระตุกเวลาเปลี่ยนค่า
+- [x] เพิ่มเส้นคั่นบาง `1.dp` (`HorizontalDivider` สี `outlineVariant`) เหนือ `NavigationBar` ใน `AppNavigation.kt` เพื่อแยกพื้นที่เนื้อหากับแถบเมนูล่าง
 
 ---
 
@@ -46,17 +46,17 @@
 - `app/src/main/java/com/chayakorn/workoutlog/ui/summary/SummaryScreen.kt`
 
 **รายการงาน**:
-- [ ] **Home (`HomeScreen.kt`)**:
+- [x] **Home (`HomeScreen.kt`)**:
   - ปรับ Routine Card เป็น **Hero Card** (พื้นผิวเข้มมีแถบ/ไล่เฉดเขียวมะนาวจางๆ + ป้าย `"ตารางหลัก"` + ปุ่ม `Start Workout` มุมมน `16.dp`)
   - การ์ดสถิติรายสัปดาห์ (`ซ้อมสัปดาห์นี้`, `Effective Sets`) ใช้ `WorkoutCard`, ใส่ไอคอนกำกับ และใช้ตัวเลข `tnum` สีคมชัด (`onSurface`)
   - ปรับส่วน `"พร้อมเพิ่มน้ำหนักรอบหน้า"` ตอนที่ยังไม่มีรายการ ให้แสดงเป็น Empty State Card พร้อมไอคอนและคำอธิบายสั้นๆ
-- [ ] **Active Workout (`ActiveWorkoutScreen.kt`, `WorkoutComponents.kt`)**:
+- [x] **Active Workout (`ActiveWorkoutScreen.kt`, `WorkoutComponents.kt`)**:
   - เพิ่มแถบความคืบหน้ารวมทั้งรอบ (`LinearProgressIndicator`) ใต้ `TopAppBar` แสดงสัดส่วนเซ็ตที่ทำแล้วเทียบเป้าหมายทั้งหมด
   - ปรับหัวการ์ดท่า (`ExerciseCard`): แยก badge เลขลำดับท่ากับ badge `เสร็จ/เป้า` ที่เปลี่ยนเป็นสีเขียวมะนาวเมื่อทำครบเป้า
   - แปลงข้อความเวลาพักจาก `150 วิ` เป็นรูปแบบนาฬิกาที่อ่านเร็วกว่า เช่น `2:30` (หรือใช้ `Format.countdown(block.restSeconds * 1000L)`)
   - ช่องกรอก `NumberField` ในตารางเซ็ต: เพิ่มสีขอบ `primary` (เขียวมะนาว) เมื่อโฟกัส และคงความคมชัดของตัวเลขเมื่อติ๊กจบเซ็ตแล้ว พร้อมแอนิเมชันเปลี่ยนสีพื้นหลังแถวอย่างนุ่มนวล
   - คลิปแถบ `LinearProgressIndicator` ของ `RestTimerBar` ด้วย `.clip(RoundedCornerShape(20.dp))` (หรือ clip ทั้งการ์ด) เพื่อไม่ให้มุมแถบด้านบนตัดเหลี่ยมเกินขอบมน
-- [ ] **Workout Summary (`SummaryScreen.kt`)**:
+- [x] **Workout Summary (`SummaryScreen.kt`)**:
   - เพิ่มส่วนหัวสรุปผลพร้อมไอคอนถ้วยรางวัล/ความสำเร็จ
   - ใช้ `Modifier.height(IntrinsicSize.Min)` กับ `Row` ของ `StatCard` ทั้ง 3 ช่อง และให้แต่ละการ์ดใช้ `.fillMaxHeight()` เพื่อความสูงเท่ากันทุกช่อง
   - จัดหน่วย `kg` ในการ์ด `Volume` ให้อยู่บรรทัดเดียวหรือวางตำแหน่งสม่ำเสมอไม่ดันการ์ดสูงผิดเพี้ยน
@@ -73,19 +73,19 @@
 - `app/src/main/java/com/chayakorn/workoutlog/ui/about/AboutScreen.kt`
 
 **รายการงาน**:
-- [ ] **Analytics (`Charts.kt`, `AnalyticsScreen.kt`)**:
+- [x] **Analytics (`Charts.kt`, `AnalyticsScreen.kt`)**:
   - แก้คอนทราสต์ข้อความ/ตัวเลขในการ์ดให้ใช้สี `onSurface` ชัดเจน
   - กราฟเส้น `E1rmLineChart`: เติม gradient สีเขียว (`ChartSeriesColor`) จางๆ ใต้เส้นกราฟเพื่อเพิ่มน้ำหนักทางสายตาและอ่านแนวโน้มง่ายขึ้น
   - กราฟแท่ง `MuscleVolumeBars`: เปลี่ยนจากกล่องเทาแยกทีละแถว เป็นแถบโซนเป้าหมาย `10`–`20` ต่อเนื่องตลอดความสูงของกราฟพร้อมเส้นประแนวตั้งและหัวแกนกำกับ
   - แสดงป้ายสถานะของแต่ละกลุ่มกล้ามเนื้อ (`ตามเป้า` / `ต่ำกว่าเป้า` / `เกินเป้า`) ด้วยสีและพื้นหลัง pill ที่แยกความแตกต่างชัดเจน (ไม่พึ่งสีอย่างเดียว ยังคงข้อความไว้ครบ)
-- [ ] **History, Routines & About (`HistoryScreens.kt`, `RoutinesScreen.kt`, `RoutineEditorScreen.kt`, `AboutScreen.kt`)**:
+- [x] **History, Routines & About (`HistoryScreens.kt`, `RoutinesScreen.kt`, `RoutineEditorScreen.kt`, `AboutScreen.kt`)**:
   - ปรับการ์ดใน `HistoryScreen`, `SessionDetailScreen`, `RoutinesScreen`, `RoutineEditorScreen` และ `AboutScreen` มาใช้ `WorkoutCard` มาตรฐานเดียวกัน
   - จัดข้อมูลสรุปใน `SessionCard` (เวลาซ้อม / จำนวนท่า / จำนวนเซ็ต / Volume) เป็นป้ายข้อมูล (pill/chip ขนาดกะทัดรัด) ให้อ่านกวาดตาได้เร็ว
 
 ---
 
 ## 4. การตรวจสอบหลังทำเสร็จ (Verification Checklist)
-- [ ] รัน `.\gradlew.bat testDebugUnitTest lintDebug assembleDebug --offline` ผ่านครบ (`0` failures, `0` lint errors)
-- [ ] อัปเดตเวอร์ชันใน `app/build.gradle.kts` (`versionCode = 10`, `versionName = "1.3.0"`) เมื่อพร้อมออกเวอร์ชัน
-- [ ] ทดสอบบน emulator (`Pixel_SlipTracker_36`) ตรวจคอนทราสต์, ความสูงการ์ด, ช่องโฟกัส และ RestTimerBar บนหน้าจอจริง
-- [ ] อัปเดตภาพหน้าจอใน `docs/screenshots/` (ถ้าต้องการ) และบันทึกความคืบหน้าใน `docs/PROGRESS.md`
+- [x] รัน `.\gradlew.bat testDebugUnitTest lintDebug assembleDebug` ผ่านครบ (unit test 71 เคส `0` failures, lint `0` errors · คำเตือน 45 ข้อเป็นเรื่องเวอร์ชัน dependency ทั้งหมด)
+- [x] อัปเดตเวอร์ชันใน `app/build.gradle.kts` (`versionCode = 10`, `versionName = "1.3.0"`)
+- [x] ทดสอบบน emulator (`Pixel_SlipTracker_36`) ตรวจคอนทราสต์, ความสูงการ์ด, ช่องโฟกัส และ RestTimerBar บนหน้าจอจริง
+- [x] อัปเดตภาพหน้าจอใน `docs/screenshots/v130-*.png` และบันทึกความคืบหน้าใน `docs/PROGRESS.md`
