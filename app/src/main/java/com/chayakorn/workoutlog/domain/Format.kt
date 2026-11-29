@@ -11,6 +11,12 @@ object Format {
     fun kg(value: Double): String =
         BigDecimal.valueOf(value).setScale(2, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
 
+    /** ใส่จุลภาคคั่นหลักพัน เช่น 13365 -> "13,365" */
+    fun grouped(value: Long): String = String.format(Locale.US, "%,d", value)
+
+    /** ยอดรวม Volume (ปัดเป็นจำนวนเต็ม + จุลภาคหลักพัน) เช่น 13365.4 -> "13,365" */
+    fun volume(kg: Double): String = grouped(Math.round(kg))
+
     /** RIR: 2.0 -> "2", 1.5 -> "1.5", 3 ขึ้นไป -> "3+" (ตรงกับปุ่มเลือก 0/1/2/3+) */
     fun rir(value: Double): String = if (value >= 3.0) "3+" else kg(value)
 

@@ -1,5 +1,13 @@
 package com.chayakorn.workoutlog.ui.summary
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.TrendingUp
@@ -32,11 +41,16 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -50,6 +64,7 @@ import com.chayakorn.workoutlog.domain.SessionSummary
 import com.chayakorn.workoutlog.ui.common.WorkoutCard
 import com.chayakorn.workoutlog.ui.theme.Dimens
 import com.chayakorn.workoutlog.ui.theme.tabular
+import kotlinx.coroutines.delay
 
 /** หน้า Workout Summary (requirement ข้อ 3.3) */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -100,7 +115,7 @@ private fun SummaryContent(s: SessionSummary, modifier: Modifier) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 StatCard("เวลาซ้อม", Format.duration(s.durationMillis), "", Modifier.weight(1f).fillMaxHeight())
-                StatCard("Volume", Format.kg(Math.round(s.totalVolumeKg).toDouble()), "kg", Modifier.weight(1f).fillMaxHeight())
+                StatCard("Volume", Format.volume(s.totalVolumeKg), "kg", Modifier.weight(1f).fillMaxHeight())
                 StatCard("Working Sets", s.workingSets.toString(), "", Modifier.weight(1f).fillMaxHeight())
             }
         }
@@ -109,7 +124,7 @@ private fun SummaryContent(s: SessionSummary, modifier: Modifier) {
         if (s.records.isEmpty()) {
             item { MutedText("รอบนี้ยังไม่มี PR ใหม่ (PR นับเมื่อทำได้ดีกว่ารอบก่อนๆ ของท่านั้น)") }
         } else {
-            items(s.records) { RecordRow(it) }
+            itemsIndexed(s.records) { index, record -> AnimatedRecordRow(record, index) }
         }
 
         item { SectionTitle("คำแนะนำรอบถัดไป") }
@@ -121,10 +136,30 @@ private fun SummaryContent(s: SessionSummary, modifier: Modifier) {
     }
 }
 
-/** ส่วนหัวสรุปผลพร้อมไอคอนถ้วยรางวัล */
+/** ส่วนหัวสรุปผลพร้อมไอคอนถ้วยรางวัล (เด้งเบาๆ ครั้งเดียวเมื่อมี PR) */
 @Composable
 private fun SummaryHeader(prCount: Int) {
     val colors = MaterialTheme.colorScheme
+    val trophyScale = remember { Animatable(1f) }
+    LaunchedEffect(prCount) {
+        if (prCount > 0) {
+            trophyScale.snapTo(0.8f)
+            trophyScale.animateTo(
+                targetValue = 1.18f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMedium,
+                ),
+            )
+            trophyScale.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+            )
+        }
+    }
     WorkoutCard(
         borderColor = colors.primary.copy(alpha = 0.3f),
         modifier = Modifier.fillMaxWidth(),
@@ -154,7 +189,12 @@ private fun SummaryHeader(prCount: Int) {
                     Icons.Outlined.EmojiEvents,
                     contentDescription = null,
                     tint = colors.onPrimaryContainer,
-                    modifier = Modifier.size(28.dp),
+                    modifier = Modifier
+                        .size(28.dp)
+                        .graphicsLayer {
+                            scaleX = trophyScale.value
+                            scaleY = trophyScale.value
+                        },
                 )
             }
             Spacer(Modifier.width(14.dp))
@@ -223,6 +263,30 @@ private fun SectionTitle(text: String) =
 private fun MutedText(text: String) =
     Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
+/** แสดงรายการ New PR แบบไล่ทีละรายการ (fade + slide + scale) */
+@Composable
+private fun AnimatedRecordRow(item: NamedRecord, index: Int) {
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(item) {
+        delay(index * 90L)
+        visible = true
+    }
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(280)) +
+            slideInVertically(tween(280)) { it / 3 } +
+            scaleIn(
+                initialScale = 0.92f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+            ),
+    ) {
+        RecordRow(item)
+    }
+}
+
 @Composable
 private fun RecordRow(item: NamedRecord) {
     val colors = MaterialTheme.colorScheme
@@ -243,7 +307,12 @@ private fun RecordRow(item: NamedRecord) {
             Column {
                 Text(item.exerciseName, style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "$what ${Format.kg(r.previousValue)} → ${Format.kg(r.newValue)} $unit",
+                    // e1RM ปัดเป็นทศนิยม 1 ตำแหน่งให้ตรงกับหน้า Analytics (น้ำหนักจริงแสดงตามที่บันทึก)
+                    if (r.type == RecordType.E1RM) {
+                        "$what ${Format.kg(Math.round(r.previousValue * 10) / 10.0)} → ${Format.kg(Math.round(r.newValue * 10) / 10.0)} $unit"
+                    } else {
+                        "$what ${Format.kg(r.previousValue)} → ${Format.kg(r.newValue)} $unit"
+                    },
                     style = MaterialTheme.typography.bodyMedium.tabular(),
                     color = colors.onPrimaryContainer,
                 )

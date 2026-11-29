@@ -1,5 +1,8 @@
 package com.chayakorn.workoutlog.ui.history
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,16 +14,20 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -34,6 +41,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -48,12 +58,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.chayakorn.workoutlog.data.SessionListItem
 import com.chayakorn.workoutlog.data.SetLog
+import com.chayakorn.workoutlog.domain.Calendar
 import com.chayakorn.workoutlog.domain.Format
 import com.chayakorn.workoutlog.domain.SetEditForm
 import com.chayakorn.workoutlog.domain.SetRows
@@ -63,41 +76,282 @@ import com.chayakorn.workoutlog.ui.common.ThaiDates
 import com.chayakorn.workoutlog.ui.common.WorkoutCard
 import com.chayakorn.workoutlog.ui.theme.Dimens
 import com.chayakorn.workoutlog.ui.theme.tabular
+import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
 import kotlin.math.roundToLong
 
-/** แท็บ History (requirement ข้อ 3.5) */
+private val THAI_WEEKDAYS = listOf("จ", "อ", "พ", "พฤ", "ศ", "ส", "อา")
+
+/** แท็บ History (requirement ข้อ 3.5) รองรับมุมมองรายการและปฏิทิน */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HistoryScreen(onOpenSession: (Long) -> Unit, viewModel: HistoryViewModel = viewModel()) {
     val groups by viewModel.groups.collectAsStateWithLifecycle()
+    val sessions by viewModel.sessions.collectAsStateWithLifecycle()
+    val weeklyStreak by viewModel.weeklyStreak.collectAsStateWithLifecycle()
+    var calendarMode by rememberSaveable { mutableStateOf(false) }
+
+    LifecycleResumeEffect(Unit) {
+        viewModel.refreshNow()
+        onPauseOrDispose { }
+    }
 
     Scaffold(topBar = { TopAppBar(title = { Text("History") }) }) { padding ->
-        LazyColumn(
-            Modifier.padding(padding).fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = Dimens.ScreenPadding, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+        Column(Modifier.padding(padding).fillMaxSize()) {
+            SingleChoiceSegmentedButtonRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Dimens.ScreenPadding, vertical = 6.dp),
+            ) {
+                SegmentedButton(
+                    selected = !calendarMode,
+                    onClick = { calendarMode = false },
+                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                ) { Text("รายการ") }
+                SegmentedButton(
+                    selected = calendarMode,
+                    onClick = { calendarMode = true },
+                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                ) { Text("ปฏิทิน") }
+            }
+
+            if (calendarMode) {
+                HistoryCalendarContent(
+                    sessions = sessions.orEmpty(),
+                    weeklyStreak = weeklyStreak,
+                    onOpenSession = onOpenSession,
+                    modifier = Modifier.weight(1f),
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = Dimens.ScreenPadding, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val list = groups
+                    if (list != null && list.isEmpty()) {
+                        item {
+                            Text(
+                                "ยังไม่มีประวัติการซ้อม กด Start Workout ที่หน้า Home เพื่อเริ่ม",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 32.dp),
+                            )
+                        }
+                    }
+                    list.orEmpty().forEach { group ->
+                        item(key = "month-${group.month}") {
+                            Text(
+                                "${ThaiDates.month(group.month)} · ${group.items.size} ครั้ง",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(top = 12.dp, bottom = 2.dp),
+                            )
+                        }
+                        items(group.items, key = { it.session.id }) { item -> SessionCard(item) { onOpenSession(item.session.id) } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** มุมมองปฏิทินรายเดือน พร้อมป้ายซ้อมต่อเนื่องและรายการรอบของวันที่เลือก */
+@Composable
+private fun HistoryCalendarContent(
+    sessions: List<SessionListItem>,
+    weeklyStreak: Int,
+    onOpenSession: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val zone = remember { ZoneId.systemDefault() }
+    val today = remember { LocalDate.now(zone) }
+    val currentRealMonth = remember(today) { YearMonth.from(today) }
+    var monthIso by rememberSaveable { mutableStateOf(currentRealMonth.toString()) }
+    var selectedDateIso by rememberSaveable { mutableStateOf<String?>(null) }
+
+    val displayedMonth = remember(monthIso) { YearMonth.parse(monthIso) }
+    val selectedDate = remember(selectedDateIso) { selectedDateIso?.let(LocalDate::parse) }
+    val countsByDay = remember(sessions, zone) {
+        Calendar.sessionsByDay(sessions.map { it.session.startedAt }, zone)
+    }
+    val sessionsByDate = remember(sessions, zone) {
+        sessions.groupBy { Instant.ofEpochMilli(it.session.startedAt).atZone(zone).toLocalDate() }
+    }
+    val grid = remember(displayedMonth) { Calendar.monthGrid(displayedMonth) }
+    val colors = MaterialTheme.colorScheme
+
+    LazyColumn(
+        modifier = modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = Dimens.ScreenPadding, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(Dimens.CardSpacing),
+    ) {
+        item {
+            WorkoutCard(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp)) {
+                    if (weeklyStreak > 0) {
+                        Surface(
+                            color = colors.primaryContainer,
+                            contentColor = colors.onPrimaryContainer,
+                            shape = RoundedCornerShape(999.dp),
+                            border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.35f)),
+                            modifier = Modifier.padding(bottom = 8.dp),
+                        ) {
+                            Text(
+                                "🔥 ซ้อมต่อเนื่อง $weeklyStreak สัปดาห์",
+                                style = MaterialTheme.typography.labelLarge.tabular(),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                            )
+                        }
+                    }
+
+                    // หัวเดือนภาษาไทย + ปุ่มเลื่อนเดือน
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(onClick = {
+                            monthIso = displayedMonth.minusMonths(1).toString()
+                            selectedDateIso = null
+                        }) {
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "เดือนก่อน")
+                        }
+                        Text(
+                            ThaiDates.month(displayedMonth),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colors.onSurface,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(
+                            onClick = {
+                                monthIso = displayedMonth.plusMonths(1).toString()
+                                selectedDateIso = null
+                            },
+                            enabled = displayedMonth < currentRealMonth,
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "เดือนถัดไป")
+                        }
+                    }
+
+                    // หัวคอลัมน์วันในสัปดาห์ (เริ่มวันจันทร์)
+                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                        THAI_WEEKDAYS.forEach { dayName ->
+                            Text(
+                                dayName,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+
+                    // ตารางวันในเดือน
+                    grid.chunked(7).forEach { week ->
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            week.forEach { date ->
+                                if (date == null) {
+                                    Spacer(Modifier.weight(1f).height(48.dp))
+                                } else {
+                                    val count = countsByDay[date] ?: 0
+                                    CalendarDayCell(
+                                        day = date.dayOfMonth,
+                                        sessionCount = count,
+                                        isToday = date == today,
+                                        isSelected = date == selectedDate,
+                                        onClick = {
+                                            selectedDateIso = if (date == selectedDate) null else date.toString()
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        val dayItems = selectedDate?.let { sessionsByDate[it].orEmpty() }.orEmpty()
+        if (selectedDate != null && dayItems.isNotEmpty()) {
+            item {
+                Text(
+                    ThaiDates.fullDate(dayItems.first().session.startedAt),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.primary,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+            items(dayItems, key = { it.session.id }) { item ->
+                SessionCard(item) { onOpenSession(item.session.id) }
+            }
+        } else {
+            item {
+                val hasInMonth = countsByDay.keys.any { YearMonth.from(it) == displayedMonth }
+                Text(
+                    if (hasInMonth) "แตะวันที่มีวงกลมเพื่อดูรายการซ้อมของวันนั้น"
+                    else "ยังไม่มีประวัติการซ้อมในเดือนนี้",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CalendarDayCell(
+    day: Int,
+    sessionCount: Int,
+    isToday: Boolean,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val hasSession = sessionCount > 0
+    val borderColor = when {
+        isSelected && hasSession -> colors.onSurface
+        isToday && hasSession -> colors.onSurface
+        isToday -> colors.primary
+        else -> Color.Transparent
+    }
+    val borderWidth = if (isSelected && hasSession) 2.dp else 1.5.dp
+
+    Box(
+        modifier = modifier.height(48.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .background(if (hasSession) colors.primary else Color.Transparent)
+                .then(
+                    if (borderColor != Color.Transparent) Modifier.border(borderWidth, borderColor, CircleShape)
+                    else Modifier
+                )
+                .clickable(enabled = hasSession, onClick = onClick),
+            contentAlignment = Alignment.Center,
         ) {
-            val list = groups
-            if (list != null && list.isEmpty()) {
-                item {
-                    Text(
-                        "ยังไม่มีประวัติการซ้อม กด Start Workout ที่หน้า Home เพื่อเริ่ม",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 32.dp),
-                    )
-                }
-            }
-            list.orEmpty().forEach { group ->
-                item(key = "month-${group.month}") {
-                    Text(
-                        "${ThaiDates.month(group.month)} · ${group.items.size} ครั้ง",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(top = 12.dp, bottom = 2.dp),
-                    )
-                }
-                items(group.items, key = { it.session.id }) { item -> SessionCard(item) { onOpenSession(item.session.id) } }
-            }
+            Text(
+                day.toString(),
+                style = MaterialTheme.typography.bodyMedium.tabular(),
+                color = if (hasSession) colors.onPrimary else colors.onSurface,
+            )
+        }
+        // จุดเล็กเพิ่มเมื่อมีมากกว่า 1 รอบในวันเดียวกัน
+        if (sessionCount > 1) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 1.dp)
+                    .size(4.dp)
+                    .clip(CircleShape)
+                    .background(colors.secondary)
+            )
         }
     }
 }
@@ -128,7 +382,7 @@ private fun SessionCard(item: SessionListItem, onClick: () -> Unit) {
                 SessionMetricPill(Format.duration((s.endedAt ?: s.startedAt) - s.startedAt))
                 SessionMetricPill("${item.exerciseCount} ท่า")
                 SessionMetricPill("${item.workingSets} เซ็ต")
-                SessionMetricPill("${item.volumeKg.roundToLong()} kg")
+                SessionMetricPill("${Format.volume(item.volumeKg)} kg")
             }
             if (s.notes.isNotBlank()) {
                 Text("📝 ${s.notes}", style = MaterialTheme.typography.bodySmall, maxLines = 2, modifier = Modifier.padding(top = 6.dp))
@@ -191,8 +445,8 @@ fun SessionDetailScreen(onBack: () -> Unit, viewModel: SessionDetailViewModel = 
                     Text(
                         "${ThaiDates.time(session.startedAt)}–${session.endedAt?.let(ThaiDates::time) ?: ""} · " +
                             "${Format.duration((session.endedAt ?: session.startedAt) - session.startedAt)} · " +
-                            "${state.workingSets} Working Sets · ${state.effectiveSets} Effective · ${state.totalVolume.roundToLong()} kg",
-                        style = MaterialTheme.typography.bodySmall,
+                            "${state.workingSets} Working Sets · ${state.effectiveSets} Effective · ${Format.volume(state.totalVolume)} kg",
+                        style = MaterialTheme.typography.bodySmall.tabular(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -203,7 +457,7 @@ fun SessionDetailScreen(onBack: () -> Unit, viewModel: SessionDetailViewModel = 
                     Column(Modifier.padding(14.dp)) {
                         Text(block.name, style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "Volume ${block.volumeKg.roundToLong()} kg" + (block.bestE1rm?.let { " · e1RM ${Format.kg(it.roundToLong().toDouble())} kg" } ?: ""),
+                            "Volume ${Format.volume(block.volumeKg)} kg" + (block.bestE1rm?.let { " · e1RM ${Format.kg(it.roundToLong().toDouble())} kg" } ?: ""),
                             style = MaterialTheme.typography.bodySmall.tabular(),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

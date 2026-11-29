@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.chayakorn.workoutlog.data.AppDatabase
 import com.chayakorn.workoutlog.data.Routine
 import com.chayakorn.workoutlog.data.WorkoutSession
+import com.chayakorn.workoutlog.domain.Calendar
 import com.chayakorn.workoutlog.domain.ProgressionAlert
 import com.chayakorn.workoutlog.domain.ProgressionAlerts
 import com.chayakorn.workoutlog.domain.Weeks
@@ -31,6 +32,8 @@ data class HomeUiState(
     val alerts: List<ProgressionAlert> = emptyList(),
     /** รอบที่ยังไม่จบ (แอปถูกปิดหรือกดกลับระหว่างซ้อม) -> ปุ่มเปลี่ยนเป็น "ซ้อมต่อ" */
     val unfinishedSession: WorkoutSession? = null,
+    /** จำนวนสัปดาห์ที่ซ้อมต่อเนื่อง */
+    val weeklyStreak: Int = 0,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -59,12 +62,19 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             .map { rows -> rows.count { WorkoutMath.isEffective(it.set) } }
     }
 
+    private val finishedSessions = sessionDao.observeFinishedSessions()
+
     /** คำนวณใหม่ทุกครั้งที่ตารางฝึกเปลี่ยน หรือมีรอบซ้อมจบเพิ่ม */
-    private val alerts = combine(routineItems, sessionDao.observeFinishedSessions()) { items, _ -> items }
+    private val alerts = combine(routineItems, finishedSessions) { items, _ -> items }
         .mapLatest { items ->
             val lastSets = items.associate { it.exercise.id to sessionDao.getLastSessionSets(it.exercise.id) }
             ProgressionAlerts.build(items, lastSets)
         }
+
+    /** สัปดาห์ซ้อมต่อเนื่อง คำนวณจากรอบที่จบแล้วและอัปเดตเมื่อสัปดาห์เปลี่ยน */
+    private val weeklyStreak = combine(finishedSessions, currentWeek) { sessions, _ ->
+        Calendar.weeklyStreak(sessions.map { it.startedAt })
+    }
 
     private val baseState = combine(
         activeRoutine, routineItems, sessionsThisWeek, effectiveSetsThisWeek, alerts,
@@ -79,8 +89,12 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
-    val uiState: StateFlow<HomeUiState> = combine(baseState, sessionDao.observeUnfinishedSession()) { state, unfinished ->
-        state.copy(unfinishedSession = unfinished)
+    val uiState: StateFlow<HomeUiState> = combine(
+        baseState,
+        sessionDao.observeUnfinishedSession(),
+        weeklyStreak,
+    ) { state, unfinished, streak ->
+        state.copy(unfinishedSession = unfinished, weeklyStreak = streak)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 
     fun refreshWeek() {

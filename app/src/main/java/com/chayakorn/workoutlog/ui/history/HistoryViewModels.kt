@@ -8,10 +8,12 @@ import com.chayakorn.workoutlog.data.AppDatabase
 import com.chayakorn.workoutlog.data.SessionListItem
 import com.chayakorn.workoutlog.data.SetLog
 import com.chayakorn.workoutlog.data.WorkoutSession
+import com.chayakorn.workoutlog.domain.Calendar
 import com.chayakorn.workoutlog.domain.HistoryGrouping
 import com.chayakorn.workoutlog.domain.MonthGroup
 import com.chayakorn.workoutlog.domain.SetEditForm
 import com.chayakorn.workoutlog.domain.WorkoutMath
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -19,11 +21,25 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-/** แท็บ History: รายการรอบซ้อม จัดกลุ่มตามเดือน */
+/** แท็บ History: รายการรอบซ้อม จัดกลุ่มตามเดือน + ข้อมูลปฏิทินและสัปดาห์ซ้อมต่อเนื่อง */
 class HistoryViewModel(app: Application) : AndroidViewModel(app) {
-    val groups: StateFlow<List<MonthGroup<SessionListItem>>?> = AppDatabase.get(app).sessionDao().observeHistory()
-        .map { list -> HistoryGrouping.byMonth(list) { it.session.startedAt } }
+    private val sessionDao = AppDatabase.get(app).sessionDao()
+    private val nowTrigger = MutableStateFlow(System.currentTimeMillis())
+
+    val sessions: StateFlow<List<SessionListItem>?> = sessionDao.observeHistory()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val groups: StateFlow<List<MonthGroup<SessionListItem>>?> = sessions
+        .map { list -> list?.let { HistoryGrouping.byMonth(it) { item -> item.session.startedAt } } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val weeklyStreak: StateFlow<Int> = combine(sessionDao.observeFinishedSessions(), nowTrigger) { list, now ->
+        Calendar.weeklyStreak(list.map { it.startedAt }, nowMillis = now)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    fun refreshNow() {
+        nowTrigger.value = System.currentTimeMillis()
+    }
 }
 
 /** เซ็ตของท่าหนึ่งในรอบนั้น */

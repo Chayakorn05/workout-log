@@ -1,9 +1,12 @@
 package com.chayakorn.workoutlog.ui.home
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -102,6 +105,7 @@ fun HomeScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RoutineCard(state: HomeUiState, onStartWorkout: () -> Unit) {
     val colors = MaterialTheme.colorScheme
@@ -123,22 +127,42 @@ private fun RoutineCard(state: HomeUiState, onStartWorkout: () -> Unit) {
                 )
                 .padding(20.dp),
         ) {
-            Surface(
-                color = colors.primaryContainer,
-                contentColor = colors.onPrimaryContainer,
-                shape = RoundedCornerShape(999.dp),
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                Surface(
+                    color = colors.primaryContainer,
+                    contentColor = colors.onPrimaryContainer,
+                    shape = RoundedCornerShape(999.dp),
                 ) {
-                    Icon(
-                        Icons.Outlined.FitnessCenter,
-                        contentDescription = null,
-                        modifier = Modifier.size(14.dp),
-                    )
-                    Text("ตารางหลัก", style = MaterialTheme.typography.labelMedium)
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(
+                            Icons.Outlined.FitnessCenter,
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text("ตารางหลัก", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+                if (state.weeklyStreak > 0) {
+                    Surface(
+                        color = colors.surfaceContainerHighest,
+                        contentColor = colors.onSurface,
+                        shape = RoundedCornerShape(999.dp),
+                        border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.35f)),
+                    ) {
+                        Text(
+                            "🔥 ซ้อมต่อเนื่อง ${state.weeklyStreak} สัปดาห์",
+                            style = MaterialTheme.typography.labelMedium.tabular(),
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
                 }
             }
             Spacer(Modifier.height(10.dp))

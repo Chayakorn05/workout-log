@@ -2,6 +2,10 @@ package com.chayakorn.workoutlog.ui.workout
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -52,6 +56,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -522,24 +527,79 @@ private fun RirPickerButton(
     }
 }
 
-/** ปุ่มติ๊กจบเซ็ต */
+/** ปุ่มติ๊กจบเซ็ต พร้อมแอนิเมชันเด้งและเปลี่ยนสี/ไอคอนตอนติ๊ก */
 @Composable
 private fun TickButton(done: Boolean, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
+    val scale = remember { Animatable(1f) }
+    var wasDone by remember { mutableStateOf(done) }
+
+    // เด้งเบาๆ (1 -> 1.15 -> 1) เฉพาะตอนเปลี่ยนจากยังไม่จบเป็นจบเซ็ต
+    LaunchedEffect(done) {
+        if (done && !wasDone) {
+            scale.snapTo(1f)
+            scale.animateTo(
+                targetValue = 1.15f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessHigh,
+                ),
+            )
+            scale.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMedium,
+                ),
+            )
+        }
+        wasDone = done
+    }
+
+    val bgColor by animateColorAsState(
+        targetValue = if (done) colors.primary else colors.surfaceContainerHighest,
+        label = "tickBg",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (done) colors.primary else colors.outline,
+        label = "tickBorder",
+    )
+    val iconTint by animateColorAsState(
+        targetValue = if (done) colors.onPrimary else colors.onSurfaceVariant,
+        label = "tickIconTint",
+    )
+    val iconScale by animateFloatAsState(
+        targetValue = if (done) 1.08f else 0.92f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "tickIconScale",
+    )
+
     Box(
         Modifier
             .size(ColTick, 48.dp)
+            .graphicsLayer {
+                scaleX = scale.value
+                scaleY = scale.value
+            }
             .clip(RoundedCornerShape(12.dp))
-            .background(if (done) colors.primary else colors.surfaceContainerHighest)
-            .border(2.dp, if (done) colors.primary else colors.outline, RoundedCornerShape(12.dp))
+            .background(bgColor)
+            .border(2.dp, borderColor, RoundedCornerShape(12.dp))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             Icons.Filled.Check,
             contentDescription = if (done) "ยกเลิกเซ็ตนี้" else "จบเซ็ต",
-            tint = if (done) colors.onPrimary else colors.onSurfaceVariant,
-            modifier = Modifier.size(26.dp),
+            tint = iconTint,
+            modifier = Modifier
+                .size(26.dp)
+                .graphicsLayer {
+                    scaleX = iconScale
+                    scaleY = iconScale
+                },
         )
     }
 }
