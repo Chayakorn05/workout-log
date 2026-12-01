@@ -69,7 +69,7 @@
 ---
 
 ## Release v1.1.0 (2026-11-27)
-- **เซ็นด้วยกุญแจ release ของเจ้าของโปรเจกต์** (`C:/Users/chaya/keys/workoutlog-release.jks`, alias `workoutlog`) · รหัสผ่านอยู่ใน `keystore.properties` ที่ไม่ขึ้น git (ดูรูปแบบใน `keystore.properties.example`)
+- **เซ็นด้วยกุญแจ release ของเจ้าของโปรเจกต์** (เก็บไว้นอกโฟลเดอร์โปรเจกต์, alias `workoutlog`) · รหัสผ่านอยู่ใน `keystore.properties` ที่ไม่ขึ้น git (ดูรูปแบบใน `keystore.properties.example`)
 - release เปิด R8 ย่อโค้ด + ตัด resource → APK 1.39 MB
 - ไอคอนแอป: ดัมเบลสีเขียวมะนาวบนพื้นมืด (adaptive + monochrome)
 - ทดสอบบน emulator: ติดตั้ง → บันทึกเซ็ต → ตัวจับเวลาพัก → สรุป → History → Analytics ทำงานครบ ไม่มี crash · **ติดตั้ง release ทับตัวเองแล้วข้อมูลอยู่ครบ** ✅
