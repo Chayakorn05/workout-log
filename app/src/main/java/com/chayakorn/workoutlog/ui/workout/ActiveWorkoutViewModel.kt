@@ -318,7 +318,11 @@ class ActiveWorkoutViewModel(app: Application, savedStateHandle: SavedStateHandl
         if (finishing || sets.isEmpty()) return
         updateBlock(exerciseId) { block ->
             val kept = block.rows.filterNot { it.isWarmup && !it.isDone }
-            val newWarmups = sets.map { set ->
+            // ข้ามเซ็ตวอร์มที่ติ๊กไปแล้ว (น้ำหนักเดียวกัน) ไม่ให้เพิ่มซ้ำ
+            val doneWarmupKg = kept.filter { it.isWarmup && it.isDone }
+                .mapNotNull { SetInput.parseWeight(it.weight) }
+                .toSet()
+            val newWarmups = sets.filterNot { it.weightKg in doneWarmupKg }.map { set ->
                 SetRowUi(
                     key = nextKey++,
                     isWarmup = true,
