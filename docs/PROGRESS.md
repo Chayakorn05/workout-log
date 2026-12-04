@@ -17,8 +17,16 @@
 | feature | ฟีเจอร์ใช้งานระยะยาว: Backup/Restore, แก้ไขเซ็ตย้อนหลัง, กู้คืนท่า, secondaryGroup, DAO tests (v1.2.0) | ✅ เสร็จ |
 | ui | ปรับโฉม UI ตาม docs/UI_POLISH_PLAN.md เฟส A–C (v1.3.0) | ✅ เสร็จ |
 | feature | สลับตารางฝึกอัตโนมัติ (A/B rotation) + ฐานข้อมูล v4 (v1.4.0) | ✅ เสร็จ |
+| ci | GitHub Actions: unit test + lint + build debug ทุก push/PR | ✅ เสร็จ |
 
 ---
+
+## CI บน GitHub (2026-12-04)
+- `.github/workflows/ci.yml` รันเมื่อ push / Pull Request เข้า `main` และกดรันเองได้ (workflow_dispatch)
+- ขั้นตอน: JDK 17 (temurin) → cache Gradle → `testDebugUnitTest` → `lintDebug` → `assembleDebug` → อัปโหลดรายงานเทสต์/lint และ `app-debug.apk` เป็น artifact (เก็บ 14 วัน)
+- push ใหม่ยกเลิกรอบเก่าที่ยังไม่เสร็จของ branch เดียวกัน · สิทธิ์ของ workflow อ่านอย่างเดียว (`contents: read`)
+- ไม่รัน instrumented test (ต้องใช้ emulator ช้าและเปลือง) และไม่ build release (กุญแจไม่อยู่บน GitHub) → ยังรันในเครื่องตามเดิม
+
 
 ## สลับตารางฝึกอัตโนมัติ v1.4.0 (2026-12-04)
 - **ฐานข้อมูล v4:** เพิ่มคอลัมน์ `routines.rotationOrder` (null = ไม่อยู่ในรอบ) ผ่าน `AutoMigration(3 → 4)` ข้อมูลเดิมอยู่ครบ · DAO ใหม่ `observeRotation`, `setRotation`, `observeLastFinishedRoutineId`

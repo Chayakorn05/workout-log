@@ -1,5 +1,7 @@
 # Workout Log 🏋️ — Science-Based Workout Tracker
 
+[![CI](https://github.com/Chayakorn05/workout-log/actions/workflows/ci.yml/badge.svg)](https://github.com/Chayakorn05/workout-log/actions/workflows/ci.yml)
+
 แอป Android บันทึกการฝึกเวทเทรนนิ่งตามหลักวิทยาศาสตร์การกีฬา: บันทึกน้ำหนัก × ครั้ง × RIR ทุกเซ็ต
 แนะนำการเพิ่มน้ำหนักแบบ Double Progression อัตโนมัติ ทำงานออฟไลน์ 100% · ใช้มือเดียวได้ · โหมดมืดเป็นค่าเริ่มต้น
 
@@ -118,6 +120,8 @@ Routine 1──* RoutineExercise *──1 Exercise 1──* SetLog *──1 Work
 ```powershell
 .\gradlew.bat testDebugUnitTest
 ```
+
+**CI บน GitHub** (`.github/workflows/ci.yml`): ทุก push / Pull Request เข้า `main` จะรัน unit test + lint + build debug APK อัตโนมัติ ดูผลที่แท็บ Actions ของ repo (รายงานเทสต์และ APK เก็บเป็น artifact 14 วัน) · release ยัง build ในเครื่องเพราะกุญแจไม่ได้อยู่บน GitHub
 
 ทดสอบ Migration ของฐานข้อมูล (ต้องเปิด emulator หรือต่อมือถือ · เทสต์จะถอนแอปออกหลังรันเสร็จ):
 ```powershell
