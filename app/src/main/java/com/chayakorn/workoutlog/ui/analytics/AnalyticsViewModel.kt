@@ -7,8 +7,10 @@ import com.chayakorn.workoutlog.data.AppDatabase
 import com.chayakorn.workoutlog.data.Exercise
 import com.chayakorn.workoutlog.domain.Analytics
 import com.chayakorn.workoutlog.domain.E1rmPoint
+import com.chayakorn.workoutlog.domain.ExerciseRecords
 import com.chayakorn.workoutlog.domain.MuscleVolume
 import com.chayakorn.workoutlog.domain.TimeRange
+import com.chayakorn.workoutlog.domain.WeekVolume
 import com.chayakorn.workoutlog.domain.Weeks
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,12 +29,16 @@ data class AnalyticsUiState(
     val exercises: List<Exercise> = emptyList(),
     val selectedExerciseId: Long? = null,
     val trend: List<E1rmPoint> = emptyList(),
+    val records: ExerciseRecords = ExerciseRecords(),
+    val weeklyVolumes: List<WeekVolume> = emptyList(),
     val week: TimeRange? = null,
     val weekOffset: Int = 0,
     val volumes: List<MuscleVolume> = emptyList(),
 ) {
     val selectedExercise: Exercise? get() = exercises.firstOrNull { it.id == selectedExerciseId }
 }
+
+private const val WEEKLY_VOLUME_WEEKS = 12
 
 /** แท็บ Analytics (requirement ข้อ 3.6) */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -54,8 +60,22 @@ class AnalyticsViewModel(app: Application) : AndroidViewModel(app) {
         id?.takeIf { sel -> list.any { it.id == sel } } ?: list.firstOrNull()?.id
     }
 
-    private val trend = effectiveSelection.flatMapLatest { id ->
-        if (id == null) flowOf(emptyList()) else sessionDao.observeWorkingSetsWithTime(id).map(Analytics::e1rmTrend)
+    /** ข้อมูลของท่าที่เลือก: กราฟ e1RM + สถิติส่วนตัว ใช้ flow เดิมร่วมกันเพื่อไม่ query ซ้ำ */
+    private val exerciseStats = effectiveSelection.flatMapLatest { id ->
+        if (id == null) flowOf(emptyList<E1rmPoint>() to ExerciseRecords())
+        else sessionDao.observeWorkingSetsWithTime(id).map { rows ->
+            Analytics.e1rmTrend(rows) to ExerciseRecords.from(rows)
+        }
+    }
+
+    /** Volume รายสัปดาห์ 12 สัปดาห์ล่าสุด (รวมสัปดาห์นี้) */
+    private val weeklyVolumes = baseWeek.flatMapLatest { current ->
+        val zone = ZoneId.systemDefault()
+        val from = Instant.ofEpochMilli(current.startMillis).atZone(zone).toLocalDate()
+            .minusWeeks((WEEKLY_VOLUME_WEEKS - 1).toLong())
+            .atStartOfDay(zone).toInstant().toEpochMilli()
+        sessionDao.observeWorkingSetsInRange(from, current.endMillis)
+            .map { rows -> Analytics.weeklyVolume(rows, WEEKLY_VOLUME_WEEKS, current.startMillis, zone) }
     }
 
     private val weekRange = combine(baseWeek, weekOffset) { base, offset ->
@@ -77,12 +97,15 @@ class AnalyticsViewModel(app: Application) : AndroidViewModel(app) {
         }
 
     val uiState: StateFlow<AnalyticsUiState> = combine(
-        combine(exercises, effectiveSelection, trend) { list, sel, t -> Triple(list, sel, t) },
+        combine(exercises, effectiveSelection, exerciseStats) { list, sel, stats -> Triple(list, sel, stats) },
+        weeklyVolumes,
         combine(weekRange, weekOffset, volumes) { range, offset, v -> Triple(range, offset, v) },
-    ) { (list, sel, t), (range, offset, v) ->
+    ) { (list, sel, stats), weekly, (range, offset, v) ->
         AnalyticsUiState(
             isLoading = false,
-            exercises = list, selectedExerciseId = sel, trend = t,
+            exercises = list, selectedExerciseId = sel,
+            trend = stats.first, records = stats.second,
+            weeklyVolumes = weekly,
             week = range, weekOffset = offset, volumes = v,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AnalyticsUiState())

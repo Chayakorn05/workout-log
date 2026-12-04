@@ -31,6 +31,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
@@ -42,11 +44,13 @@ import com.chayakorn.workoutlog.domain.E1rmPoint
 import com.chayakorn.workoutlog.domain.Format
 import com.chayakorn.workoutlog.domain.MuscleVolume
 import com.chayakorn.workoutlog.domain.VolumeStatus
+import com.chayakorn.workoutlog.domain.WeekVolume
 import com.chayakorn.workoutlog.ui.common.ThaiDates
 import com.chayakorn.workoutlog.ui.theme.tabular
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
+import kotlin.math.min
 
 /**
  * สีข้อมูลของกราฟ (series เดียว) ผ่านเกณฑ์ dataviz validator บนพื้นการ์ดมืด:
@@ -162,12 +166,126 @@ fun E1rmLineChart(
 
 /** ระยะเว้นซ้าย (ป้ายแกน y) และขวาของพื้นที่กราฟ */
 private val ChartLeft = 44.dp
+private val VolumeChartLeft = 48.dp
 private val ChartRight = 12.dp
 
 /** จุดที่อยู่ใกล้ตำแหน่ง x ที่แตะมากที่สุด */
 private fun nearestIndex(px: Float, width: Float, left: Float, right: Float, count: Int, xFraction: (Int) -> Float): Int {
     val plotW = width - left - right
     return (0 until count).minByOrNull { i -> abs(left + xFraction(i) * plotW - px) } ?: 0
+}
+
+/** ดัชนีแท่งที่ตรงกับตำแหน่ง x ที่แตะหรือลาก */
+private fun barIndexAt(px: Float, width: Float, left: Float, right: Float, count: Int): Int {
+    val plotW = width - left - right
+    if (plotW <= 0f || count <= 0) return 0
+    return (((px - left) / plotW) * count).toInt().coerceIn(0, count - 1)
+}
+
+/**
+ * กราฟแท่งแนวตั้ง Volume รายสัปดาห์: หัวแท่งมน 4dp ฐานตรง, กริดแนวนอนจาง + ป้ายแกน y แบบย่อ
+ * แตะหรือลากเพื่อเลือกสัปดาห์ (ไฮไลต์แท่งที่เลือก แท่งอื่นจางลง)
+ */
+@Composable
+fun WeeklyVolumeBarChart(
+    weeks: List<WeekVolume>,
+    selectedIndex: Int?,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (weeks.isEmpty()) return
+    val colors = MaterialTheme.colorScheme
+    val labelStyle = MaterialTheme.typography.bodySmall.copy(color = colors.onSurfaceVariant)
+    val measurer = rememberTextMeasurer()
+    val maxVol = weeks.maxOf { it.volumeKg }
+    val scale = ChartScale.nice(0.0, maxVol.coerceAtLeast(1.0))
+
+    Canvas(
+        modifier
+            .fillMaxWidth()
+            .height(200.dp)
+            .semantics { contentDescription = "กราฟแท่ง Volume รายสัปดาห์ ${weeks.size} สัปดาห์ล่าสุด" }
+            .pointerInput(weeks) {
+                detectTapGestures { offset ->
+                    onSelect(barIndexAt(offset.x, size.width.toFloat(), VolumeChartLeft.toPx(), ChartRight.toPx(), weeks.size))
+                }
+            }
+            .pointerInput(weeks) {
+                detectHorizontalDragGestures { change, _ ->
+                    onSelect(barIndexAt(change.position.x, size.width.toFloat(), VolumeChartLeft.toPx(), ChartRight.toPx(), weeks.size))
+                }
+            }
+    ) {
+        val left = VolumeChartLeft.toPx()
+        val right = ChartRight.toPx()
+        val top = 8.dp.toPx()
+        val bottom = 24.dp.toPx()
+        val plotW = (size.width - left - right).coerceAtLeast(0f)
+        val plotH = (size.height - top - bottom).coerceAtLeast(0f)
+        if (plotW <= 0f || plotH <= 0f) return@Canvas
+
+        fun y(v: Double) = top + plotH - (scale.fraction(v) * plotH).toFloat()
+
+        // กริดแนวนอน + ป้ายแกน y แบบย่อ
+        scale.ticks.forEach { tick ->
+            val ty = y(tick)
+            drawLine(colors.outlineVariant, Offset(left, ty), Offset(left + plotW, ty), strokeWidth = 1.dp.toPx())
+            val layout = measurer.measure(Format.compact(tick), labelStyle)
+            drawText(layout, topLeft = Offset(left - layout.size.width - 6.dp.toPx(), ty - layout.size.height / 2f))
+        }
+
+        // ป้ายแกน x: เฉพาะสัปดาห์แรกและสัปดาห์นี้
+        val first = measurer.measure(formatShortDate(weeks.first().weekStartMillis), labelStyle)
+        drawText(first, topLeft = Offset(left, size.height - first.size.height))
+        if (weeks.size > 1) {
+            val last = measurer.measure(formatShortDate(weeks.last().weekStartMillis), labelStyle)
+            drawText(last, topLeft = Offset(left + plotW - last.size.width, size.height - last.size.height))
+        }
+
+        // แท่งข้อมูลรายสัปดาห์ (หัวมน 4dp ฐานตรง)
+        val slotW = plotW / weeks.size
+        val gap = min(6.dp.toPx(), slotW * 0.35f)
+        val barW = (slotW - gap).coerceAtLeast(2.dp.toPx())
+        val bottomY = top + plotH
+        val cornerPx = 4.dp.toPx()
+
+        weeks.indices.forEach { i ->
+            val slotLeft = left + i * slotW
+            if (i == selectedIndex) {
+                drawRect(
+                    color = colors.onSurface.copy(alpha = 0.06f),
+                    topLeft = Offset(slotLeft, top),
+                    size = Size(slotW, plotH),
+                )
+            }
+            val topY = y(weeks[i].volumeKg)
+            val barH = (bottomY - topY).coerceAtLeast(0f)
+            if (barH > 0f) {
+                val barLeft = slotLeft + (slotW - barW) / 2f
+                val r = min(cornerPx, min(barH, barW / 2f))
+                val path = Path().apply {
+                    addRoundRect(
+                        RoundRect(
+                            left = barLeft,
+                            top = topY,
+                            right = barLeft + barW,
+                            bottom = bottomY,
+                            topLeftCornerRadius = CornerRadius(r, r),
+                            topRightCornerRadius = CornerRadius(r, r),
+                            bottomLeftCornerRadius = CornerRadius.Zero,
+                            bottomRightCornerRadius = CornerRadius.Zero,
+                        )
+                    )
+                }
+                val barColor = if (selectedIndex == null || i == selectedIndex) {
+                    ChartSeriesColor
+                } else {
+                    ChartSeriesColor.copy(alpha = 0.30f)
+                }
+                drawPath(path, barColor)
+            }
+        }
+    }
 }
 
 /** ความกว้างคอลัมน์ของกราฟแท่ง (ให้แถบโซนเป้าต่อเนื่องกับแต่ละแถวตรงกันพอดี) */

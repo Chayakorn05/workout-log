@@ -17,6 +17,20 @@ object Format {
     /** ยอดรวม Volume (ปัดเป็นจำนวนเต็ม + จุลภาคหลักพัน) เช่น 13365.4 -> "13,365" */
     fun volume(kg: Double): String = grouped(Math.round(kg))
 
+    /** รูปแบบย่อสำหรับป้ายแกนกราฟ เช่น 500 -> "500", 2500 -> "2.5k", 12000 -> "12k" */
+    fun compact(value: Double): String {
+        val abs = kotlin.math.abs(value)
+        val sign = if (value < 0) "-" else ""
+        return when {
+            abs >= 1_000_000.0 -> "$sign${compactDecimal(abs / 1_000_000.0)}M"
+            abs >= 1_000.0 -> "$sign${compactDecimal(abs / 1_000.0)}k"
+            else -> kg(value)
+        }
+    }
+
+    private fun compactDecimal(value: Double): String =
+        BigDecimal.valueOf(value).setScale(1, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
+
     /** RIR: 2.0 -> "2", 1.5 -> "1.5", 3 ขึ้นไป -> "3+" (ตรงกับปุ่มเลือก 0/1/2/3+) */
     fun rir(value: Double): String = if (value >= 3.0) "3+" else kg(value)
 

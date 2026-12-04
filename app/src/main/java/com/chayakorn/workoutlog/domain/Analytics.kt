@@ -4,6 +4,8 @@ import com.chayakorn.workoutlog.data.MuscleGroup
 import com.chayakorn.workoutlog.data.SetLog
 import com.chayakorn.workoutlog.data.SetWithGroup
 import com.chayakorn.workoutlog.data.SetWithSessionTime
+import java.time.Instant
+import java.time.ZoneId
 
 /** 1 จุดบนกราฟ e1RM = ค่าดีที่สุดของรอบนั้น */
 data class E1rmPoint(
@@ -28,6 +30,13 @@ data class MuscleVolume(val group: MuscleGroup, val effectiveSets: Double) {
             else -> VolumeStatus.WITHIN
         }
 }
+
+/** ยอดรวม Volume และจำนวนรอบใน 1 สัปดาห์ */
+data class WeekVolume(
+    val weekStartMillis: Long,
+    val volumeKg: Double,
+    val sessions: Int,
+)
 
 /** ตรรกะหน้า Analytics (requirement ข้อ 3.6) */
 object Analytics {
@@ -67,4 +76,40 @@ object Analytics {
     /** การเปลี่ยนแปลงของ e1RM จากจุดแรกถึงจุดล่าสุด (null ถ้ามีไม่ถึง 2 จุด) */
     fun e1rmChange(points: List<E1rmPoint>): Double? =
         if (points.size < 2) null else points.last().e1rm - points.first().e1rm
+
+    /**
+     * Volume รายสัปดาห์ย้อนหลัง [weeks] สัปดาห์ล่าสุด เรียงเก่า→ใหม่ (สัปดาห์นี้อยู่ท้าย)
+     * รวมสัปดาห์ที่ไม่มีข้อมูลเป็น 0 ไม่นับ warm-up และนับจำนวน sessionId ที่ต่างกันในแต่ละสัปดาห์
+     */
+    fun weeklyVolume(
+        rows: List<SetWithGroup>,
+        weeks: Int,
+        nowMillis: Long,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): List<WeekVolume> {
+        if (weeks <= 0) return emptyList()
+        val currentStart = Weeks.weekOf(nowMillis, zone).startMillis
+        val currentMonday = Instant.ofEpochMilli(currentStart).atZone(zone).toLocalDate()
+        val workingByWeek = rows
+            .filter { !it.set.isWarmup }
+            .groupBy { Weeks.weekOf(it.sessionStartedAt, zone).startMillis }
+        return (weeks - 1 downTo 0).map { offset ->
+            val weekStart = currentMonday.minusWeeks(offset.toLong()).atStartOfDay(zone).toInstant().toEpochMilli()
+            val weekRows = workingByWeek[weekStart].orEmpty()
+            WeekVolume(
+                weekStartMillis = weekStart,
+                volumeKg = WorkoutMath.totalVolume(weekRows.map { it.set }),
+                sessions = weekRows.map { it.set.sessionId }.distinct().size,
+            )
+        }
+    }
+
+    /** เปอร์เซ็นต์เปลี่ยนแปลงของสัปดาห์ล่าสุดเทียบค่าเฉลี่ย [lookback] สัปดาห์ก่อนหน้า (null ถ้าไม่มีข้อมูลก่อนหน้า) */
+    fun weeklyVolumeChangePercent(weeks: List<WeekVolume>, lookback: Int = 4): Double? {
+        if (weeks.size < 2 || lookback <= 0) return null
+        val prev = weeks.dropLast(1).takeLast(lookback)
+        val avg = prev.sumOf { it.volumeKg } / prev.size
+        if (avg <= 0.0) return null
+        return ((weeks.last().volumeKg - avg) / avg) * 100.0
+    }
 }
