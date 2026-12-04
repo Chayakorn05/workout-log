@@ -20,30 +20,39 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.TrendingUp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Whatshot
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -65,8 +74,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.chayakorn.workoutlog.domain.Format
+import com.chayakorn.workoutlog.domain.PlateCalculator
 import com.chayakorn.workoutlog.domain.RestTimerState
 import com.chayakorn.workoutlog.domain.SetInput
+import com.chayakorn.workoutlog.domain.WarmupCalculator
+import com.chayakorn.workoutlog.domain.WarmupSet
 import com.chayakorn.workoutlog.ui.common.WorkoutCard
 import com.chayakorn.workoutlog.ui.theme.tabular
 import kotlinx.coroutines.delay
@@ -114,6 +126,7 @@ fun ExerciseCard(
     onTick: (SetRowUi) -> Unit,
     onRemoveRow: (Long) -> Unit,
     onAddSet: () -> Unit,
+    onOpenWarmup: () -> Unit,
 ) {
     val isComplete = block.isAllComplete()
     var expanded by rememberSaveable(block.exerciseId) { mutableStateOf(!isComplete) }
@@ -238,21 +251,46 @@ fun ExerciseCard(
                         AdviceBadge(message, highlight = block.canIncrease)
                     }
 
-                    if (block.formNotes.isNotBlank()) {
+                    // แถวปุ่มเสริมของท่า: คำแนะนำฟอร์ม (ถ้ามี) + ตัวช่วย Warm-up
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    ) {
+                        if (block.formNotes.isNotBlank()) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { showNotes = !showNotes }
+                                    .padding(vertical = 6.dp),
+                            ) {
+                                Text("คำแนะนำฟอร์ม", style = MaterialTheme.typography.labelLarge, color = colors.secondary)
+                                Icon(
+                                    if (showNotes) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                    contentDescription = if (showNotes) "ซ่อนคำแนะนำฟอร์ม" else "แสดงคำแนะนำฟอร์ม",
+                                    tint = colors.secondary,
+                                )
+                            }
+                        }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
-                                .clickable { showNotes = !showNotes }
-                                .padding(vertical = 6.dp),
+                                .clickable(onClick = onOpenWarmup)
+                                .padding(horizontal = 6.dp, vertical = 6.dp),
                         ) {
-                            Text("คำแนะนำฟอร์ม", style = MaterialTheme.typography.labelLarge, color = colors.secondary)
                             Icon(
-                                if (showNotes) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                                contentDescription = if (showNotes) "ซ่อนคำแนะนำฟอร์ม" else "แสดงคำแนะนำฟอร์ม",
-                                tint = colors.secondary,
+                                Icons.Filled.Whatshot,
+                                contentDescription = "เปิดตัวช่วย Warm-up",
+                                tint = colors.primary,
+                                modifier = Modifier.size(18.dp),
                             )
+                            Spacer(Modifier.width(4.dp))
+                            Text("Warm-up", style = MaterialTheme.typography.labelLarge, color = colors.primary)
                         }
+                    }
+                    if (block.formNotes.isNotBlank()) {
                         AnimatedVisibility(showNotes) {
                             Text(block.formNotes, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = 6.dp))
                         }
@@ -752,5 +790,190 @@ private fun TimerButton(label: String, onClick: () -> Unit) {
         shape = CircleShape,
     ) {
         Text(label, style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+/** น้ำหนักทำงานตั้งต้น: แถว working แรกที่ยังไม่ติ๊ก (ถ้าว่างใช้แถว working แรก) */
+private fun initialWorkingWeightText(block: ExerciseBlockUi): String {
+    val firstUndoneWorking = block.rows.firstOrNull { !it.isWarmup && !it.isDone }
+    if (firstUndoneWorking != null && firstUndoneWorking.weight.isNotBlank()) {
+        return firstUndoneWorking.weight
+    }
+    return block.rows.firstOrNull { !it.isWarmup }?.weight.orEmpty()
+}
+
+/** กล่องตัวช่วยคำนวณเซ็ต Warm-up และแผ่นน้ำหนักต่อข้าง (บาร์เบล) */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun WarmupHelperSheet(
+    block: ExerciseBlockUi,
+    onApply: (List<WarmupSet>) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var weightText by rememberSaveable(block.exerciseId) { mutableStateOf(initialWorkingWeightText(block)) }
+    val workingKg = SetInput.parseWeight(weightText)
+    val isBarbell = block.isBarbell
+    val warmupSets = remember(workingKg, isBarbell) {
+        if (workingKg != null) WarmupCalculator.plan(workingKg, isBarbell = isBarbell) else emptyList()
+    }
+    val workingPlates = remember(workingKg, isBarbell) {
+        if (isBarbell && workingKg != null && workingKg > 0.0) PlateCalculator.perSide(workingKg) else null
+    }
+    val hasPendingWarmups = remember(block.rows) { block.rows.any { it.isWarmup && !it.isDone } }
+    val colors = MaterialTheme.colorScheme
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("ตัวช่วย Warm-up", style = MaterialTheme.typography.titleLarge, color = colors.onSurface)
+                val subtitle = buildString {
+                    append(block.name)
+                    if (isBarbell) append(" · บาร์เบล (${Format.kg(PlateCalculator.DEFAULT_BAR_KG)} kg)")
+                    else if (block.equipment.isNotBlank()) append(" · ${block.equipment}")
+                }
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+
+            // ช่องกรอกน้ำหนักทำงาน (แก้ได้ทันทีเพื่อดูแผนและแผ่นน้ำหนัก)
+            OutlinedTextField(
+                value = weightText,
+                onValueChange = { if (SetInput.isAcceptableWeightText(it)) weightText = it },
+                label = { Text("น้ำหนักทำงาน") },
+                suffix = { Text("kg") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Decimal,
+                    imeAction = ImeAction.Done,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            // รายการเซ็ต Warm-up ที่แนะนำ
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    "เซ็ต Warm-up แนะนำ",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colors.onSurface,
+                )
+                when {
+                    workingKg == null || workingKg <= 0.0 -> {
+                        Text(
+                            "กรอกน้ำหนักทำงานเพื่อคำนวณเซ็ต Warm-up",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
+                    warmupSets.isEmpty() -> {
+                        Text(
+                            if (isBarbell && workingKg <= PlateCalculator.DEFAULT_BAR_KG)
+                                "น้ำหนักทำงานไม่เกินบาร์เปล่า (${Format.kg(PlateCalculator.DEFAULT_BAR_KG)} kg) ไม่มีเซ็ต Warm-up"
+                            else
+                                "น้ำหนักน้อยเกินกว่าจะสร้างเซ็ต Warm-up",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
+                    else -> {
+                        Surface(
+                            color = colors.surfaceContainerHighest,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                warmupSets.forEachIndexed { index, set ->
+                                    if (index > 0) HorizontalDivider(color = colors.outlineVariant)
+                                    val plateNote = if (isBarbell) {
+                                        PlateCalculator.formatSidePlates(PlateCalculator.perSide(set.weightKg))
+                                    } else {
+                                        null
+                                    }
+                                    val line = if (plateNote != null) {
+                                        "${Format.kg(set.weightKg)} kg × ${set.reps} · $plateNote"
+                                    } else {
+                                        "${Format.kg(set.weightKg)} kg × ${set.reps}"
+                                    }
+                                    Text(
+                                        line,
+                                        style = MaterialTheme.typography.bodyMedium.tabular(),
+                                        color = colors.onSurface,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // แถวน้ำหนักทำงานพร้อมแผ่นต่อข้าง (เฉพาะบาร์เบล)
+            if (workingPlates != null && workingKg != null) {
+                val hasWarning = workingPlates.isBelowBar || workingPlates.remainderKg > 0.0
+                Surface(
+                    color = if (hasWarning) colors.errorContainer else colors.primaryContainer,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            "น้ำหนักทำงาน · ${Format.kg(workingKg)} kg",
+                            style = MaterialTheme.typography.labelLarge.tabular(),
+                            color = if (hasWarning) colors.onErrorContainer else colors.onPrimaryContainer,
+                        )
+                        Text(
+                            PlateCalculator.formatSidePlates(workingPlates),
+                            style = MaterialTheme.typography.bodyMedium.tabular(),
+                            color = if (hasWarning) colors.onErrorContainer else colors.onPrimaryContainer,
+                        )
+                    }
+                }
+            }
+
+            if (hasPendingWarmups && warmupSets.isNotEmpty()) {
+                Text(
+                    "จะแทนที่แถว Warm-up ที่ยังไม่ติ๊กของท่านี้",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(onClick = onDismiss) {
+                    Text("ปิด")
+                }
+                Spacer(Modifier.width(8.dp))
+                Button(
+                    onClick = { onApply(warmupSets) },
+                    enabled = warmupSets.isNotEmpty(),
+                ) {
+                    Text("เพิ่มเป็นเซ็ต Warm-up")
+                }
+            }
+        }
     }
 }

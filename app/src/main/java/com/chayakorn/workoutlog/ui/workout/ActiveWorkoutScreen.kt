@@ -86,6 +86,7 @@ fun ActiveWorkoutScreen(
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var showFinishDialog by rememberSaveable { mutableStateOf(false) }
+    var warmupExerciseId by rememberSaveable { mutableStateOf<Long?>(null) }
 
     // จำสถานะ "ครบ" ของแต่ละท่า เพื่อเลื่อนไปท่าถัดไปเฉพาะตอนเปลี่ยนจากไม่ครบ → ครบ
     var prevCompleteById by remember { mutableStateOf<Map<Long, Boolean>?>(null) }
@@ -283,6 +284,7 @@ fun ActiveWorkoutScreen(
                         },
                         onRemoveRow = { key -> viewModel.onRemoveRow(id, key) },
                         onAddSet = { viewModel.onAddSet(id) },
+                        onOpenWarmup = { warmupExerciseId = id },
                     )
                 }
             }
@@ -308,6 +310,19 @@ fun ActiveWorkoutScreen(
             },
             dismissButton = { TextButton(onClick = { showFinishDialog = false }) { Text("ซ้อมต่อ") } },
         )
+    }
+
+    warmupExerciseId?.let { exerciseId ->
+        state.blocks.firstOrNull { it.exerciseId == exerciseId }?.let { block ->
+            WarmupHelperSheet(
+                block = block,
+                onApply = { sets ->
+                    viewModel.onApplyWarmupSets(exerciseId, sets)
+                    warmupExerciseId = null
+                },
+                onDismiss = { warmupExerciseId = null },
+            )
+        }
     }
 }
 

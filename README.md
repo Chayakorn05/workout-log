@@ -16,6 +16,7 @@
 | – | เตรียมใช้งานจริง: ค่าที่กรอกไม่หาย + Migration ฐานข้อมูล | ✅ |
 | – | Release v1.1.0 (กุญแจของเจ้าของ + ไอคอนแอป) | ✅ |
 | – | สลับตารางฝึกอัตโนมัติ A/B + ฐานข้อมูล v4 (v1.4.0) | ✅ |
+| – | ตัวช่วย Warm-up + คำนวณแผ่นน้ำหนัก (v1.5.0) | ✅ |
 | – | Patch v1.1.1 (ความเสถียร + แก้บั๊ก UX + คุณภาพโค้ด) | ✅ |
 | – | Feature v1.2.0 (Backup/Restore JSON, แก้ไขเซ็ตย้อนหลัง, กู้คืนท่า, กลุ่มกล้ามเนื้อรอง) | ✅ |
 
@@ -23,7 +24,7 @@
 
 v1.3.0:
 
-<img src="docs/screenshots/v140-home-rotation.png" width="200"> <img src="docs/screenshots/v140-routines-rotation.png" width="200"> <img src="docs/screenshots/v130-home.png" width="200"> <img src="docs/screenshots/v130-workout.png" width="200"> <img src="docs/screenshots/v130-rir-picker.png" width="200"> <img src="docs/screenshots/v130-summary.png" width="200">
+<img src="docs/screenshots/v150-warmup-helper.png" width="200"> <img src="docs/screenshots/v150-warmup-rows.png" width="200"> <img src="docs/screenshots/v140-home-rotation.png" width="200"> <img src="docs/screenshots/v140-routines-rotation.png" width="200"> <img src="docs/screenshots/v130-home.png" width="200"> <img src="docs/screenshots/v130-workout.png" width="200"> <img src="docs/screenshots/v130-rir-picker.png" width="200"> <img src="docs/screenshots/v130-summary.png" width="200">
 <img src="docs/screenshots/v130-e1rm.png" width="200"> <img src="docs/screenshots/v130-weekly-sets.png" width="200"> <img src="docs/screenshots/v130-history.png" width="200"> <img src="docs/screenshots/v130-calendar.png" width="200">
 
 เวอร์ชันก่อนหน้า:

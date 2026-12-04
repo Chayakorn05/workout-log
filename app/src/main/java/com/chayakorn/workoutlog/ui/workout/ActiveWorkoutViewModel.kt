@@ -18,6 +18,7 @@ import com.chayakorn.workoutlog.domain.ProgressionTarget
 import com.chayakorn.workoutlog.domain.RestTimerState
 import com.chayakorn.workoutlog.domain.SetInput
 import com.chayakorn.workoutlog.domain.SetRows
+import com.chayakorn.workoutlog.domain.WarmupSet
 import com.chayakorn.workoutlog.timer.RestTimerController
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -51,6 +52,7 @@ data class ExerciseBlockUi(
     val position: Int,
     val name: String,
     val targetMuscle: String,
+    val equipment: String = "",
     val targetSets: Int,
     val minReps: Int,
     val maxReps: Int,
@@ -63,6 +65,7 @@ data class ExerciseBlockUi(
     val adviceMessage: String? get() = DoubleProgression.message(advice)
     val canIncrease: Boolean get() = advice is ProgressionAdvice.IncreaseWeight
     val doneWorkingSets: Int get() = rows.count { it.isDone && !it.isWarmup }
+    val isBarbell: Boolean get() = equipment.contains("barbell", ignoreCase = true)
 }
 
 data class ActiveWorkoutUiState(
@@ -140,6 +143,7 @@ class ActiveWorkoutViewModel(app: Application, savedStateHandle: SavedStateHandl
                 position = items.size + idx + 1,
                 name = exercise.name,
                 targetMuscle = exercise.targetMuscle,
+                equipment = exercise.equipment,
                 targetSets = maxOf(1, exLogged.count { !it.isWarmup }),
                 minReps = 8,
                 maxReps = 12,
@@ -171,7 +175,8 @@ class ActiveWorkoutViewModel(app: Application, savedStateHandle: SavedStateHandl
         val advice = DoubleProgression.advise(last, ProgressionTarget.from(item))
         val base = ExerciseBlockUi(
             exerciseId = item.exercise.id, position = re.position, name = item.exercise.name,
-            targetMuscle = item.exercise.targetMuscle, targetSets = re.targetSets,
+            targetMuscle = item.exercise.targetMuscle, equipment = item.exercise.equipment,
+            targetSets = re.targetSets,
             minReps = re.minReps, maxReps = re.maxReps, targetRir = re.targetRir,
             restSeconds = re.restSeconds, formNotes = item.exercise.formNotes,
             advice = advice, rows = emptyList(),
@@ -305,6 +310,30 @@ class ActiveWorkoutViewModel(app: Application, savedStateHandle: SavedStateHandl
             val lastRow = block.rows.lastOrNull()
             val newRow = SetRowUi(key = nextKey++, isWarmup = false, weight = lastRow?.weight ?: "", reps = "", rir = null)
             prefillWeights(refresh(block.copy(rows = block.rows + newRow)))
+        }
+    }
+
+    /** แทรกเซ็ต Warm-up ก่อนแถว working แรก (แทนที่แถว warm-up ที่ยังไม่ติ๊ก และไม่กระทบแถวที่ติ๊กแล้ว) */
+    fun onApplyWarmupSets(exerciseId: Long, sets: List<WarmupSet>) {
+        if (finishing || sets.isEmpty()) return
+        updateBlock(exerciseId) { block ->
+            val kept = block.rows.filterNot { it.isWarmup && !it.isDone }
+            val newWarmups = sets.map { set ->
+                SetRowUi(
+                    key = nextKey++,
+                    isWarmup = true,
+                    weight = Format.kg(set.weightKg),
+                    reps = set.reps.toString(),
+                    rir = null,
+                )
+            }
+            val firstWorkingIndex = kept.indexOfFirst { !it.isWarmup }
+            val merged = if (firstWorkingIndex < 0) {
+                kept + newWarmups
+            } else {
+                kept.subList(0, firstWorkingIndex) + newWarmups + kept.subList(firstWorkingIndex, kept.size)
+            }
+            refresh(block.copy(rows = merged))
         }
     }
 
