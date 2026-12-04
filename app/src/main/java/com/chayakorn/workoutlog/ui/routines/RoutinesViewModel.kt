@@ -28,6 +28,10 @@ class RoutinesViewModel(app: Application) : AndroidViewModel(app) {
     val routines: StateFlow<List<RoutineSummary>?> = routineDao.observeRoutineSummaries()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    /** รายการตารางในรอบการสลับ เรียงตาม rotationOrder (1..n) */
+    val rotation: StateFlow<List<Routine>> = routineDao.observeRotation()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     /** สร้างตารางใหม่ (ถ้ายังไม่มีตารางหลัก ให้ตารางนี้เป็นตารางหลัก) */
     fun createRoutine(name: String, onCreated: (Long) -> Unit) {
         val trimmed = name.trim()
@@ -45,13 +49,52 @@ class RoutinesViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { routineDao.setActiveRoutine(id) }
     }
 
-    /** ลบตาราง (ประวัติการซ้อมยังอยู่) ถ้าลบตารางหลัก ให้ตารางแรกที่เหลือเป็นตารางหลักแทน */
+    /** เพิ่มตารางต่อท้ายรอบการสลับ */
+    fun addToRotation(routineId: Long) {
+        viewModelScope.launch {
+            db.withTransaction {
+                val current = routineDao.getRotationIds()
+                if (routineId in current) return@withTransaction
+                routineDao.setRotation(current + routineId)
+            }
+        }
+    }
+
+    /** ขยับลำดับตารางในรอบสลับขึ้น (-1) หรือลง (+1) */
+    fun moveInRotation(index: Int, delta: Int) {
+        viewModelScope.launch {
+            db.withTransaction {
+                val current = routineDao.getRotationIds().toMutableList()
+                val target = index + delta
+                if (index !in current.indices || target !in current.indices) return@withTransaction
+                val moved = current.removeAt(index)
+                current.add(target, moved)
+                routineDao.setRotation(current)
+            }
+        }
+    }
+
+    /** เอาตารางออกจากรอบสลับ และเรียงลำดับที่เหลือใหม่ 1..n */
+    fun removeFromRotation(routineId: Long) {
+        viewModelScope.launch {
+            db.withTransaction {
+                val remaining = routineDao.getRotationIds().filter { it != routineId }
+                routineDao.setRotation(remaining)
+            }
+        }
+    }
+
+    /** ลบตาราง (ประวัติการซ้อมยังอยู่) ถ้าลบตารางหลักให้ตารางแรกที่เหลือเป็นหลักแทน และเรียงรอบสลับที่เหลือใหม่ 1..n */
     fun deleteRoutine(routine: Routine) {
         viewModelScope.launch {
             db.withTransaction {
                 routineDao.deleteRoutine(routine)
                 if (!routineDao.hasActiveRoutine()) {
                     routineDao.getFirstRoutineId()?.let { routineDao.markActive(it) }
+                }
+                if (routine.rotationOrder != null) {
+                    val remaining = routineDao.getRotationIds()
+                    routineDao.setRotation(remaining)
                 }
             }
         }

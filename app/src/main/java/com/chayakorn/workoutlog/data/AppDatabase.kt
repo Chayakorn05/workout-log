@@ -15,15 +15,19 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  *  1 = แอป v0.1 (ตาราง exercises/workout_sets แบบเก่า) -> ล้างทิ้ง ไม่ย้ายข้อมูล
  *  2 = โครงสร้างตาม requirement (v0.2 – v1.0)
  *  3 = เพิ่มตาราง set_drafts (ค่าที่กรอกค้างระหว่างซ้อม) -> AutoMigration 2→3 ข้อมูลเดิมอยู่ครบ
+ *  4 = เพิ่มคอลัมน์ rotationOrder ใน routines (รอบสลับตารางอัตโนมัติ) -> AutoMigration 3→4 ข้อมูลเดิมอยู่ครบ
  *
  * กฎเมื่อแก้ Entity ในอนาคต: เพิ่ม version + เพิ่ม AutoMigration (หรือ Migration ที่เขียนเอง)
  * + เพิ่มเทสต์ใน androidTest/MigrationTest ห้ามใช้ fallbackToDestructiveMigration กับ version ที่มีผู้ใช้แล้ว
  */
 @Database(
     entities = [Exercise::class, Routine::class, RoutineExercise::class, WorkoutSession::class, SetLog::class, SetDraft::class],
-    version = 3,
+    version = 4,
     exportSchema = true,
-    autoMigrations = [AutoMigration(from = 2, to = 3)],
+    autoMigrations = [
+        AutoMigration(from = 2, to = 3),
+        AutoMigration(from = 3, to = 4),
+    ],
 )
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {

@@ -84,6 +84,7 @@ object SeedData {
             put("description", ROUTINE_DESCRIPTION)
             put("isActive", 1)
             put("createdAt", now)
+            putNull("rotationOrder")
         })
         exercises.forEachIndexed { index, seed ->
             val exerciseId = db.insert("exercises", SQLiteDatabase.CONFLICT_ABORT, ContentValues().apply {

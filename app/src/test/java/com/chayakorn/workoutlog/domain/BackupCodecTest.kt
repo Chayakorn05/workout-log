@@ -128,4 +128,48 @@ class BackupCodecTest {
         assertNull(errTwo)
         assertEquals(listOf(true, false), resTwo!!.routines.map { it.isActive })
     }
+
+    @Test
+    fun `round-trips routine rotationOrder`() {
+        val withRotation = sampleBackup().copy(
+            routines = listOf(
+                Routine(id = 10, name = "Full Body A", description = "ตารางหลัก", isActive = true, createdAt = 100L, rotationOrder = 1),
+                Routine(id = 11, name = "Full Body B", description = "", isActive = false, createdAt = 200L, rotationOrder = 2),
+                Routine(id = 12, name = "Bonus", description = "", isActive = false, createdAt = 300L, rotationOrder = null),
+            )
+        )
+        val json = BackupCodec.encode(withRotation)
+        val (decoded, err) = BackupCodec.decode(json)
+        assertNull(err)
+        assertEquals(withRotation, decoded)
+        assertEquals(listOf(1, 2, null), decoded!!.routines.map { it.rotationOrder })
+    }
+
+    @Test
+    fun `imports legacy json without rotationOrder field as null`() {
+        val json = BackupCodec.encode(sampleBackup())
+        // ลบฟิลด์ rotationOrder ออกจาก JSON เพื่อจำลองไฟล์สำรองเวอร์ชันเก่า
+        val legacyJson = json.replace(Regex(",\\s*\"rotationOrder\":\\s*(?:null|-?\\d+)"), "")
+        assertTrue(!legacyJson.contains("rotationOrder"))
+
+        val (decoded, err) = BackupCodec.decode(legacyJson)
+        assertNull(err)
+        assertEquals(listOf(null, null), decoded!!.routines.map { it.rotationOrder })
+    }
+
+    @Test
+    fun `normalizes duplicate, gapped, and non-positive rotationOrder`() {
+        val messy = sampleBackup().copy(
+            routines = listOf(
+                Routine(id = 10, name = "Neg", isActive = true, createdAt = 100L, rotationOrder = -2),
+                Routine(id = 11, name = "Zero", isActive = false, createdAt = 200L, rotationOrder = 0),
+                Routine(id = 12, name = "Dup1", isActive = false, createdAt = 300L, rotationOrder = 2),
+                Routine(id = 13, name = "Dup2", isActive = false, createdAt = 400L, rotationOrder = 2),
+                Routine(id = 14, name = "High", isActive = false, createdAt = 500L, rotationOrder = 7),
+            )
+        )
+        val (decoded, err) = BackupCodec.decode(BackupCodec.encode(messy))
+        assertNull(err)
+        assertEquals(listOf(null, null, 1, 2, 3), decoded!!.routines.map { it.rotationOrder })
+    }
 }

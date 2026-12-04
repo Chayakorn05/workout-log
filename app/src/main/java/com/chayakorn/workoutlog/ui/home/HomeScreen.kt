@@ -23,12 +23,17 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.TrendingUp
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.FitnessCenter
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -36,20 +41,26 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.chayakorn.workoutlog.domain.ProgressionAlert
+import com.chayakorn.workoutlog.domain.RoutineRotation
 import com.chayakorn.workoutlog.ui.common.ThaiDates
 import com.chayakorn.workoutlog.ui.common.WorkoutCard
 import com.chayakorn.workoutlog.ui.theme.Dimens
@@ -87,7 +98,13 @@ fun HomeScreen(
             contentPadding = PaddingValues(Dimens.ScreenPadding),
             verticalArrangement = Arrangement.spacedBy(Dimens.CardSpacing),
         ) {
-            item { RoutineCard(state, onStartWorkout = { viewModel.startOrResume(onOpenWorkout) }) }
+            item {
+                RoutineCard(
+                    state = state,
+                    onStartWorkout = { viewModel.startOrResume(onOpenWorkout) },
+                    onSelectRoutine = viewModel::selectRoutineForNextSession,
+                )
+            }
             item { WeeklySummaryRow(state) }
             item {
                 Text(
@@ -107,8 +124,15 @@ fun HomeScreen(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun RoutineCard(state: HomeUiState, onStartWorkout: () -> Unit) {
+private fun RoutineCard(
+    state: HomeUiState,
+    onStartWorkout: () -> Unit,
+    onSelectRoutine: (Long) -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
+    val resuming = state.unfinishedSession != null
+    var pickerOpen by remember { mutableStateOf(false) }
+
     // การ์ดหลักแบบ Hero: ไล่เฉดเขียวมะนาวจางๆ บนพื้นผิวเข้ม
     WorkoutCard(
         borderColor = colors.primary.copy(alpha = 0.28f),
@@ -142,11 +166,29 @@ private fun RoutineCard(state: HomeUiState, onStartWorkout: () -> Unit) {
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
                         Icon(
-                            Icons.Outlined.FitnessCenter,
+                            if (state.isRotationActive) Icons.Filled.Repeat else Icons.Outlined.FitnessCenter,
                             contentDescription = null,
                             modifier = Modifier.size(14.dp),
                         )
-                        Text("ตารางหลัก", style = MaterialTheme.typography.labelMedium)
+                        Text(
+                            if (state.isRotationActive) "รอบสลับ" else "ตารางหลัก",
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+                }
+                if (!resuming && state.isOverridden) {
+                    Surface(
+                        color = colors.surfaceContainerHighest,
+                        contentColor = colors.secondary,
+                        shape = RoundedCornerShape(999.dp),
+                        border = BorderStroke(1.dp, colors.secondary.copy(alpha = 0.4f)),
+                    ) {
+                        Text(
+                            "เปลี่ยนเฉพาะรอบนี้",
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
                     }
                 }
                 if (state.weeklyStreak > 0) {
@@ -165,21 +207,127 @@ private fun RoutineCard(state: HomeUiState, onStartWorkout: () -> Unit) {
                     }
                 }
             }
+            if (state.isRotationActive) {
+                Spacer(Modifier.height(10.dp))
+                // แสดงลำดับรอบสลับ เช่น A · ชื่อตาราง → B · ชื่อตาราง โดยเน้นตารางถัดไป
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    state.rotation.forEachIndexed { index, r ->
+                        if (index > 0) {
+                            Text(
+                                "→",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 2.dp),
+                            )
+                        }
+                        val isNext = r.id == state.routine?.id
+                        val text = "${RoutineRotation.labelFor(index + 1)} · ${shortenRoutineName(r.name)}"
+                        if (isNext) {
+                            Surface(
+                                color = colors.primary.copy(alpha = 0.2f),
+                                contentColor = colors.primary,
+                                shape = RoundedCornerShape(8.dp),
+                            ) {
+                                Text(
+                                    text,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                            }
+                        } else {
+                            Text(
+                                text,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.onSurfaceVariant,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                }
+            }
             Spacer(Modifier.height(10.dp))
             Text(
                 state.routine?.name ?: if (state.isLoading) "" else "ยังไม่ได้เลือกตารางฝึก",
                 style = MaterialTheme.typography.headlineSmall,
                 color = colors.onSurface,
             )
-            if (state.routine != null) {
-                Text(
-                    "${state.exerciseCount} ท่า",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.onSurfaceVariant,
-                )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                if (state.routine != null) {
+                    Text(
+                        "${state.exerciseCount} ท่า",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant,
+                    )
+                } else {
+                    Spacer(Modifier.width(1.dp))
+                }
+                // ปุ่มเล็กเปลี่ยนตารางชั่วคราวเฉพาะการเริ่มรอบนี้ (ไม่บันทึก DB)
+                if (!resuming && state.allRoutines.size >= 2) {
+                    Box {
+                        TextButton(
+                            onClick = { pickerOpen = true },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        ) {
+                            Icon(
+                                Icons.Filled.SwapHoriz,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text("เปลี่ยนตาราง", style = MaterialTheme.typography.labelMedium)
+                        }
+                        DropdownMenu(
+                            expanded = pickerOpen,
+                            onDismissRequest = { pickerOpen = false },
+                        ) {
+                            state.allRoutines.forEach { option ->
+                                val isSelected = option.id == state.routine?.id
+                                val orderTag = option.rotationOrder?.let { "รอบ ${RoutineRotation.labelFor(it)}" }
+                                DropdownMenuItem(
+                                    text = {
+                                        Column {
+                                            Text(
+                                                option.name,
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                                color = if (isSelected) colors.primary else colors.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            if (orderTag != null) {
+                                                Text(
+                                                    orderTag,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = colors.onSurfaceVariant,
+                                                )
+                                            }
+                                        }
+                                    },
+                                    trailingIcon = if (isSelected) {
+                                        { Icon(Icons.Filled.Check, contentDescription = null, tint = colors.primary) }
+                                    } else {
+                                        null
+                                    },
+                                    onClick = {
+                                        pickerOpen = false
+                                        onSelectRoutine(option.id)
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
             }
             Spacer(Modifier.height(16.dp))
-            val resuming = state.unfinishedSession != null
             if (resuming) {
                 Text(
                     "มีการซ้อมที่ยังไม่จบ เริ่มเมื่อ " +
@@ -201,6 +349,12 @@ private fun RoutineCard(state: HomeUiState, onStartWorkout: () -> Unit) {
             }
         }
     }
+}
+
+/** ย่อชื่อตารางถ้ายาวเกินไปเพื่อแสดงในแถบลำดับรอบสลับ */
+private fun shortenRoutineName(name: String, maxChars: Int = 14): String {
+    val trimmed = name.trim()
+    return if (trimmed.length <= maxChars) trimmed else trimmed.take(maxChars - 1).trimEnd() + "…"
 }
 
 @Composable

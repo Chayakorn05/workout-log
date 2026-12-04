@@ -40,6 +40,10 @@ interface SessionDao {
     @Query("SELECT * FROM workout_sessions WHERE endedAt IS NOT NULL ORDER BY startedAt DESC")
     fun observeFinishedSessions(): Flow<List<WorkoutSession>>
 
+    /** routineId ของรอบซ้อมที่จบล่าสุด (ใช้คำนวณตารางถัดไปในรอบสลับ) */
+    @Query("SELECT routineId FROM workout_sessions WHERE endedAt IS NOT NULL ORDER BY startedAt DESC LIMIT 1")
+    fun observeLastFinishedRoutineId(): Flow<Long?>
+
     /** รายการประวัติพร้อมสรุปของแต่ละรอบ (ใหม่สุดก่อน) */
     @Query(
         """

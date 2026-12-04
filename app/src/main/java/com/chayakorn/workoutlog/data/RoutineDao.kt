@@ -64,6 +64,30 @@ interface RoutineDao {
     @Query("UPDATE routines SET isActive = 1 WHERE id = :id")
     suspend fun markActive(id: Long)
 
+    // ---------- รอบการสลับตารางอัตโนมัติ ----------
+
+    /** ตารางที่อยู่ในรอบสลับ เรียงตามลำดับ 1..n */
+    @Query("SELECT * FROM routines WHERE rotationOrder IS NOT NULL ORDER BY rotationOrder, id")
+    fun observeRotation(): Flow<List<Routine>>
+
+    @Query("SELECT id FROM routines WHERE rotationOrder IS NOT NULL ORDER BY rotationOrder, id")
+    suspend fun getRotationIds(): List<Long>
+
+    /** ล้างรอบสลับเดิมทั้งหมด แล้วตั้งลำดับ 1..n ตามรายการ ids ที่ส่งมา */
+    @Transaction
+    suspend fun setRotation(ids: List<Long>) {
+        clearRotation()
+        ids.distinct().forEachIndexed { index, id ->
+            updateRotationOrder(id, index + 1)
+        }
+    }
+
+    @Query("UPDATE routines SET rotationOrder = NULL")
+    suspend fun clearRotation()
+
+    @Query("UPDATE routines SET rotationOrder = :order WHERE id = :id")
+    suspend fun updateRotationOrder(id: Long, order: Int)
+
     // ---------- ท่าในตาราง ----------
 
     @Transaction

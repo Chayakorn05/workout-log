@@ -56,6 +56,7 @@ object BackupCodec {
                     w.field("description", r.description)
                     w.field("isActive", r.isActive)
                     w.field("createdAt", r.createdAt)
+                    w.nullableIntField("rotationOrder", r.rotationOrder)
                 }
             }
             w.arrayField("routineExercises", data.routineExercises) { re ->
@@ -156,6 +157,7 @@ object BackupCodec {
                     description = o.optString("description") ?: "",
                     isActive = o.reqBoolean("isActive"),
                     createdAt = createdAt,
+                    rotationOrder = o.optInt("rotationOrder"),
                 )
             }
 
@@ -263,7 +265,7 @@ object BackupCodec {
                 }
             }
 
-            val normalizedRoutines = normalizeActiveRoutine(rawRoutines)
+            val normalizedRoutines = normalizeRotationOrder(normalizeActiveRoutine(rawRoutines))
             BackupData(
                 formatVersion = formatVersion,
                 exportedAt = exportedAt,
@@ -284,6 +286,16 @@ object BackupCodec {
         val activeId = routines.firstOrNull { it.isActive }?.id
             ?: routines.minBy { it.name.lowercase() }.id
         return routines.map { it.copy(isActive = it.id == activeId) }
+    }
+
+    /** ปรับลำดับรอบสลับให้เป็น 1..n ต่อเนื่อง (ตัดค่า <= 0 เป็น null และรักษาลำดับเดิมเมื่อเลขซ้ำ) */
+    private fun normalizeRotationOrder(routines: List<Routine>): List<Routine> {
+        val orderById = routines
+            .filter { (it.rotationOrder ?: 0) >= 1 }
+            .sortedBy { it.rotationOrder }
+            .mapIndexed { index, routine -> routine.id to (index + 1) }
+            .toMap()
+        return routines.map { it.copy(rotationOrder = orderById[it.id]) }
     }
 
     private fun parseGroup(raw: String, field: String): MuscleGroup = try {
@@ -351,6 +363,11 @@ private class JsonWriter(private val out: StringBuilder) {
     fun nullableStringField(name: String, value: String?) {
         key(name)
         if (value == null) out.append("null") else writeString(value)
+    }
+
+    fun nullableIntField(name: String, value: Int?) {
+        key(name)
+        out.append(value?.toString() ?: "null")
     }
 
     fun nullableLongField(name: String, value: Long?) {
@@ -580,8 +597,11 @@ private fun Map<String, Any?>.optLong(key: String): Long? {
     }
 }
 
-private fun Map<String, Any?>.reqInt(key: String): Int {
-    val v = reqLong(key)
+private fun Map<String, Any?>.reqInt(key: String): Int =
+    optInt(key) ?: throw BackupParseException("ขาดหรือชนิดข้อมูลผิดที่ฟิลด์ \"$key\"")
+
+private fun Map<String, Any?>.optInt(key: String): Int? {
+    val v = optLong(key) ?: return null
     if (v !in Int.MIN_VALUE..Int.MAX_VALUE) throw BackupParseException("ค่าเกินขอบเขต Int ที่ \"$key\"")
     return v.toInt()
 }

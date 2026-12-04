@@ -42,6 +42,8 @@ data class Routine(
     /** ตารางหลักที่แสดงบนหน้า Home (ควรมีตัวเดียวที่เป็น true) */
     val isActive: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
+    /** ลำดับในรอบการสลับตารางอัตโนมัติ (เริ่มที่ 1, null = ไม่อยู่ในรอบสลับ) */
+    val rotationOrder: Int? = null,
 )
 
 /** ท่า 1 ท่าในตารางฝึก พร้อมเป้าหมายของท่านั้นในตารางนี้ */
