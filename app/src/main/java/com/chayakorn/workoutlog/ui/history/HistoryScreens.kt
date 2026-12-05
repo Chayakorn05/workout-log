@@ -60,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -72,8 +73,10 @@ import com.chayakorn.workoutlog.domain.SetEditForm
 import com.chayakorn.workoutlog.domain.SetRows
 import com.chayakorn.workoutlog.ui.common.ConfirmDialog
 import com.chayakorn.workoutlog.ui.common.NumberField
+import com.chayakorn.workoutlog.ui.common.ScreenHeader
 import com.chayakorn.workoutlog.ui.common.ThaiDates
 import com.chayakorn.workoutlog.ui.common.WorkoutCard
+import com.chayakorn.workoutlog.ui.common.workoutTopBarColors
 import com.chayakorn.workoutlog.ui.theme.Dimens
 import com.chayakorn.workoutlog.ui.theme.tabular
 import java.time.Instant
@@ -98,7 +101,14 @@ fun HistoryScreen(onOpenSession: (Long) -> Unit, viewModel: HistoryViewModel = v
         onPauseOrDispose { }
     }
 
-    Scaffold(topBar = { TopAppBar(title = { Text("History") }) }) { padding ->
+    Scaffold(
+        topBar = {
+            ScreenHeader(
+                overline = sessions?.let { "ทั้งหมด ${it.size} ครั้ง" } ?: " ",
+                title = "History",
+            )
+        }
+    ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             SingleChoiceSegmentedButtonRow(
                 modifier = Modifier
@@ -134,7 +144,7 @@ fun HistoryScreen(onOpenSession: (Long) -> Unit, viewModel: HistoryViewModel = v
                     if (list != null && list.isEmpty()) {
                         item {
                             Text(
-                                "ยังไม่มีประวัติการซ้อม กด Start Workout ที่หน้า Home เพื่อเริ่ม",
+                                "ยังไม่มีประวัติการซ้อม กดเริ่มซ้อมที่หน้า Home เพื่อเริ่ม",
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(top = 32.dp),
                             )
@@ -142,12 +152,21 @@ fun HistoryScreen(onOpenSession: (Long) -> Unit, viewModel: HistoryViewModel = v
                     }
                     list.orEmpty().forEach { group ->
                         item(key = "month-${group.month}") {
-                            Text(
-                                "${ThaiDates.month(group.month)} · ${group.items.size} ครั้ง",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(top = 12.dp, bottom = 2.dp),
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(top = 10.dp, bottom = 2.dp),
+                            ) {
+                                Text(
+                                    ThaiDates.month(group.month),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    " · ${group.items.size} ครั้ง",
+                                    style = MaterialTheme.typography.bodySmall.tabular(),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                         items(group.items, key = { it.session.id }) { item -> SessionCard(item) { onOpenSession(item.session.id) } }
                     }
@@ -356,54 +375,86 @@ private fun CalendarDayCell(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SessionCard(item: SessionListItem, onClick: () -> Unit) {
     val s = item.session
+    val colors = MaterialTheme.colorScheme
+    val date = remember(s.startedAt) {
+        Instant.ofEpochMilli(s.startedAt).atZone(ZoneId.systemDefault()).toLocalDate()
+    }
+    val weekday = THAI_WEEKDAYS[date.dayOfWeek.value - 1]
+    val durationText = Format.duration((s.endedAt ?: s.startedAt) - s.startedAt)
+
     WorkoutCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick),
     ) {
-        Column(Modifier.padding(14.dp)) {
-            Text(ThaiDates.dayAndTime(s.startedAt), style = MaterialTheme.typography.titleMedium)
-            Text(
-                item.routineName ?: "ตารางที่ถูกลบไปแล้ว",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            // ป้ายข้อมูลสรุปรอบซ้อมขนาดกะทัดรัด กวาดตาอ่านได้เร็ว
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.padding(top = 8.dp),
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Surface(
+                color = colors.surface,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, colors.outlineVariant),
+                modifier = Modifier.size(56.dp),
             ) {
-                SessionMetricPill(Format.duration((s.endedAt ?: s.startedAt) - s.startedAt))
-                SessionMetricPill("${item.exerciseCount} ท่า")
-                SessionMetricPill("${item.workingSets} เซ็ต")
-                SessionMetricPill("${Format.volume(item.volumeKg)} kg")
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Text(
+                        weekday,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                    Text(
+                        date.dayOfMonth.toString(),
+                        style = MaterialTheme.typography.titleLarge.tabular(),
+                        color = colors.onSurface,
+                    )
+                }
             }
-            if (s.notes.isNotBlank()) {
-                Text("📝 ${s.notes}", style = MaterialTheme.typography.bodySmall, maxLines = 2, modifier = Modifier.padding(top = 6.dp))
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    item.routineName ?: "ตารางที่ถูกลบไปแล้ว",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    "${ThaiDates.time(s.startedAt)} · $durationText",
+                    style = MaterialTheme.typography.bodySmall.tabular(),
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                )
+                Text(
+                    "${item.exerciseCount} ท่า · ${item.workingSets} เซ็ต · ${Format.volume(item.volumeKg)} kg",
+                    style = MaterialTheme.typography.bodySmall.tabular(),
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (s.notes.isNotBlank()) {
+                    Text(
+                        "📝 ${s.notes}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
             }
         }
-    }
-}
-
-@Composable
-private fun SessionMetricPill(text: String) {
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        color = colors.surfaceContainerHighest,
-        contentColor = colors.onSurface,
-        shape = RoundedCornerShape(8.dp),
-    ) {
-        Text(
-            text,
-            style = MaterialTheme.typography.bodySmall.tabular(),
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-        )
     }
 }
 
@@ -425,6 +476,7 @@ fun SessionDetailScreen(onBack: () -> Unit, viewModel: SessionDetailViewModel = 
                 actions = {
                     IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Filled.Delete, contentDescription = "ลบรอบนี้") }
                 },
+                colors = workoutTopBarColors(),
             )
         },
     ) { padding ->

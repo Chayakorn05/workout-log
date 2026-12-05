@@ -35,6 +35,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.chayakorn.workoutlog.BuildConfig
 import com.chayakorn.workoutlog.ui.common.ConfirmDialog
 import com.chayakorn.workoutlog.ui.common.WorkoutCard
+import com.chayakorn.workoutlog.ui.common.workoutTopBarColors
 import com.chayakorn.workoutlog.ui.theme.Dimens
 import java.time.LocalDate
 
@@ -67,7 +68,8 @@ fun AboutScreen(onBack: () -> Unit, viewModel: AboutViewModel = viewModel()) {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "กลับ")
                     }
-                }
+                },
+                colors = workoutTopBarColors(),
             )
         },
         snackbarHost = { SnackbarHost(snackbar) },

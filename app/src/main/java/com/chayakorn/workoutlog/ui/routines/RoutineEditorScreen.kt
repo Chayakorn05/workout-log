@@ -55,6 +55,7 @@ import com.chayakorn.workoutlog.domain.TargetForm
 import com.chayakorn.workoutlog.ui.common.ConfirmDialog
 import com.chayakorn.workoutlog.ui.common.NumberField
 import com.chayakorn.workoutlog.ui.common.WorkoutCard
+import com.chayakorn.workoutlog.ui.common.workoutTopBarColors
 import com.chayakorn.workoutlog.ui.theme.Dimens
 
 /** แก้ไขตารางฝึก: ชื่อ, ลำดับท่า, เป้าหมายรายท่า, เพิ่ม/ลบท่า */
@@ -83,6 +84,7 @@ fun RoutineEditorScreen(
                 actions = {
                     IconButton(onClick = { showRename = true }) { Icon(Icons.Filled.Edit, contentDescription = "แก้ชื่อตาราง") }
                 },
+                colors = workoutTopBarColors(),
             )
         },
         floatingActionButton = {

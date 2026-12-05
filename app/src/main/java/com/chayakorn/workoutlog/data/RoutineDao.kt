@@ -95,6 +95,10 @@ interface RoutineDao {
     fun observeRoutineExercises(routineId: Long): Flow<List<RoutineExerciseWithExercise>>
 
     @Transaction
+    @Query("SELECT * FROM routine_exercises ORDER BY routineId, position")
+    fun observeAllRoutineExercises(): Flow<List<RoutineExerciseWithExercise>>
+
+    @Transaction
     @Query("SELECT * FROM routine_exercises WHERE routineId = :routineId ORDER BY position")
     suspend fun getRoutineExercises(routineId: Long): List<RoutineExerciseWithExercise>
 

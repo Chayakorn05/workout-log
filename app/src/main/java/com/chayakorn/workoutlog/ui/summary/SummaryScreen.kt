@@ -62,6 +62,7 @@ import com.chayakorn.workoutlog.domain.Recommendation
 import com.chayakorn.workoutlog.domain.RecordType
 import com.chayakorn.workoutlog.domain.SessionSummary
 import com.chayakorn.workoutlog.ui.common.WorkoutCard
+import com.chayakorn.workoutlog.ui.common.workoutTopBarColors
 import com.chayakorn.workoutlog.ui.theme.Dimens
 import com.chayakorn.workoutlog.ui.theme.tabular
 import kotlinx.coroutines.delay
@@ -73,7 +74,7 @@ fun SummaryScreen(onDone: () -> Unit, viewModel: SummaryViewModel = viewModel())
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("สรุปการซ้อม") }) },
+        topBar = { TopAppBar(title = { Text("สรุปการซ้อม") }, colors = workoutTopBarColors()) },
         bottomBar = {
             Button(
                 onClick = onDone,

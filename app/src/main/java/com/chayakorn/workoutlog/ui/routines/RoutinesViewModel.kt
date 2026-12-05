@@ -7,10 +7,12 @@ import androidx.lifecycle.viewModelScope
 import androidx.room.withTransaction
 import com.chayakorn.workoutlog.data.AppDatabase
 import com.chayakorn.workoutlog.data.Exercise
+import com.chayakorn.workoutlog.data.MuscleGroup
 import com.chayakorn.workoutlog.data.Routine
 import com.chayakorn.workoutlog.data.RoutineExercise
 import com.chayakorn.workoutlog.data.RoutineExerciseWithExercise
 import com.chayakorn.workoutlog.data.RoutineSummary
+import com.chayakorn.workoutlog.domain.HomeStats
 import com.chayakorn.workoutlog.domain.RoutineOrder
 import com.chayakorn.workoutlog.domain.RoutineTargets
 import kotlinx.coroutines.flow.SharingStarted
@@ -19,14 +21,38 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+/** ข้อมูลการ์ดตารางฝึก 1 ใบ (รวมระยะเวลาประมาณการและกลุ่มกล้ามเนื้อ) */
+data class RoutineCardUi(
+    val summary: RoutineSummary,
+    val estimatedMinutes: Int,
+    val muscleGroups: List<MuscleGroup>,
+)
+
 /** หน้ารายการตารางฝึก */
 class RoutinesViewModel(app: Application) : AndroidViewModel(app) {
 
     private val db = AppDatabase.get(app)
     private val routineDao = db.routineDao()
 
-    val routines: StateFlow<List<RoutineSummary>?> = routineDao.observeRoutineSummaries()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    val routines: StateFlow<List<RoutineCardUi>?> = combine(
+        routineDao.observeRoutineSummaries(),
+        routineDao.observeAllRoutineExercises(),
+        db.sessionDao().observeFinishedSessions(),
+    ) { summaries, allItems, finishedSessions ->
+        val itemsByRoutine = allItems.groupBy { it.routineExercise.routineId }
+        summaries.map { summary ->
+            val items = itemsByRoutine[summary.routine.id].orEmpty()
+            RoutineCardUi(
+                summary = summary,
+                estimatedMinutes = HomeStats.estimateDurationMinutes(
+                    routineId = summary.routine.id,
+                    finishedSessions = finishedSessions,
+                    routineExercises = items.map { it.routineExercise },
+                ),
+                muscleGroups = HomeStats.muscleGroups(items),
+            )
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** รายการตารางในรอบการสลับ เรียงตาม rotationOrder (1..n) */
     val rotation: StateFlow<List<Routine>> = routineDao.observeRotation()

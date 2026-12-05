@@ -120,6 +120,7 @@ fun AppNavigation(navController: NavHostController = rememberNavController()) {
                 HomeScreen(
                     onOpenWorkout = { id -> navController.navigate(Routes.activeWorkout(id)) },
                     onOpenAbout = { navController.navigate(Routes.ABOUT) },
+                    onOpenAnalytics = { navController.navigateToTab(Routes.ANALYTICS) },
                 )
             }
             composable(Routes.ROUTINES) {

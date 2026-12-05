@@ -57,6 +57,7 @@ import com.chayakorn.workoutlog.data.MuscleGroup
 import com.chayakorn.workoutlog.domain.Format
 import com.chayakorn.workoutlog.ui.common.ConfirmDialog
 import com.chayakorn.workoutlog.ui.common.NumberField
+import com.chayakorn.workoutlog.ui.common.workoutTopBarColors
 import com.chayakorn.workoutlog.ui.theme.Dimens
 import kotlinx.coroutines.launch
 
@@ -81,6 +82,7 @@ fun ExerciseLibraryScreen(
             TopAppBar(
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "กลับ") } },
                 title = { Text("คลังท่า") },
+                colors = workoutTopBarColors(),
             )
         },
         floatingActionButton = {
@@ -200,6 +202,7 @@ fun ExerciseEditorScreen(onDone: () -> Unit, viewModel: ExerciseEditorViewModel 
             TopAppBar(
                 navigationIcon = { IconButton(onClick = onDone) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "กลับ") } },
                 title = { Text(if (viewModel.isNew) "ท่าใหม่" else "แก้ไขท่า") },
+                colors = workoutTopBarColors(),
             )
         },
         bottomBar = {

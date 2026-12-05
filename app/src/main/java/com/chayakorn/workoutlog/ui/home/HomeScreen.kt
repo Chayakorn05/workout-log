@@ -73,6 +73,7 @@ import com.chayakorn.workoutlog.domain.LatestPr
 import com.chayakorn.workoutlog.domain.ProgressionAlert
 import com.chayakorn.workoutlog.domain.RoutineRotation
 import com.chayakorn.workoutlog.domain.WeekVolume
+import com.chayakorn.workoutlog.ui.common.ScreenHeader
 import com.chayakorn.workoutlog.ui.common.ThaiDates
 import com.chayakorn.workoutlog.ui.common.WorkoutCard
 import com.chayakorn.workoutlog.ui.theme.Dimens
@@ -87,6 +88,7 @@ private val BentoCardMinHeight = 148.dp
 fun HomeScreen(
     onOpenWorkout: (sessionId: Long) -> Unit,
     onOpenAbout: () -> Unit,
+    onOpenAnalytics: () -> Unit,
     viewModel: HomeViewModel = viewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -105,18 +107,32 @@ fun HomeScreen(
         )
     }
 
-    Scaffold { padding ->
+    Scaffold(
+        topBar = {
+            ScreenHeader(
+                overline = ThaiDates.dayAndShortDate(state.todayMillis),
+                title = "สัปดาห์นี้",
+            ) {
+                IconButton(onClick = onOpenAbout) {
+                    Icon(
+                        Icons.Outlined.Info,
+                        contentDescription = "เกี่ยวกับแอป",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    ) { padding ->
         LazyColumn(
             modifier = Modifier.padding(padding).fillMaxSize(),
-            contentPadding = PaddingValues(Dimens.ScreenPadding),
+            contentPadding = PaddingValues(
+                start = Dimens.ScreenPadding,
+                end = Dimens.ScreenPadding,
+                top = 4.dp,
+                bottom = Dimens.ScreenPadding,
+            ),
             verticalArrangement = Arrangement.spacedBy(Dimens.CardSpacing),
         ) {
-            item {
-                HomeHeader(
-                    dateText = ThaiDates.dayAndShortDate(state.todayMillis),
-                    onOpenAbout = onOpenAbout,
-                )
-            }
             item { WeekStrip(state.weekDays) }
             item {
                 RoutineHeroCard(
@@ -129,6 +145,7 @@ fun HomeScreen(
                 BentoGrid(
                     state = state,
                     onOpenGoalDialog = { goalDialogOpen = true },
+                    onOpenAnalytics = onOpenAnalytics,
                 )
             }
             item {
@@ -143,40 +160,6 @@ fun HomeScreen(
             } else {
                 items(state.alerts, key = { it.exerciseId }) { ProgressionAlertCard(it) }
             }
-        }
-    }
-}
-
-/** ส่วนหัวหน้า Home แสดงวันที่ภาษาไทย หัวข้อ "สัปดาห์นี้" และปุ่มข้อมูลแอป */
-@Composable
-private fun HomeHeader(
-    dateText: String,
-    onOpenAbout: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column {
-            Text(
-                dateText,
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant,
-            )
-            Text(
-                "สัปดาห์นี้",
-                style = MaterialTheme.typography.headlineMedium,
-                color = colors.onSurface,
-            )
-        }
-        IconButton(onClick = onOpenAbout) {
-            Icon(
-                Icons.Outlined.Info,
-                contentDescription = "เกี่ยวกับแอป",
-                tint = colors.onSurfaceVariant,
-            )
         }
     }
 }
@@ -483,6 +466,7 @@ private fun shortenRoutineName(name: String, maxChars: Int = 14): String {
 private fun BentoGrid(
     state: HomeUiState,
     onOpenGoalDialog: () -> Unit,
+    onOpenAnalytics: () -> Unit,
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -502,6 +486,7 @@ private fun BentoGrid(
             WeeklyVolumeBentoCard(
                 thisWeekVolumeKg = state.thisWeekVolumeKg,
                 weeklyVolumes = state.weeklyVolumes,
+                onClick = onOpenAnalytics,
                 modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = BentoCardMinHeight),
             )
         }
@@ -608,13 +593,18 @@ private fun WeeklyGoalRingCard(
 private fun WeeklyVolumeBentoCard(
     thisWeekVolumeKg: Double,
     weeklyVolumes: List<WeekVolume>,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
     val changePct = Analytics.weeklyVolumeChangePercent(weeklyVolumes)
         .takeIf { thisWeekVolumeKg > 0.0 }
 
-    WorkoutCard(modifier = modifier) {
+    WorkoutCard(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick),
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()

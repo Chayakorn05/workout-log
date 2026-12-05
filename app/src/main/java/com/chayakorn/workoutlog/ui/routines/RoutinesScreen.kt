@@ -1,5 +1,6 @@
 package com.chayakorn.workoutlog.ui.routines
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,7 +30,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -41,7 +41,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,20 +50,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.chayakorn.workoutlog.data.Routine
-import com.chayakorn.workoutlog.data.RoutineSummary
 import com.chayakorn.workoutlog.domain.RoutineRotation
 import com.chayakorn.workoutlog.ui.common.ConfirmDialog
+import com.chayakorn.workoutlog.ui.common.ScreenHeader
 import com.chayakorn.workoutlog.ui.common.WorkoutCard
 import com.chayakorn.workoutlog.ui.theme.Dimens
 
 /** แท็บ Routines: รายการตารางฝึก (requirement ข้อ 3.4) */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RoutinesScreen(
     onOpenRoutine: (Long) -> Unit,
@@ -78,21 +77,21 @@ fun RoutinesScreen(
 
     val availableForRotation = remember(routines, rotation) {
         val inRotationIds = rotation.map { it.id }.toSet()
-        routines.orEmpty().map { it.routine }.filterNot { it.id in inRotationIds }
+        routines.orEmpty().map { it.summary.routine }.filterNot { it.id in inRotationIds }
     }
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Routines") },
-                actions = {
-                    TextButton(onClick = onOpenLibrary) {
-                        Icon(Icons.AutoMirrored.Outlined.LibraryBooks, contentDescription = null)
-                        Spacer(Modifier.width(6.dp))
-                        Text("คลังท่า")
-                    }
-                },
-            )
+            ScreenHeader(
+                overline = routines?.let { "${it.size} ตาราง" } ?: " ",
+                title = "Routines",
+            ) {
+                TextButton(onClick = onOpenLibrary) {
+                    Icon(Icons.AutoMirrored.Outlined.LibraryBooks, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("คลังท่า")
+                }
+            }
         },
         floatingActionButton = {
             ExtendedFloatingActionButton(
@@ -104,7 +103,7 @@ fun RoutinesScreen(
     ) { padding ->
         LazyColumn(
             modifier = Modifier.padding(padding).fillMaxSize(),
-            contentPadding = PaddingValues(start = Dimens.ScreenPadding, end = Dimens.ScreenPadding, top = 8.dp, bottom = 96.dp),
+            contentPadding = PaddingValues(start = Dimens.ScreenPadding, end = Dimens.ScreenPadding, top = 4.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(Dimens.CardSpacing),
         ) {
             val list = routines
@@ -129,12 +128,12 @@ fun RoutinesScreen(
                     )
                 }
             }
-            items(list.orEmpty(), key = { it.routine.id }) { summary ->
+            items(list.orEmpty(), key = { it.summary.routine.id }) { card ->
                 RoutineCard(
-                    summary = summary,
-                    onOpen = { onOpenRoutine(summary.routine.id) },
-                    onSetActive = { viewModel.setActive(summary.routine.id) },
-                    onDelete = { toDelete = summary.routine },
+                    card = card,
+                    onOpen = { onOpenRoutine(card.summary.routine.id) },
+                    onSetActive = { viewModel.setActive(card.summary.routine.id) },
+                    onDelete = { toDelete = card.summary.routine },
                 )
             }
         }
@@ -169,9 +168,69 @@ private fun RotationSectionCard(
     val colors = MaterialTheme.colorScheme
     var addMenuOpen by remember { mutableStateOf(false) }
 
+    if (rotation.size < 2) {
+        // แบบกะทัดรัด 1 แถวเมื่อยังไม่เปิดรอบสลับ (< 2 ตาราง)
+        WorkoutCard(
+            containerColor = colors.surfaceContainer,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    Icons.Filled.Repeat,
+                    contentDescription = null,
+                    tint = colors.primary,
+                    modifier = Modifier.size(20.dp),
+                )
+                Column(Modifier.weight(1f)) {
+                    Text("รอบการสลับตาราง", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "เพิ่มอย่างน้อย 2 ตารางเพื่อสลับอัตโนมัติ",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Box {
+                    TextButton(
+                        onClick = { addMenuOpen = true },
+                        enabled = availableToAdd.isNotEmpty(),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        modifier = Modifier.height(34.dp),
+                    ) {
+                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("เพิ่มเข้ารอบ", style = MaterialTheme.typography.labelMedium)
+                    }
+                    DropdownMenu(
+                        expanded = addMenuOpen,
+                        onDismissRequest = { addMenuOpen = false },
+                    ) {
+                        availableToAdd.forEach { routine ->
+                            DropdownMenuItem(
+                                text = { Text(routine.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                onClick = {
+                                    addMenuOpen = false
+                                    onAdd(routine.id)
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+
     WorkoutCard(
         containerColor = colors.surfaceContainerHigh,
-        borderColor = if (rotation.size >= 2) colors.primary.copy(alpha = 0.35f) else colors.outlineVariant,
+        borderColor = colors.primary.copy(alpha = 0.35f),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(16.dp)) {
@@ -193,59 +252,49 @@ private fun RotationSectionCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.onSurfaceVariant,
             )
-            if (rotation.isNotEmpty()) {
-                Spacer(Modifier.height(10.dp))
-                rotation.forEachIndexed { index, routine ->
-                    if (index > 0) {
-                        HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+            Spacer(Modifier.height(10.dp))
+            rotation.forEachIndexed { index, routine ->
+                if (index > 0) {
+                    HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Surface(
+                        color = colors.primaryContainer,
+                        contentColor = colors.onPrimaryContainer,
+                        shape = RoundedCornerShape(8.dp),
                     ) {
-                        Surface(
-                            color = colors.primaryContainer,
-                            contentColor = colors.onPrimaryContainer,
-                            shape = RoundedCornerShape(8.dp),
-                        ) {
-                            Text(
-                                RoutineRotation.labelFor(index + 1),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            )
-                        }
-                        Spacer(Modifier.width(10.dp))
                         Text(
-                            routine.name,
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
+                            RoutineRotation.labelFor(index + 1),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                         )
-                        IconButton(onClick = { onMoveUp(index) }, enabled = index > 0) {
-                            Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "เลื่อนขึ้น")
-                        }
-                        IconButton(onClick = { onMoveDown(index) }, enabled = index < rotation.lastIndex) {
-                            Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "เลื่อนลง")
-                        }
-                        IconButton(onClick = { onRemove(routine.id) }) {
-                            Icon(
-                                Icons.Filled.Close,
-                                contentDescription = "เอาออกจากรอบสลับ",
-                                tint = colors.onSurfaceVariant,
-                            )
-                        }
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        routine.name,
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(onClick = { onMoveUp(index) }, enabled = index > 0) {
+                        Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "เลื่อนขึ้น")
+                    }
+                    IconButton(onClick = { onMoveDown(index) }, enabled = index < rotation.lastIndex) {
+                        Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "เลื่อนลง")
+                    }
+                    IconButton(onClick = { onRemove(routine.id) }) {
+                        Icon(
+                            Icons.Filled.Close,
+                            contentDescription = "เอาออกจากรอบสลับ",
+                            tint = colors.onSurfaceVariant,
+                        )
                     }
                 }
-            }
-            if (rotation.size < 2) {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "ต้องมีอย่างน้อย 2 ตารางจึงจะเริ่มสลับ (ตอนนี้ยังใช้ตารางหลักตามปกติ)",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                )
             }
             Spacer(Modifier.height(10.dp))
             Box {
@@ -277,29 +326,54 @@ private fun RotationSectionCard(
 }
 
 @Composable
-private fun RoutineCard(summary: RoutineSummary, onOpen: () -> Unit, onSetActive: () -> Unit, onDelete: () -> Unit) {
+private fun RoutineCard(
+    card: RoutineCardUi,
+    onOpen: () -> Unit,
+    onSetActive: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val summary = card.summary
     val routine = summary.routine
     val colors = MaterialTheme.colorScheme
     var menuOpen by remember { mutableStateOf(false) }
+
+    val rowModifier = if (routine.isActive) {
+        Modifier
+            .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        colors.primary.copy(alpha = 0.14f),
+                        colors.surfaceContainerHigh,
+                    )
+                )
+            )
+            .padding(start = 16.dp, top = 14.dp, bottom = 14.dp)
+    } else {
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, top = 12.dp, bottom = 12.dp)
+    }
+
     WorkoutCard(
         containerColor = if (routine.isActive) colors.surfaceContainerHigh else colors.surfaceContainer,
-        borderColor = if (routine.isActive) colors.primary.copy(alpha = 0.35f) else colors.outlineVariant,
+        borderColor = if (routine.isActive) colors.primary.copy(alpha = 0.28f) else colors.outlineVariant,
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onOpen),
     ) {
-        Row(Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(rowModifier, verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 val rotationOrder = routine.rotationOrder
                 if (routine.isActive || rotationOrder != null) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.padding(bottom = 2.dp),
+                        modifier = Modifier.padding(bottom = 4.dp),
                     ) {
                         if (routine.isActive) {
-                            Text("ตารางหลัก", style = MaterialTheme.typography.bodySmall, color = colors.primary)
+                            Text("ตารางหลัก", style = MaterialTheme.typography.labelLarge, color = colors.primary)
                         }
                         if (rotationOrder != null) {
                             Surface(
@@ -316,15 +390,34 @@ private fun RoutineCard(summary: RoutineSummary, onOpen: () -> Unit, onSetActive
                         }
                     }
                 }
-                Text(routine.name, style = MaterialTheme.typography.titleMedium)
+                Text(routine.name, style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
+                val metaParts = buildList {
+                    add("${summary.exerciseCount} ท่า")
+                    if (card.estimatedMinutes > 0) add("~${card.estimatedMinutes} นาที")
+                    if (card.muscleGroups.isNotEmpty()) {
+                        add(card.muscleGroups.joinToString(", ") { it.displayName })
+                    }
+                }
                 Text(
-                    "${summary.exerciseCount} ท่า" + if (routine.description.isNotBlank()) " · ${routine.description}" else "",
+                    metaParts.joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp),
                 )
+                if (routine.description.isNotBlank()) {
+                    Text(
+                        routine.description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
                 if (!routine.isActive) {
-                    AssistChip(onClick = onSetActive, label = { Text("ตั้งเป็นตารางหลัก") }, modifier = Modifier.padding(top = 4.dp))
+                    AssistChip(onClick = onSetActive, label = { Text("ตั้งเป็นตารางหลัก") }, modifier = Modifier.padding(top = 6.dp))
                 }
             }
             Box {
