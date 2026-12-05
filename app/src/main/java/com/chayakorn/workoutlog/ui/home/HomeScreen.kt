@@ -1,7 +1,10 @@
 package com.chayakorn.workoutlog.ui.home
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,26 +18,25 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.TrendingUp
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.SwapHoriz
-import androidx.compose.material.icons.outlined.Bolt
-import androidx.compose.material.icons.outlined.CalendarToday
-import androidx.compose.material.icons.outlined.FitnessCenter
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -42,32 +44,45 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.chayakorn.workoutlog.data.AppPrefs
+import com.chayakorn.workoutlog.domain.Analytics
+import com.chayakorn.workoutlog.domain.Format
+import com.chayakorn.workoutlog.domain.LatestPr
 import com.chayakorn.workoutlog.domain.ProgressionAlert
 import com.chayakorn.workoutlog.domain.RoutineRotation
+import com.chayakorn.workoutlog.domain.WeekVolume
 import com.chayakorn.workoutlog.ui.common.ThaiDates
 import com.chayakorn.workoutlog.ui.common.WorkoutCard
 import com.chayakorn.workoutlog.ui.theme.Dimens
 import com.chayakorn.workoutlog.ui.theme.tabular
+import kotlin.math.abs
 
-/** หน้า Home (requirement ข้อ 3.1) */
-@OptIn(ExperimentalMaterial3Api::class)
+private val FALLBACK_DAY_LABELS = listOf("จ", "อ", "พ", "พฤ", "ศ", "ส", "อา")
+private val BentoCardMinHeight = 148.dp
+
+/** หน้า Home แบบ Bento Dashboard (requirement ข้อ 3.1) */
 @Composable
 fun HomeScreen(
     onOpenWorkout: (sessionId: Long) -> Unit,
@@ -75,37 +90,47 @@ fun HomeScreen(
     viewModel: HomeViewModel = viewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    var goalDialogOpen by remember { mutableStateOf(false) }
 
     LifecycleResumeEffect(Unit) {
         viewModel.refreshWeek()
         onPauseOrDispose { }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Workout Log") },
-                actions = {
-                    IconButton(onClick = onOpenAbout) {
-                        Icon(Icons.Outlined.Info, contentDescription = "เกี่ยวกับแอป")
-                    }
-                }
-            )
-        }
-    ) { padding ->
+    if (goalDialogOpen) {
+        WeeklyGoalDialog(
+            currentGoal = state.weeklyGoal,
+            onConfirm = viewModel::setWeeklyGoal,
+            onDismiss = { goalDialogOpen = false },
+        )
+    }
+
+    Scaffold { padding ->
         LazyColumn(
             modifier = Modifier.padding(padding).fillMaxSize(),
             contentPadding = PaddingValues(Dimens.ScreenPadding),
             verticalArrangement = Arrangement.spacedBy(Dimens.CardSpacing),
         ) {
             item {
-                RoutineCard(
+                HomeHeader(
+                    dateText = ThaiDates.dayAndShortDate(state.todayMillis),
+                    onOpenAbout = onOpenAbout,
+                )
+            }
+            item { WeekStrip(state.weekDays) }
+            item {
+                RoutineHeroCard(
                     state = state,
                     onStartWorkout = { viewModel.startOrResume(onOpenWorkout) },
                     onSelectRoutine = viewModel::selectRoutineForNextSession,
                 )
             }
-            item { WeeklySummaryRow(state) }
+            item {
+                BentoGrid(
+                    state = state,
+                    onOpenGoalDialog = { goalDialogOpen = true },
+                )
+            }
             item {
                 Text(
                     "พร้อมเพิ่มน้ำหนักรอบหน้า",
@@ -122,9 +147,121 @@ fun HomeScreen(
     }
 }
 
+/** ส่วนหัวหน้า Home แสดงวันที่ภาษาไทย หัวข้อ "สัปดาห์นี้" และปุ่มข้อมูลแอป */
+@Composable
+private fun HomeHeader(
+    dateText: String,
+    onOpenAbout: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column {
+            Text(
+                dateText,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+            )
+            Text(
+                "สัปดาห์นี้",
+                style = MaterialTheme.typography.headlineMedium,
+                color = colors.onSurface,
+            )
+        }
+        IconButton(onClick = onOpenAbout) {
+            Icon(
+                Icons.Outlined.Info,
+                contentDescription = "เกี่ยวกับแอป",
+                tint = colors.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** แถบสัปดาห์ จ–อา: วงกลมเขียวมะนาวในวันที่ซ้อมจบแล้ว, ขอบเขียวมะนาวในวันนี้ */
+@Composable
+private fun WeekStrip(days: List<WeekDayStatus>) {
+    val colors = MaterialTheme.colorScheme
+    WorkoutCard(
+        containerColor = colors.surfaceContainer,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            if (days.isEmpty()) {
+                FALLBACK_DAY_LABELS.forEach { label ->
+                    WeekDayColumn(label = label, isTrained = false, isToday = false, modifier = Modifier.weight(1f))
+                }
+            } else {
+                days.forEach { day ->
+                    WeekDayColumn(
+                        label = day.shortLabel,
+                        isTrained = day.isTrained,
+                        isToday = day.isToday,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WeekDayColumn(
+    label: String,
+    isTrained: Boolean,
+    isToday: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
+            color = if (isToday) colors.primary else colors.onSurfaceVariant,
+        )
+        val circleModifier = when {
+            isTrained -> Modifier.background(colors.primary, CircleShape)
+            isToday -> Modifier
+                .background(colors.surfaceContainerHighest, CircleShape)
+                .border(1.5.dp, colors.primary, CircleShape)
+            else -> Modifier.background(colors.surfaceContainerHighest, CircleShape)
+        }
+        Box(
+            modifier = Modifier
+                .size(30.dp)
+                .clip(CircleShape)
+                .then(circleModifier),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (isTrained) {
+                Icon(
+                    Icons.Filled.Check,
+                    contentDescription = null,
+                    tint = colors.onPrimary,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+    }
+}
+
+/** การ์ด Hero "รอบถัดไป" แสดงตารางที่กำลังจะซ้อม ข้อมูลสรุป และปุ่มเริ่มซ้อม */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun RoutineCard(
+private fun RoutineHeroCard(
     state: HomeUiState,
     onStartWorkout: () -> Unit,
     onSelectRoutine: (Long) -> Unit,
@@ -132,6 +269,8 @@ private fun RoutineCard(
     val colors = MaterialTheme.colorScheme
     val resuming = state.unfinishedSession != null
     var pickerOpen by remember { mutableStateOf(false) }
+
+    val nextLabel = state.currentRotationLabel?.let { "รอบถัดไป · $it" } ?: "รอบถัดไป"
 
     // การ์ดหลักแบบ Hero: ไล่เฉดเขียวมะนาวจางๆ บนพื้นผิวเข้ม
     WorkoutCard(
@@ -151,125 +290,36 @@ private fun RoutineCard(
                 )
                 .padding(20.dp),
         ) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Surface(
-                    color = colors.primaryContainer,
-                    contentColor = colors.onPrimaryContainer,
-                    shape = RoundedCornerShape(999.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        Icon(
-                            if (state.isRotationActive) Icons.Filled.Repeat else Icons.Outlined.FitnessCenter,
-                            contentDescription = null,
-                            modifier = Modifier.size(14.dp),
-                        )
-                        Text(
-                            if (state.isRotationActive) "รอบสลับ" else "ตารางหลัก",
-                            style = MaterialTheme.typography.labelMedium,
-                        )
-                    }
-                }
-                if (!resuming && state.isOverridden) {
-                    Surface(
-                        color = colors.surfaceContainerHighest,
-                        contentColor = colors.secondary,
-                        shape = RoundedCornerShape(999.dp),
-                        border = BorderStroke(1.dp, colors.secondary.copy(alpha = 0.4f)),
-                    ) {
-                        Text(
-                            "เปลี่ยนเฉพาะรอบนี้",
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        )
-                    }
-                }
-                if (state.weeklyStreak > 0) {
-                    Surface(
-                        color = colors.surfaceContainerHighest,
-                        contentColor = colors.onSurface,
-                        shape = RoundedCornerShape(999.dp),
-                        border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.35f)),
-                    ) {
-                        Text(
-                            "🔥 ซ้อมต่อเนื่อง ${state.weeklyStreak} สัปดาห์",
-                            style = MaterialTheme.typography.labelMedium.tabular(),
-                            maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        )
-                    }
-                }
-            }
-            if (state.isRotationActive) {
-                Spacer(Modifier.height(10.dp))
-                // แสดงลำดับรอบสลับ เช่น A · ชื่อตาราง → B · ชื่อตาราง โดยเน้นตารางถัดไป
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    state.rotation.forEachIndexed { index, r ->
-                        if (index > 0) {
-                            Text(
-                                "→",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.onSurfaceVariant,
-                                modifier = Modifier.padding(vertical = 2.dp),
-                            )
-                        }
-                        val isNext = r.id == state.routine?.id
-                        val text = "${RoutineRotation.labelFor(index + 1)} · ${shortenRoutineName(r.name)}"
-                        if (isNext) {
-                            Surface(
-                                color = colors.primary.copy(alpha = 0.2f),
-                                contentColor = colors.primary,
-                                shape = RoundedCornerShape(8.dp),
-                            ) {
-                                Text(
-                                    text,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                )
-                            }
-                        } else {
-                            Text(
-                                text,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.onSurfaceVariant,
-                                maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp),
-                            )
-                        }
-                    }
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            Text(
-                state.routine?.name ?: if (state.isLoading) "" else "ยังไม่ได้เลือกตารางฝึก",
-                style = MaterialTheme.typography.headlineSmall,
-                color = colors.onSurface,
-            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (state.routine != null) {
+                FlowRow(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     Text(
-                        "${state.exerciseCount} ท่า",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.onSurfaceVariant,
+                        nextLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colors.primary,
                     )
-                } else {
-                    Spacer(Modifier.width(1.dp))
+                    if (!resuming && state.isOverridden) {
+                        Surface(
+                            color = colors.surfaceContainerHighest,
+                            contentColor = colors.secondary,
+                            shape = RoundedCornerShape(999.dp),
+                            border = BorderStroke(1.dp, colors.secondary.copy(alpha = 0.4f)),
+                        ) {
+                            Text(
+                                "เปลี่ยนเฉพาะรอบนี้",
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
+                        }
+                    }
                 }
                 // ปุ่มเล็กเปลี่ยนตารางชั่วคราวเฉพาะการเริ่มรอบนี้ (ไม่บันทึก DB)
                 if (!resuming && state.allRoutines.size >= 2) {
@@ -277,6 +327,7 @@ private fun RoutineCard(
                         TextButton(
                             onClick = { pickerOpen = true },
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            modifier = Modifier.height(32.dp),
                         ) {
                             Icon(
                                 Icons.Filled.SwapHoriz,
@@ -327,6 +378,76 @@ private fun RoutineCard(
                     }
                 }
             }
+
+            if (state.isRotationActive) {
+                Spacer(Modifier.height(8.dp))
+                // แสดงลำดับรอบสลับ เช่น A · ชื่อตาราง → B · ชื่อตาราง โดยเน้นตารางถัดไป
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    state.rotation.forEachIndexed { index, r ->
+                        if (index > 0) {
+                            Text(
+                                "→",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 2.dp),
+                            )
+                        }
+                        val isNext = r.id == state.routine?.id
+                        val text = "${RoutineRotation.labelFor(index + 1)} · ${shortenRoutineName(r.name)}"
+                        if (isNext) {
+                            Surface(
+                                color = colors.primary.copy(alpha = 0.2f),
+                                contentColor = colors.primary,
+                                shape = RoundedCornerShape(8.dp),
+                            ) {
+                                Text(
+                                    text,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                            }
+                        } else {
+                            Text(
+                                text,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.onSurfaceVariant,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+            Text(
+                state.routine?.name ?: if (state.isLoading) "" else "ยังไม่ได้เลือกตารางฝึก",
+                style = MaterialTheme.typography.headlineSmall,
+                color = colors.onSurface,
+            )
+            if (state.routine != null) {
+                Spacer(Modifier.height(4.dp))
+                val metaParts = buildList {
+                    add("${state.exerciseCount} ท่า")
+                    if (state.estimatedMinutes > 0) add("~${state.estimatedMinutes} นาที")
+                    if (state.muscleGroups.isNotEmpty()) {
+                        add(state.muscleGroups.joinToString(", ") { it.displayName })
+                    }
+                }
+                Text(
+                    metaParts.joinToString(" · "),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
             Spacer(Modifier.height(16.dp))
             if (resuming) {
                 Text(
@@ -345,7 +466,7 @@ private fun RoutineCard(
             ) {
                 Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(32.dp))
                 Spacer(Modifier.width(8.dp))
-                Text(if (resuming) "ซ้อมต่อ" else "Start Workout", style = MaterialTheme.typography.titleLarge)
+                Text(if (resuming) "ซ้อมต่อ" else "เริ่มซ้อม", style = MaterialTheme.typography.titleLarge)
             }
         }
     }
@@ -357,75 +478,417 @@ private fun shortenRoutineName(name: String, maxChars: Int = 14): String {
     return if (trimmed.length <= maxChars) trimmed else trimmed.take(maxChars - 1).trimEnd() + "…"
 }
 
+/** ตาราง Bento 2×2: เป้าหมายรายสัปดาห์, Volume, PR ล่าสุด และความต่อเนื่อง */
 @Composable
-private fun WeeklySummaryRow(state: HomeUiState) {
-    Row(
-        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-        horizontalArrangement = Arrangement.spacedBy(Dimens.CardSpacing),
+private fun BentoGrid(
+    state: HomeUiState,
+    onOpenGoalDialog: () -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(Dimens.CardSpacing),
     ) {
-        StatCard(
-            label = "ซ้อมสัปดาห์นี้",
-            value = state.sessionsThisWeek.toString(),
-            unit = "ครั้ง",
-            icon = Icons.Outlined.CalendarToday,
-            modifier = Modifier.weight(1f).fillMaxHeight(),
-        )
-        StatCard(
-            label = "Effective Sets",
-            value = state.effectiveSetsThisWeek.toString(),
-            unit = "เซ็ต",
-            icon = Icons.Outlined.Bolt,
-            modifier = Modifier.weight(1f).fillMaxHeight(),
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+            horizontalArrangement = Arrangement.spacedBy(Dimens.CardSpacing),
+        ) {
+            WeeklyGoalRingCard(
+                sessionsThisWeek = state.sessionsThisWeek,
+                weeklyGoal = state.weeklyGoal,
+                effectiveSetsThisWeek = state.effectiveSetsThisWeek,
+                onClick = onOpenGoalDialog,
+                modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = BentoCardMinHeight),
+            )
+            WeeklyVolumeBentoCard(
+                thisWeekVolumeKg = state.thisWeekVolumeKg,
+                weeklyVolumes = state.weeklyVolumes,
+                modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = BentoCardMinHeight),
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+            horizontalArrangement = Arrangement.spacedBy(Dimens.CardSpacing),
+        ) {
+            LatestPrCard(
+                latestPr = state.latestPr,
+                modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = BentoCardMinHeight),
+            )
+            StreakBentoCard(
+                weeklyStreak = state.weeklyStreak,
+                modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = BentoCardMinHeight),
+            )
+        }
     }
 }
 
+/** การ์ดวงแหวนความคืบหน้าจำนวนครั้งซ้อมต่อสัปดาห์ (แตะเพื่อตั้งเป้า 1..7) */
 @Composable
-private fun StatCard(
-    label: String,
-    value: String,
-    unit: String,
-    icon: ImageVector,
+private fun WeeklyGoalRingCard(
+    sessionsThisWeek: Int,
+    weeklyGoal: Int,
+    effectiveSetsThisWeek: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val goalReached = sessionsThisWeek >= weeklyGoal
+    val progress = (sessionsThisWeek.toFloat() / weeklyGoal.coerceAtLeast(1)).coerceIn(0f, 1f)
+
+    WorkoutCard(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Box(
+                modifier = Modifier.size(64.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val strokePx = 6.dp.toPx()
+                    val diameter = size.minDimension - strokePx
+                    val topLeft = Offset((size.width - diameter) / 2f, (size.height - diameter) / 2f)
+                    val arcSize = Size(diameter, diameter)
+
+                    drawArc(
+                        color = colors.surfaceContainerHighest,
+                        startAngle = 0f,
+                        sweepAngle = 360f,
+                        useCenter = false,
+                        topLeft = topLeft,
+                        size = arcSize,
+                        style = Stroke(width = strokePx, cap = StrokeCap.Round),
+                    )
+                    if (progress > 0f) {
+                        drawArc(
+                            color = colors.primary,
+                            startAngle = -90f,
+                            sweepAngle = 360f * progress,
+                            useCenter = false,
+                            topLeft = topLeft,
+                            size = arcSize,
+                            style = Stroke(width = strokePx, cap = StrokeCap.Round),
+                        )
+                    }
+                }
+                Text(
+                    "$sessionsThisWeek/$weeklyGoal",
+                    style = MaterialTheme.typography.titleMedium.tabular(),
+                    color = if (goalReached) colors.primary else colors.onSurface,
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    "ครั้งต่อสัปดาห์",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = if (goalReached) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (goalReached) colors.primary else colors.onSurfaceVariant,
+                    maxLines = 1,
+                )
+                Text(
+                    "Effective $effectiveSetsThisWeek เซ็ต",
+                    style = MaterialTheme.typography.labelSmall.tabular(),
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+/** การ์ด Volume สัปดาห์นี้พร้อมกราฟเส้นย่อ 8 สัปดาห์และเทียบค่าเฉลี่ย 4 สัปดาห์ */
+@Composable
+private fun WeeklyVolumeBentoCard(
+    thisWeekVolumeKg: Double,
+    weeklyVolumes: List<WeekVolume>,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val changePct = Analytics.weeklyVolumeChangePercent(weeklyVolumes)
+        .takeIf { thisWeekVolumeKg > 0.0 }
+
+    WorkoutCard(modifier = modifier) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column {
+                Text(
+                    "Volume",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(2.dp))
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        Format.compact(thisWeekVolumeKg),
+                        style = MaterialTheme.typography.headlineMedium.tabular(),
+                        color = colors.onSurface,
+                        maxLines = 1,
+                    )
+                    Text(
+                        " kg",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 4.dp),
+                    )
+                }
+            }
+
+            VolumeSparkline(
+                weeks = weeklyVolumes,
+                modifier = Modifier.fillMaxWidth().height(28.dp),
+            )
+
+            if (changePct != null) {
+                val rounded = Math.round(changePct)
+                val pctText = when {
+                    rounded > 0 -> "+$rounded%"
+                    rounded < 0 -> "−${abs(rounded)}%"
+                    else -> "0%"
+                }
+                Text(
+                    "$pctText จากเฉลี่ย 4 สัปดาห์",
+                    style = MaterialTheme.typography.labelSmall.tabular(),
+                    color = if (rounded > 0) colors.primary else colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            } else {
+                Text(
+                    "8 สัปดาห์ล่าสุด",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+/** เส้น Sparkline แสดงแนวโน้ม Volume 8 สัปดาห์ล่าสุด */
+@Composable
+private fun VolumeSparkline(
+    weeks: List<WeekVolume>,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    Canvas(modifier = modifier) {
+        val pad = 3.dp.toPx()
+        val plotW = (size.width - pad * 2).coerceAtLeast(1f)
+        val plotH = (size.height - pad * 2).coerceAtLeast(1f)
+        val hasData = weeks.size >= 2 && weeks.any { it.volumeKg > 0.0 }
+        if (!hasData) {
+            val y = size.height - pad
+            drawLine(
+                color = colors.outlineVariant,
+                start = Offset(pad, y),
+                end = Offset(size.width - pad, y),
+                strokeWidth = 1.5.dp.toPx(),
+                cap = StrokeCap.Round,
+            )
+            return@Canvas
+        }
+
+        val maxVol = weeks.maxOf { it.volumeKg }.coerceAtLeast(1.0)
+        fun x(i: Int) = pad + (i.toFloat() / (weeks.size - 1)) * plotW
+        fun y(v: Double) = pad + plotH - ((v / maxVol).toFloat().coerceIn(0f, 1f) * plotH)
+
+        val linePath = Path().apply {
+            weeks.forEachIndexed { index, week ->
+                val px = x(index)
+                val py = y(week.volumeKg)
+                if (index == 0) moveTo(px, py) else lineTo(px, py)
+            }
+        }
+        drawPath(
+            path = linePath,
+            color = colors.primary,
+            style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+        val lastVolume = weeks.last().volumeKg
+        if (lastVolume > 0.0) {
+            drawCircle(
+                color = colors.primary,
+                radius = 3.dp.toPx(),
+                center = Offset(x(weeks.lastIndex), y(lastVolume)),
+            )
+        }
+    }
+}
+
+/** การ์ด PR ล่าสุดข้ามทุกท่า */
+@Composable
+private fun LatestPrCard(
+    latestPr: LatestPr?,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
     WorkoutCard(modifier = modifier) {
-        Column(Modifier.padding(16.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(
-                    icon,
-                    contentDescription = null,
-                    tint = colors.primary,
-                    modifier = Modifier.size(16.dp),
-                )
-                Text(
-                    label,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                "PR ล่าสุด",
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.onSurfaceVariant,
+            )
+            if (latestPr != null) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        latestPr.exerciseName,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        "${Format.kg(latestPr.weightKg)} kg × ${latestPr.reps}",
+                        style = MaterialTheme.typography.bodyMedium.tabular(),
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.onSurface,
+                        maxLines = 1,
+                    )
+                }
+                Column {
+                    val deltaRounded = Math.round(latestPr.deltaE1rm * 10) / 10.0
+                    Text(
+                        "+${Format.kg(deltaRounded)} kg e1RM",
+                        style = MaterialTheme.typography.labelMedium.tabular(),
+                        color = colors.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        ThaiDates.shortDate(latestPr.sessionStartedAt),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        "ยังไม่มี PR",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.onSurface,
+                    )
+                    Text(
+                        "ซ้อมท่าเดิมซ้ำแล้วทำได้ดีขึ้น",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
             }
-            Spacer(Modifier.height(6.dp))
+        }
+    }
+}
+
+/** การ์ดแสดงจำนวนสัปดาห์ซ้อมต่อเนื่อง */
+@Composable
+private fun StreakBentoCard(
+    weeklyStreak: Int,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    WorkoutCard(modifier = modifier) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                "ต่อเนื่อง",
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.onSurfaceVariant,
+            )
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(
-                    value,
+                    weeklyStreak.toString(),
                     style = MaterialTheme.typography.headlineMedium.tabular(),
-                    color = colors.onSurface,
+                    color = if (weeklyStreak > 0) colors.primary else colors.onSurface,
                 )
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(4.dp))
                 Text(
-                    unit,
+                    "สัปดาห์",
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.onSurfaceVariant,
                     modifier = Modifier.padding(bottom = 4.dp),
                 )
             }
+            Text(
+                if (weeklyStreak > 0) "ซ้อมทุกสัปดาห์" else "เริ่มสัปดาห์นี้เลย",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
+}
+
+/** กล่องโต้ตอบสำหรับตั้งเป้าหมายจำนวนครั้งที่ซ้อมต่อสัปดาห์ (1..7) */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun WeeklyGoalDialog(
+    currentGoal: Int,
+    onConfirm: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var selected by remember(currentGoal) { mutableIntStateOf(currentGoal) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("เป้าหมายต่อสัปดาห์") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    "เลือกจำนวนครั้งที่ตั้งเป้าซ้อมในแต่ละสัปดาห์",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    (AppPrefs.MIN_WEEKLY_GOAL..AppPrefs.MAX_WEEKLY_GOAL).forEach { goal ->
+                        FilterChip(
+                            selected = selected == goal,
+                            onClick = { selected = goal },
+                            label = {
+                                Text(
+                                    "$goal ครั้ง",
+                                    style = MaterialTheme.typography.labelLarge.tabular(),
+                                )
+                            },
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(selected); onDismiss() }) {
+                Text("บันทึก")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("ยกเลิก")
+            }
+        },
+    )
 }
 
 /** การ์ดแสดงเมื่อยังไม่มีท่าที่เข้าเกณฑ์เพิ่มน้ำหนัก */

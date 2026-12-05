@@ -1,6 +1,11 @@
 package com.chayakorn.workoutlog.data
 
 import android.content.Context
+import android.content.SharedPreferences
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 /** การตั้งค่าเล็กๆ ของผู้ใช้ */
 class AppPrefs(context: Context) {
@@ -10,4 +15,28 @@ class AppPrefs(context: Context) {
     var keepScreenOn: Boolean
         get() = prefs.getBoolean("keepScreenOn", true)
         set(value) = prefs.edit().putBoolean("keepScreenOn", value).apply()
+
+    /** เป้าหมายจำนวนครั้งที่ซ้อมต่อสัปดาห์ (1..7, ค่าเริ่มต้น: 3) */
+    var weeklyGoal: Int
+        get() = prefs.getInt(KEY_WEEKLY_GOAL, DEFAULT_WEEKLY_GOAL).coerceIn(MIN_WEEKLY_GOAL, MAX_WEEKLY_GOAL)
+        set(value) = prefs.edit().putInt(KEY_WEEKLY_GOAL, value.coerceIn(MIN_WEEKLY_GOAL, MAX_WEEKLY_GOAL)).apply()
+
+    /** สังเกตการเปลี่ยนแปลงเป้าหมายรายสัปดาห์ */
+    fun observeWeeklyGoal(): Flow<Int> = callbackFlow {
+        trySend(weeklyGoal)
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == KEY_WEEKLY_GOAL || key == null) {
+                trySend(weeklyGoal)
+            }
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }.distinctUntilChanged()
+
+    companion object {
+        const val DEFAULT_WEEKLY_GOAL = 3
+        const val MIN_WEEKLY_GOAL = 1
+        const val MAX_WEEKLY_GOAL = 7
+        private const val KEY_WEEKLY_GOAL = "weeklyGoal"
+    }
 }

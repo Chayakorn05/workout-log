@@ -211,4 +211,17 @@ interface SessionDao {
         """
     )
     fun observeWorkingSetsInRange(from: Long, to: Long): Flow<List<SetWithGroup>>
+
+    /** Working sets ทั้งหมดจากรอบที่จบแล้ว พร้อมชื่อท่าและเวลาเริ่มรอบ (ใช้หา PR ล่าสุด) */
+    @Query(
+        """
+        SELECT s.*, e.name AS exerciseName, ws.startedAt AS sessionStartedAt
+        FROM set_logs s
+        JOIN workout_sessions ws ON ws.id = s.sessionId
+        JOIN exercises e ON e.id = s.exerciseId
+        WHERE s.isWarmup = 0 AND ws.endedAt IS NOT NULL
+        ORDER BY ws.startedAt ASC, s.setOrder ASC, s.loggedAt ASC
+        """
+    )
+    fun observeAllFinishedWorkingSets(): Flow<List<WorkingSetRecordRow>>
 }

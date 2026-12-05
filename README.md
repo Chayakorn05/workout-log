@@ -24,7 +24,7 @@
 
 v1.3.0:
 
-<img src="docs/screenshots/v150-weekly-volume.png" width="200"> <img src="docs/screenshots/v150-personal-records.png" width="200"> <img src="docs/screenshots/v150-warmup-helper.png" width="200"> <img src="docs/screenshots/v150-warmup-rows.png" width="200"> <img src="docs/screenshots/v140-home-rotation.png" width="200"> <img src="docs/screenshots/v140-routines-rotation.png" width="200"> <img src="docs/screenshots/v130-home.png" width="200"> <img src="docs/screenshots/v130-workout.png" width="200"> <img src="docs/screenshots/v130-rir-picker.png" width="200"> <img src="docs/screenshots/v130-summary.png" width="200">
+<img src="docs/screenshots/v160-home-bento.png" width="200"> <img src="docs/screenshots/v160-workout-compact.png" width="200"> <img src="docs/screenshots/v150-weekly-volume.png" width="200"> <img src="docs/screenshots/v150-personal-records.png" width="200"> <img src="docs/screenshots/v150-warmup-helper.png" width="200"> <img src="docs/screenshots/v150-warmup-rows.png" width="200"> <img src="docs/screenshots/v140-home-rotation.png" width="200"> <img src="docs/screenshots/v140-routines-rotation.png" width="200"> <img src="docs/screenshots/v130-home.png" width="200"> <img src="docs/screenshots/v130-workout.png" width="200"> <img src="docs/screenshots/v130-rir-picker.png" width="200"> <img src="docs/screenshots/v130-summary.png" width="200">
 <img src="docs/screenshots/v130-e1rm.png" width="200"> <img src="docs/screenshots/v130-weekly-sets.png" width="200"> <img src="docs/screenshots/v130-history.png" width="200"> <img src="docs/screenshots/v130-calendar.png" width="200">
 
 เวอร์ชันก่อนหน้า:

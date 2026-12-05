@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -172,81 +173,78 @@ fun ActiveWorkoutScreen(
                     val firstIncompleteIndex = state.blocks.indexOfFirst { !it.isAllComplete() }.takeIf { it >= 0 }
                     val colors = MaterialTheme.colorScheme
 
-                    LinearProgressIndicator(
-                        progress = { animatedProgress },
-                        modifier = Modifier.fillMaxWidth().height(4.dp),
-                        color = colors.primary,
-                        trackColor = colors.surfaceContainerHigh,
-                        // ปิดช่องว่างและจุดท้ายแถบของ Material 3 ให้เป็นแถบเรียบต่อเนื่อง
-                        gapSize = 0.dp,
-                        drawStopIndicator = {},
-                    )
                     Surface(color = colors.surface) {
-                        Row(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                                .padding(horizontal = 14.dp, vertical = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            Text(
-                                "ทำแล้ว $totalDoneSets/$totalTargetSets เซ็ต",
-                                style = MaterialTheme.typography.bodySmall.tabular(),
-                                color = colors.onSurfaceVariant,
-                            )
-                            if (firstIncompleteIndex != null) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .clickable {
-                                            scope.launch { listState.animateScrollToItem(firstIncompleteIndex) }
-                                        }
-                                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                                ) {
-                                    Icon(
-                                        Icons.Filled.ArrowDownward,
-                                        contentDescription = "ไปท่าที่ยังไม่เสร็จ",
-                                        tint = colors.primary,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(
-                                        "ไปท่าที่ยังไม่เสร็จ",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = colors.primary,
-                                    )
-                                }
-                            } else {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        Icons.Filled.Check,
-                                        contentDescription = "ครบทุกท่าแล้ว",
-                                        tint = colors.primary,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(
-                                        "ครบทุกท่าแล้ว",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = colors.primary,
-                                    )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    "ทำแล้ว $totalDoneSets/$totalTargetSets เซ็ต",
+                                    style = MaterialTheme.typography.labelMedium.tabular(),
+                                    color = colors.onSurfaceVariant,
+                                )
+                                if (firstIncompleteIndex != null) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .clickable {
+                                                scope.launch { listState.animateScrollToItem(firstIncompleteIndex) }
+                                            }
+                                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.ArrowDownward,
+                                            contentDescription = "ไปท่าที่ยังไม่เสร็จ",
+                                            tint = colors.primary,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            "ไปท่าที่ยังไม่เสร็จ",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = colors.primary,
+                                        )
+                                    }
+                                } else {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            Icons.Filled.Check,
+                                            contentDescription = "ครบทุกท่าแล้ว",
+                                            tint = colors.primary,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            "ครบทุกท่าแล้ว",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = colors.primary,
+                                        )
+                                    }
                                 }
                             }
+                            LinearProgressIndicator(
+                                progress = { animatedProgress },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(4.dp)
+                                    .clip(RoundedCornerShape(999.dp)),
+                                color = colors.primary,
+                                trackColor = colors.surfaceContainerHighest,
+                                // ปิดช่องว่างและจุดท้ายแถบของ Material 3 ให้เป็นแถบเรียบต่อเนื่อง
+                                gapSize = 0.dp,
+                                drawStopIndicator = {},
+                            )
                         }
                     }
                 }
-            }
-        },
-        bottomBar = {
-            restTimer?.let { timer ->
-                RestTimerBar(
-                    state = timer,
-                    onMinus = { RestTimerController.adjust(-RestTimerState.ADJUST_STEP_SECONDS) },
-                    onPlus = { RestTimerController.adjust(RestTimerState.ADJUST_STEP_SECONDS) },
-                    onSkip = RestTimerController::skip,
-                    onFinished = RestTimerController::complete,
-                )
             }
         },
     ) { padding ->
@@ -257,35 +255,58 @@ fun ActiveWorkoutScreen(
             state.sessionMissing -> Box(Modifier.padding(padding).fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
                 Text("ไม่พบรอบการซ้อมนี้")
             }
-            else -> LazyColumn(
-                state = listState,
-                modifier = Modifier.padding(padding).fillMaxSize().imePadding(),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+            else -> Box(
+                modifier = Modifier
+                    .padding(padding)
+                    .consumeWindowInsets(padding)
+                    .fillMaxSize(),
             ) {
-                items(state.blocks, key = { it.exerciseId }) { block ->
-                    val id = block.exerciseId
-                    ExerciseCard(
-                        block = block,
-                        onWeightChange = { key, text -> viewModel.onWeightChange(id, key, text) },
-                        onRepsChange = { key, text -> viewModel.onRepsChange(id, key, text) },
-                        onRirSelect = { key, rir -> viewModel.onRirSelect(id, key, rir) },
-                        onToggleWarmup = { key -> viewModel.onToggleWarmup(id, key) },
-                        onTick = { row ->
-                            if (row.isDone) {
-                                viewModel.onUndoSet(id, row.key)
-                            } else if (viewModel.onCompleteSet(id, row.key)) {
-                                // สั่นเบาๆ ตอบสนองเมื่อบันทึกสำเร็จ
-                                view.performHapticFeedback(
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.CONFIRM
-                                    else HapticFeedbackConstants.VIRTUAL_KEY
-                                )
-                            }
-                        },
-                        onRemoveRow = { key -> viewModel.onRemoveRow(id, key) },
-                        onAddSet = { viewModel.onAddSet(id) },
-                        onOpenWarmup = { warmupExerciseId = id },
-                    )
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize().imePadding(),
+                    contentPadding = PaddingValues(
+                        start = 8.dp,
+                        top = 8.dp,
+                        end = 8.dp,
+                        bottom = if (restTimer != null) 96.dp else 16.dp,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    items(state.blocks, key = { it.exerciseId }) { block ->
+                        val id = block.exerciseId
+                        ExerciseCard(
+                            block = block,
+                            onWeightChange = { key, text -> viewModel.onWeightChange(id, key, text) },
+                            onRepsChange = { key, text -> viewModel.onRepsChange(id, key, text) },
+                            onRirSelect = { key, rir -> viewModel.onRirSelect(id, key, rir) },
+                            onToggleWarmup = { key -> viewModel.onToggleWarmup(id, key) },
+                            onTick = { row ->
+                                if (row.isDone) {
+                                    viewModel.onUndoSet(id, row.key)
+                                } else if (viewModel.onCompleteSet(id, row.key)) {
+                                    // สั่นเบาๆ ตอบสนองเมื่อบันทึกสำเร็จ
+                                    view.performHapticFeedback(
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.CONFIRM
+                                        else HapticFeedbackConstants.VIRTUAL_KEY
+                                    )
+                                }
+                            },
+                            onRemoveRow = { key -> viewModel.onRemoveRow(id, key) },
+                            onAddSet = { viewModel.onAddSet(id) },
+                            onOpenWarmup = { warmupExerciseId = id },
+                        )
+                    }
+                }
+                restTimer?.let { timer ->
+                    Box(modifier = Modifier.align(Alignment.BottomCenter)) {
+                        RestTimerBar(
+                            state = timer,
+                            onMinus = { RestTimerController.adjust(-RestTimerState.ADJUST_STEP_SECONDS) },
+                            onPlus = { RestTimerController.adjust(RestTimerState.ADJUST_STEP_SECONDS) },
+                            onSkip = RestTimerController::skip,
+                            onFinished = RestTimerController::complete,
+                        )
+                    }
                 }
             }
         }

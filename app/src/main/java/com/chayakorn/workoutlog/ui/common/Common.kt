@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.YearMonth
 import java.time.ZoneId
@@ -122,4 +123,19 @@ object ThaiDates {
 
     fun month(month: YearMonth, zone: ZoneId = ZoneId.systemDefault()): String =
         monthFormatter.format(month.atDay(1).atStartOfDay(zone))
+
+    /** ชื่อวันภาษาไทย + วันที่ย่อ เช่น "ศุกร์ 5 ธ.ค." */
+    fun dayAndShortDate(millis: Long, zone: ZoneId = ZoneId.systemDefault()): String {
+        val date = Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
+        val dayName = when (date.dayOfWeek) {
+            DayOfWeek.MONDAY -> "จันทร์"
+            DayOfWeek.TUESDAY -> "อังคาร"
+            DayOfWeek.WEDNESDAY -> "พุธ"
+            DayOfWeek.THURSDAY -> "พฤหัสบดี"
+            DayOfWeek.FRIDAY -> "ศุกร์"
+            DayOfWeek.SATURDAY -> "เสาร์"
+            DayOfWeek.SUNDAY -> "อาทิตย์"
+        }
+        return "$dayName ${shortDate(millis, zone)}"
+    }
 }
