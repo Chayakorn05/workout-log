@@ -25,6 +25,13 @@ data class SeedExercise(
 object SeedData {
 
     const val ROUTINE_NAME = "Full Body (Science-Based)"
+    /** ชื่อเดิมของท่าที่ 6 (ใช้ใน migration 4→5 เท่านั้น) */
+    const val OLD_WIDE_GRIP_ROW = "Wide Grip Cable Row"
+    const val T_BAR_ROW = "T-Bar Row"
+    const val T_BAR_ROW_TARGET = "Mid-Back & Lats"
+    const val T_BAR_ROW_EQUIPMENT = "T-Bar"
+    const val T_BAR_ROW_FORM_NOTES = "หลังตรง อกแนบเบาะ (ถ้ามี) ดึงด้ามเข้าหาท้องส่วนล่าง บีบสะบักค้างสั้น ๆ แล้วผ่อนลงจนแขนเหยียดสุด"
+
     const val ROUTINE_DESCRIPTION = "ตารางฝึกทั้งตัว 14 ท่า ท่าละ 2 เซ็ต เน้นคุม RIR และเพิ่มน้ำหนักแบบ Double Progression"
 
     val exercises: List<SeedExercise> = listOf(
@@ -43,9 +50,9 @@ object SeedData {
         SeedExercise("Close-Grip Lat Pulldown", "Lower Lats", BACK, null, "Cable",
             2, 8, 10, 1.5, 120, 2.5,
             "จับแคบ/ขนาน บีบศอกแนบชิดลำตัว ดึงลงด้านหน้าเน้นบีบปีกส่วนล่าง"),
-        SeedExercise("Wide Grip Cable Row", "Mid-Back & Traps", BACK, null, "Cable",
+        SeedExercise(T_BAR_ROW, T_BAR_ROW_TARGET, BACK, null, T_BAR_ROW_EQUIPMENT,
             2, 10, 12, 1.5, 120, 2.5,
-            "ปล่อยไหล่ยืดไปด้านหน้าสุดจังหวะผ่อน แล้วดึงบีบสะบักเข้าหากัน"),
+            T_BAR_ROW_FORM_NOTES),
         SeedExercise("Shoulder Press", "Front & Side Delts", SHOULDERS, null, "Machine",
             2, 8, 10, 1.5, 120, 2.5,
             "นั่งพิงเบาะชัน 75–80 องศา กดศอกมาด้านหน้าเล็กน้อย"),
