@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.chayakorn.workoutlog.data.AppDatabase
 import com.chayakorn.workoutlog.data.Exercise
 import com.chayakorn.workoutlog.domain.Analytics
+import com.chayakorn.workoutlog.domain.AnalyticsSummary
 import com.chayakorn.workoutlog.domain.E1rmPoint
 import com.chayakorn.workoutlog.domain.ExerciseRecords
 import com.chayakorn.workoutlog.domain.MuscleVolume
@@ -26,6 +27,7 @@ import java.time.ZoneId
 
 data class AnalyticsUiState(
     val isLoading: Boolean = true,
+    val summary: AnalyticsSummary = AnalyticsSummary(),
     val exercises: List<Exercise> = emptyList(),
     val selectedExerciseId: Long? = null,
     val trend: List<E1rmPoint> = emptyList(),
@@ -96,13 +98,29 @@ class AnalyticsViewModel(app: Application) : AndroidViewModel(app) {
                 .map { rows -> Analytics.weeklyEffectiveSets(rows, alwaysShow = groups) }
         }
 
+    private val summary = combine(
+        sessionDao.observeAllFinishedWorkingSets(),
+        sessionDao.observeFinishedSessions(),
+        baseWeek,
+    ) { workingSets, sessions, current ->
+        AnalyticsSummary.from(
+            workingSets = workingSets,
+            finishedSessions = sessions,
+            nowMillis = current.startMillis,
+            weeks = WEEKLY_VOLUME_WEEKS,
+            zone = ZoneId.systemDefault(),
+        )
+    }
+
     val uiState: StateFlow<AnalyticsUiState> = combine(
         combine(exercises, effectiveSelection, exerciseStats) { list, sel, stats -> Triple(list, sel, stats) },
         weeklyVolumes,
         combine(weekRange, weekOffset, volumes) { range, offset, v -> Triple(range, offset, v) },
-    ) { (list, sel, stats), weekly, (range, offset, v) ->
+        summary,
+    ) { (list, sel, stats), weekly, (range, offset, v), sum ->
         AnalyticsUiState(
             isLoading = false,
+            summary = sum,
             exercises = list, selectedExerciseId = sel,
             trend = stats.first, records = stats.second,
             weeklyVolumes = weekly,
