@@ -32,6 +32,12 @@ object SeedData {
     const val T_BAR_ROW_EQUIPMENT = "T-Bar"
     const val T_BAR_ROW_FORM_NOTES = "หลังตรง อกแนบเบาะ (ถ้ามี) ดึงด้ามเข้าหาท้องส่วนล่าง บีบสะบักค้างสั้น ๆ แล้วผ่อนลงจนแขนเหยียดสุด"
 
+    /** ชื่อเดิมของท่าที่ 3 (ใช้ใน migration 5→6 เท่านั้น) */
+    const val OLD_INCLINE_BENCH = "Incline Bench Press"
+    const val INCLINE_DB_PRESS = "Incline Dumbbell Press"
+    const val INCLINE_DB_PRESS_EQUIPMENT = "Dumbbell"
+    const val INCLINE_DB_PRESS_FORM_NOTES = "วอร์ม 2 เซ็ตเบาๆ ก่อนเริ่ม ปรับม้านั่งชัน 30–45 องศา ลดดัมเบลลงข้างอกบนช้าๆ แล้วดันขึ้นเข้าหากัน"
+
     const val ROUTINE_DESCRIPTION = "ตารางฝึกทั้งตัว 14 ท่า ท่าละ 2 เซ็ต เน้นคุม RIR และเพิ่มน้ำหนักแบบ Double Progression"
 
     val exercises: List<SeedExercise> = listOf(
@@ -41,9 +47,9 @@ object SeedData {
         SeedExercise("Leg Press", "Quads & Glutes", QUADS, GLUTES, "Machine",
             2, 8, 10, 1.5, 150, 5.0,
             "วางเท้าค่อนข้างต่ำเพื่อเน้นหน้าขา ลงลึกสุดโดยก้นไม่ลอยจากเบาะ"),
-        SeedExercise("Incline Bench Press", "Upper Chest", CHEST, null, "Barbell",
+        SeedExercise(INCLINE_DB_PRESS, "Upper Chest", CHEST, null, INCLINE_DB_PRESS_EQUIPMENT,
             2, 8, 10, 1.5, 120, 2.5,
-            "วอร์ม 2 เซ็ตเบาๆ ก่อนเริ่ม คุมลงช้าๆ แตะอกบนแล้วดันขึ้น"),
+            INCLINE_DB_PRESS_FORM_NOTES),
         SeedExercise("Lat Pulldown (Wide Grip)", "Upper Lats", BACK, null, "Cable",
             2, 8, 10, 1.5, 120, 2.5,
             "กางศอกออกข้างลำตัว ดึงบาร์ลงระดับอกบน ปล่อยแขนยืดขึ้นสุด"),

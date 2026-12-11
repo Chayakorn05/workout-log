@@ -178,16 +178,82 @@ class MigrationTest {
     }
 
     @Test
+    fun migrate5To6_renamesInclineBenchToDumbbellAndKeepsHistory() {
+        helper.createDatabase(dbName, 5).apply {
+            execSQL("INSERT INTO routines (id, name, description, isActive, createdAt, rotationOrder) VALUES (1, 'Full Body', '', 1, 100, NULL)")
+            execSQL(
+                "INSERT INTO exercises (id, name, targetMuscle, primaryGroup, secondaryGroup, equipment, " +
+                    "defaultIncrementKg, defaultRestSeconds, formNotes, isArchived) " +
+                    "VALUES (3, 'Incline Bench Press', 'Upper Chest', 'CHEST', NULL, 'Barbell', 2.5, 120, 'old', 0)"
+            )
+            execSQL(
+                "INSERT INTO routine_exercises (id, routineId, exerciseId, position, targetSets, minReps, maxReps, " +
+                    "targetRir, restSeconds, incrementKgOverride) VALUES (1, 1, 3, 3, 2, 8, 10, 1.5, 120, NULL)"
+            )
+            execSQL("INSERT INTO workout_sessions (id, routineId, startedAt, endedAt, notes) VALUES (1, 1, 1000, 2000, '')")
+            execSQL(
+                "INSERT INTO set_logs (id, sessionId, exerciseId, setOrder, isWarmup, weightKg, reps, rir, note, loggedAt) " +
+                    "VALUES (1, 1, 3, 1, 0, 24.0, 9, 2.0, '', 1500)"
+            )
+            close()
+        }
+
+        val db = helper.runMigrationsAndValidate(dbName, 6, true, AppDatabase.MIGRATION_5_6)
+        db.query("SELECT name, equipment, targetMuscle, primaryGroup, defaultIncrementKg FROM exercises WHERE id = 3").use {
+            assertTrue(it.moveToFirst())
+            assertEquals("Incline Dumbbell Press", it.getString(0))
+            assertEquals("Dumbbell", it.getString(1))
+            assertEquals("Upper Chest", it.getString(2))
+            assertEquals("CHEST", it.getString(3))
+            assertEquals(2.5, it.getDouble(4), 0.0)
+        }
+        db.query("SELECT exerciseId, weightKg, reps FROM set_logs WHERE id = 1").use {
+            assertTrue(it.moveToFirst())
+            assertEquals(3L, it.getLong(0))
+            assertEquals(24.0, it.getDouble(1), 0.0)
+            assertEquals(9, it.getInt(2))
+        }
+        db.query("SELECT exerciseId FROM routine_exercises WHERE id = 1").use {
+            assertTrue(it.moveToFirst())
+            assertEquals(3L, it.getLong(0))
+        }
+        db.close()
+    }
+
+    @Test
+    fun migrate5To6_skipsWhenDumbbellPressAlreadyExists() {
+        helper.createDatabase(dbName, 5).apply {
+            execSQL(
+                "INSERT INTO exercises (id, name, targetMuscle, primaryGroup, secondaryGroup, equipment, " +
+                    "defaultIncrementKg, defaultRestSeconds, formNotes, isArchived) " +
+                    "VALUES (3, 'Incline Bench Press', 'Upper Chest', 'CHEST', NULL, 'Barbell', 2.5, 120, '', 0)"
+            )
+            execSQL(
+                "INSERT INTO exercises (id, name, targetMuscle, primaryGroup, secondaryGroup, equipment, " +
+                    "defaultIncrementKg, defaultRestSeconds, formNotes, isArchived) " +
+                    "VALUES (20, 'Incline Dumbbell Press', 'Chest', 'CHEST', NULL, 'Dumbbell', 2.0, 120, '', 0)"
+            )
+            close()
+        }
+        val db = helper.runMigrationsAndValidate(dbName, 6, true, AppDatabase.MIGRATION_5_6)
+        db.query("SELECT name FROM exercises ORDER BY id").use {
+            assertTrue(it.moveToFirst()); assertEquals("Incline Bench Press", it.getString(0))
+            assertTrue(it.moveToNext()); assertEquals("Incline Dumbbell Press", it.getString(0))
+        }
+        db.close()
+    }
+
+    @Test
     fun roomOpensMigratedDatabase_andDraftsWork() = runBlocking {
         helper.createDatabase(dbName, 2).apply {
             execSQL("INSERT INTO routines (id, name, description, isActive, createdAt) VALUES (1, 'Full Body', '', 1, 0)")
             execSQL("INSERT INTO workout_sessions (id, routineId, startedAt, endedAt, notes) VALUES (5, 1, 1000, NULL, '')")
             close()
         }
-        // เปิดด้วย Room จริง (ผ่าน migration 2→3→4→5 ของแอป) แล้วใช้งาน draft และ rotationOrder
+        // เปิดด้วย Room จริง (ผ่าน migration 2→3→4→5→6 ของแอป) แล้วใช้งาน draft และ rotationOrder
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val room = Room.databaseBuilder(context, AppDatabase::class.java, dbName)
-            .addMigrations(AppDatabase.MIGRATION_4_5)
+            .addMigrations(AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6)
             .build()
         val sessionDao = room.sessionDao()
         assertEquals(5L, sessionDao.getUnfinishedSession()?.id)

@@ -80,6 +80,7 @@ import com.chayakorn.workoutlog.domain.ExerciseFocusInput
 import com.chayakorn.workoutlog.domain.ExerciseFocusRows
 import com.chayakorn.workoutlog.domain.ExerciseProgressState
 import com.chayakorn.workoutlog.domain.Format
+import com.chayakorn.workoutlog.domain.RestTimerState
 import com.chayakorn.workoutlog.domain.SetInput
 import com.chayakorn.workoutlog.domain.SetRowSnapshot
 import com.chayakorn.workoutlog.domain.WorkoutFocus
@@ -88,6 +89,8 @@ import com.chayakorn.workoutlog.ui.common.rememberReducedMotion
 import com.chayakorn.workoutlog.ui.theme.Dimens
 import com.chayakorn.workoutlog.ui.theme.tabular
 import kotlinx.coroutines.delay
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.runtime.mutableLongStateOf
 import kotlinx.coroutines.launch
 
 private val FOCUS_RIR_OPTIONS = listOf(0.0 to "0", 1.0 to "1", 2.0 to "2", 3.0 to "3+")
@@ -123,7 +126,9 @@ private enum class StepperEditTarget { WEIGHT, REPS }
 @Composable
 fun FocusWorkoutView(
     blocks: List<ExerciseBlockUi>,
-    hasActiveRestTimer: Boolean,
+    restTimer: RestTimerState?,
+    onExpandRest: () -> Unit,
+    onRestFinished: () -> Unit,
     onWeightChange: (exerciseId: Long, key: Long, text: String) -> Unit,
     onRepsChange: (exerciseId: Long, key: Long, text: String) -> Unit,
     onRirSelect: (exerciseId: Long, key: Long, rir: Double) -> Unit,
@@ -152,6 +157,19 @@ fun FocusWorkoutView(
 
     LaunchedEffect(pagerState.currentPage) {
         onPageChanged(pagerState.currentPage)
+    }
+
+    // โหมดโฟกัสไม่มีแถบพักลอย จึงเฝ้าเวลาพักที่นี่ (ครั้งเดียว ไม่ใช่ทุกหน้าของ pager)
+    if (restTimer != null) {
+        LaunchedEffect(restTimer.endAtMillis) {
+            while (true) {
+                if (restTimer.isFinished(System.currentTimeMillis())) {
+                    onRestFinished()
+                    break
+                }
+                delay(200)
+            }
+        }
     }
 
     // เลื่อนไปท่าถัดไปที่ยังไม่เสร็จอัตโนมัติ เมื่อท่าปัจจุบันเพิ่งทำครบเซ็ตสุดท้าย
@@ -193,7 +211,8 @@ fun FocusWorkoutView(
             val block = blocks[pageIndex]
             FocusExercisePage(
                 block = block,
-                hasActiveRestTimer = hasActiveRestTimer,
+                restTimer = restTimer,
+                onExpandRest = onExpandRest,
                 onWeightChange = { key, text -> onWeightChange(block.exerciseId, key, text) },
                 onRepsChange = { key, text -> onRepsChange(block.exerciseId, key, text) },
                 onRirSelect = { key, rir -> onRirSelect(block.exerciseId, key, rir) },
@@ -289,7 +308,8 @@ private fun FocusTopProgressHeader(
 @Composable
 private fun FocusExercisePage(
     block: ExerciseBlockUi,
-    hasActiveRestTimer: Boolean,
+    restTimer: RestTimerState?,
+    onExpandRest: () -> Unit,
     onWeightChange: (key: Long, text: String) -> Unit,
     onRepsChange: (key: Long, text: String) -> Unit,
     onRirSelect: (key: Long, rir: Double) -> Unit,
@@ -588,13 +608,22 @@ private fun FocusExercisePage(
 
         // ปุ่มใหญ่ด้านล่าง: จบเซ็ต (หรือยกเลิกติ๊กเมื่อกำลังดูเซ็ตที่เสร็จแล้ว)
         if (currentRow != null) {
-            val bottomSpacer = if (hasActiveRestTimer) 84.dp else 12.dp
-            Column(
+            // เวลาพักแสดงเป็นปุ่มเล็กข้างปุ่มจบเซ็ต (ไม่กินพื้นที่แนวตั้ง จึงไม่บังปุ่ม RIR)
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(bottom = bottomSpacer),
+                    .padding(bottom = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                if (restTimer != null) {
+                    FocusRestChip(
+                        state = restTimer,
+                        onClick = onExpandRest,
+                        modifier = Modifier.height(if (currentRow.isDone) 56.dp else 64.dp),
+                    )
+                }
                 if (!currentRow.isDone) {
                     Button(
                         onClick = {
@@ -625,7 +654,7 @@ private fun FocusExercisePage(
                         },
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
-                            .fillMaxWidth()
+                            .weight(1f)
                             .height(64.dp)
                             .graphicsLayer {
                                 scaleX = completeButtonScale.value
@@ -644,10 +673,11 @@ private fun FocusExercisePage(
                         },
                         shape = RoundedCornerShape(16.dp),
                         border = BorderStroke(1.dp, colors.outline),
-                        modifier = Modifier.fillMaxWidth().height(56.dp),
+                        modifier = Modifier.weight(1f).height(56.dp),
                     ) {
                         Text(
                             "ยกเลิกเซ็ต ${currentRow.label} เพื่อแก้ไข",
+                            maxLines = 1,
                             style = MaterialTheme.typography.titleMedium,
                             color = colors.onSurface,
                         )
@@ -671,6 +701,44 @@ private fun FocusExercisePage(
             },
             onDismiss = { editTarget = null },
         )
+    }
+}
+
+/** ปุ่มเวลาพักแบบย่อในโหมดโฟกัส: แตะเพื่อเปิดหน้าพักวงแหวน */
+@Composable
+private fun FocusRestChip(state: RestTimerState, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(state.endAtMillis) {
+        while (true) {
+            now = System.currentTimeMillis()
+            if (state.isFinished(now)) break
+            delay(200)
+        }
+    }
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        color = colors.primaryContainer,
+        contentColor = colors.onPrimaryContainer,
+        border = BorderStroke(1.dp, colors.primary),
+        shape = RoundedCornerShape(16.dp),
+        modifier = modifier.width(104.dp),
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Schedule, contentDescription = "เวลาพัก แตะเพื่อขยาย", modifier = Modifier.size(14.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("พัก", style = MaterialTheme.typography.labelSmall)
+            }
+            Text(
+                Format.countdown(state.remainingMillis(now)),
+                style = MaterialTheme.typography.titleLarge.tabular(),
+                fontWeight = FontWeight.Bold,
+            )
+        }
     }
 }
 

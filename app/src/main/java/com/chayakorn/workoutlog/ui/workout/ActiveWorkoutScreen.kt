@@ -289,7 +289,9 @@ fun ActiveWorkoutScreen(
                 if (state.focusMode) {
                     FocusWorkoutView(
                         blocks = state.blocks,
-                        hasActiveRestTimer = restTimer != null,
+                        restTimer = restTimer,
+                        onExpandRest = { restOverlayExpanded = true },
+                        onRestFinished = RestTimerController::complete,
                         onWeightChange = viewModel::onWeightChange,
                         onRepsChange = viewModel::onRepsChange,
                         onRirSelect = viewModel::onRirSelect,
@@ -344,7 +346,8 @@ fun ActiveWorkoutScreen(
                         }
                     }
                 }
-                restTimer?.let { timer ->
+                // โหมดโฟกัสแสดงเวลาพักเป็นปุ่มย่อข้างปุ่มจบเซ็ตแทนแถบลอย
+                if (!state.focusMode) restTimer?.let { timer ->
                     Box(modifier = Modifier.align(Alignment.BottomCenter)) {
                         RestTimerBar(
                             state = timer,

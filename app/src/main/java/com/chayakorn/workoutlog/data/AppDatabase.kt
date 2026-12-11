@@ -19,13 +19,14 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  *  4 = เพิ่มคอลัมน์ rotationOrder ใน routines (รอบสลับตารางอัตโนมัติ) -> AutoMigration 3→4 ข้อมูลเดิมอยู่ครบ
  *  5 = schema เท่าเดิม เปลี่ยนชื่อท่า "Wide Grip Cable Row" เป็น "T-Bar Row" (ท่าที่ซ้อมจริง) -> [MIGRATION_4_5]
  *      id ของท่าไม่เปลี่ยน ประวัติเซ็ตเดิมจึงย้ายมาอยู่ใต้ชื่อใหม่ทั้งหมด
+ *  6 = schema เท่าเดิม เปลี่ยนชื่อท่า "Incline Bench Press" เป็น "Incline Dumbbell Press" (ท่าที่ซ้อมจริง) -> [MIGRATION_5_6]
  *
  * กฎเมื่อแก้ Entity ในอนาคต: เพิ่ม version + เพิ่ม AutoMigration (หรือ Migration ที่เขียนเอง)
  * + เพิ่มเทสต์ใน androidTest/MigrationTest ห้ามใช้ fallbackToDestructiveMigration กับ version ที่มีผู้ใช้แล้ว
  */
 @Database(
     entities = [Exercise::class, Routine::class, RoutineExercise::class, WorkoutSession::class, SetLog::class, SetDraft::class],
-    version = 5,
+    version = 6,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 2, to = 3),
@@ -66,12 +67,34 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * 5 → 6: เปลี่ยนชื่อท่า "Incline Bench Press" เป็น "Incline Dumbbell Press"
+         * (ผู้ใช้เล่นดัมเบลมาตลอดแต่บันทึกในชื่อบาร์เบล) · id เดิม ประวัติอยู่ครบ · ข้ามถ้ามีท่าชื่อใหม่อยู่แล้ว
+         * · อุปกรณ์เป็น "Dumbbell" ตัวช่วย Warm-up จึงไม่คิดแผ่นต่อข้างของบาร์
+         */
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    UPDATE exercises
+                    SET name = ?, equipment = ?, formNotes = ?
+                    WHERE name = ?
+                      AND NOT EXISTS (SELECT 1 FROM exercises WHERE name = ?)
+                    """.trimIndent(),
+                    arrayOf<Any>(
+                        SeedData.INCLINE_DB_PRESS, SeedData.INCLINE_DB_PRESS_EQUIPMENT,
+                        SeedData.INCLINE_DB_PRESS_FORM_NOTES, SeedData.OLD_INCLINE_BENCH, SeedData.INCLINE_DB_PRESS,
+                    ),
+                )
+            }
+        }
+
         /** Singleton: ทั้งแอปใช้ฐานข้อมูลตัวเดียวกัน */
         fun get(context: Context): AppDatabase =
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "workout.db")
                     .addCallback(SeedCallback)
-                    .addMigrations(MIGRATION_4_5)
+                    .addMigrations(MIGRATION_4_5, MIGRATION_5_6)
                     // ล้างได้เฉพาะฐานข้อมูลของ v0.1 (ไม่เข้ากับโครงสร้างใหม่) version อื่นต้องมี migration
                     .fallbackToDestructiveMigrationFrom(1)
                     .build()
