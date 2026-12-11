@@ -1,5 +1,9 @@
 package com.chayakorn.workoutlog.ui.home
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -45,6 +49,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -73,9 +78,11 @@ import com.chayakorn.workoutlog.domain.LatestPr
 import com.chayakorn.workoutlog.domain.ProgressionAlert
 import com.chayakorn.workoutlog.domain.RoutineRotation
 import com.chayakorn.workoutlog.domain.WeekVolume
+import com.chayakorn.workoutlog.ui.common.AnimatedNumberText
 import com.chayakorn.workoutlog.ui.common.ScreenHeader
 import com.chayakorn.workoutlog.ui.common.ThaiDates
 import com.chayakorn.workoutlog.ui.common.WorkoutCard
+import com.chayakorn.workoutlog.ui.common.rememberReducedMotion
 import com.chayakorn.workoutlog.ui.theme.Dimens
 import com.chayakorn.workoutlog.ui.theme.tabular
 import kotlin.math.abs
@@ -517,7 +524,15 @@ private fun WeeklyGoalRingCard(
 ) {
     val colors = MaterialTheme.colorScheme
     val goalReached = sessionsThisWeek >= weeklyGoal
-    val progress = (sessionsThisWeek.toFloat() / weeklyGoal.coerceAtLeast(1)).coerceIn(0f, 1f)
+    val targetProgress = (sessionsThisWeek.toFloat() / weeklyGoal.coerceAtLeast(1)).coerceIn(0f, 1f)
+    val reducedMotion = rememberReducedMotion()
+    var ringStarted by remember { mutableStateOf(reducedMotion) }
+    LaunchedEffect(Unit) { ringStarted = true }
+    val animatedProgress by animateFloatAsState(
+        targetValue = if (ringStarted) targetProgress else 0f,
+        animationSpec = if (reducedMotion) snap() else tween(durationMillis = 650, easing = FastOutSlowInEasing),
+        label = "weeklyGoalRingProgress",
+    )
 
     WorkoutCard(
         modifier = modifier
@@ -550,11 +565,11 @@ private fun WeeklyGoalRingCard(
                         size = arcSize,
                         style = Stroke(width = strokePx, cap = StrokeCap.Round),
                     )
-                    if (progress > 0f) {
+                    if (animatedProgress > 0f) {
                         drawArc(
                             color = colors.primary,
                             startAngle = -90f,
-                            sweepAngle = 360f * progress,
+                            sweepAngle = 360f * animatedProgress,
                             useCenter = false,
                             topLeft = topLeft,
                             size = arcSize,
@@ -562,8 +577,9 @@ private fun WeeklyGoalRingCard(
                         )
                     }
                 }
-                Text(
-                    "$sessionsThisWeek/$weeklyGoal",
+                AnimatedNumberText(
+                    targetValue = sessionsThisWeek,
+                    formatter = { "$it/$weeklyGoal" },
                     style = MaterialTheme.typography.titleMedium.tabular(),
                     color = if (goalReached) colors.primary else colors.onSurface,
                 )
@@ -577,8 +593,9 @@ private fun WeeklyGoalRingCard(
                     color = if (goalReached) colors.primary else colors.onSurfaceVariant,
                     maxLines = 1,
                 )
-                Text(
-                    "Effective $effectiveSetsThisWeek เซ็ต",
+                AnimatedNumberText(
+                    targetValue = effectiveSetsThisWeek,
+                    formatter = { "Effective $it เซ็ต" },
                     style = MaterialTheme.typography.labelSmall.tabular(),
                     color = colors.onSurfaceVariant,
                     maxLines = 1,
@@ -619,8 +636,9 @@ private fun WeeklyVolumeBentoCard(
                 )
                 Spacer(Modifier.height(2.dp))
                 Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        Format.compact(thisWeekVolumeKg),
+                    AnimatedNumberText(
+                        targetValue = thisWeekVolumeKg,
+                        formatter = Format::compact,
                         style = MaterialTheme.typography.headlineMedium.tabular(),
                         color = colors.onSurface,
                         maxLines = 1,
@@ -806,8 +824,8 @@ private fun StreakBentoCard(
                 color = colors.onSurfaceVariant,
             )
             Row(verticalAlignment = Alignment.Bottom) {
-                Text(
-                    weeklyStreak.toString(),
+                AnimatedNumberText(
+                    targetValue = weeklyStreak,
                     style = MaterialTheme.typography.headlineMedium.tabular(),
                     color = if (weeklyStreak > 0) colors.primary else colors.onSurface,
                 )

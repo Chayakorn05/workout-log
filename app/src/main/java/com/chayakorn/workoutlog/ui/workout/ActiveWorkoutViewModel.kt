@@ -59,6 +59,7 @@ data class ExerciseBlockUi(
     val targetRir: Double,
     val restSeconds: Int,
     val formNotes: String,
+    val incrementKg: Double = 2.5,
     val advice: ProgressionAdvice,
     val rows: List<SetRowUi>,
 ) {
@@ -75,6 +76,7 @@ data class ActiveWorkoutUiState(
     val startedAt: Long = 0,
     val blocks: List<ExerciseBlockUi> = emptyList(),
     val keepScreenOn: Boolean = true,
+    val focusMode: Boolean = false,
 ) {
     val loggedSetCount: Int get() = blocks.sumOf { b -> b.rows.count { it.isDone } }
 }
@@ -94,7 +96,12 @@ class ActiveWorkoutViewModel(app: Application, savedStateHandle: SavedStateHandl
     private val routineDao = db.routineDao()
     private val prefs = AppPrefs(app)
 
-    private val _uiState = MutableStateFlow(ActiveWorkoutUiState(keepScreenOn = prefs.keepScreenOn))
+    private val _uiState = MutableStateFlow(
+        ActiveWorkoutUiState(
+            keepScreenOn = prefs.keepScreenOn,
+            focusMode = prefs.focusWorkoutMode,
+        )
+    )
     val uiState: StateFlow<ActiveWorkoutUiState> = _uiState.asStateFlow()
 
     /** เซ็ตของรอบที่แล้ว ต่อท่า (คอลัมน์ Previous) */
@@ -150,6 +157,7 @@ class ActiveWorkoutViewModel(app: Application, savedStateHandle: SavedStateHandl
                 targetRir = 2.0,
                 restSeconds = exercise.defaultRestSeconds,
                 formNotes = exercise.formNotes,
+                incrementKg = exercise.defaultIncrementKg.takeIf { it > 0.0 } ?: 2.5,
                 advice = ProgressionAdvice.NoHistory,
                 rows = emptyList(),
             )
@@ -179,6 +187,7 @@ class ActiveWorkoutViewModel(app: Application, savedStateHandle: SavedStateHandl
             targetSets = re.targetSets,
             minReps = re.minReps, maxReps = re.maxReps, targetRir = re.targetRir,
             restSeconds = re.restSeconds, formNotes = item.exercise.formNotes,
+            incrementKg = item.incrementKg.takeIf { it > 0.0 } ?: 2.5,
             advice = advice, rows = emptyList(),
         )
         return buildRows(base, re.targetSets, logged, drafts)
@@ -399,6 +408,12 @@ class ActiveWorkoutViewModel(app: Application, savedStateHandle: SavedStateHandl
         val newValue = !_uiState.value.keepScreenOn
         prefs.keepScreenOn = newValue
         _uiState.update { it.copy(keepScreenOn = newValue) }
+    }
+
+    fun onToggleFocusMode() {
+        val newValue = !_uiState.value.focusMode
+        prefs.focusWorkoutMode = newValue
+        _uiState.update { it.copy(focusMode = newValue) }
     }
 
     /**

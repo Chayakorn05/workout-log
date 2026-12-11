@@ -6,7 +6,12 @@ import android.os.Build
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,8 +34,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.outlined.CenterFocusStrong
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -49,6 +56,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -67,6 +75,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.chayakorn.workoutlog.domain.Format
 import com.chayakorn.workoutlog.domain.RestTimerState
+import com.chayakorn.workoutlog.domain.WorkoutFocus
 import com.chayakorn.workoutlog.timer.RestTimerController
 import com.chayakorn.workoutlog.ui.theme.tabular
 import kotlinx.coroutines.delay
@@ -88,17 +97,24 @@ fun ActiveWorkoutScreen(
     val scope = rememberCoroutineScope()
     var showFinishDialog by rememberSaveable { mutableStateOf(false) }
     var warmupExerciseId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var restOverlayExpanded by rememberSaveable { mutableStateOf(false) }
+    var focusPageIndex by rememberSaveable { mutableIntStateOf(0) }
+    var lastCompletedExerciseId by rememberSaveable { mutableStateOf<Long?>(null) }
+
+    LaunchedEffect(restTimer) {
+        if (restTimer == null) restOverlayExpanded = false
+    }
 
     // จำสถานะ "ครบ" ของแต่ละท่า เพื่อเลื่อนไปท่าถัดไปเฉพาะตอนเปลี่ยนจากไม่ครบ → ครบ
     var prevCompleteById by remember { mutableStateOf<Map<Long, Boolean>?>(null) }
     val currentCompleteById = remember(state.blocks) {
         state.blocks.associate { it.exerciseId to it.isAllComplete() }
     }
-    LaunchedEffect(currentCompleteById) {
+    LaunchedEffect(currentCompleteById, state.focusMode) {
         if (state.isLoading || state.blocks.isEmpty()) return@LaunchedEffect
         val previous = prevCompleteById
         prevCompleteById = currentCompleteById
-        if (previous == null) return@LaunchedEffect // เปิดหน้าครั้งแรก ไม่เลื่อนอัตโนมัติ
+        if (previous == null || state.focusMode) return@LaunchedEffect // เปิดหน้าครั้งแรก หรืออยู่ในโหมดโฟกัส
 
         val newlyCompletedIndex = state.blocks.indexOfFirst { block ->
             currentCompleteById[block.exerciseId] == true && previous[block.exerciseId] == false
@@ -122,6 +138,7 @@ fun ActiveWorkoutScreen(
         onDispose { view.keepScreenOn = false }
     }
 
+    Box(Modifier.fillMaxSize()) {
     Scaffold(
         topBar = {
             Column {
@@ -144,6 +161,14 @@ fun ActiveWorkoutScreen(
                         }
                     },
                     actions = {
+                        IconButton(onClick = viewModel::onToggleFocusMode) {
+                            Icon(
+                                if (state.focusMode) Icons.Filled.CenterFocusStrong else Icons.Outlined.CenterFocusStrong,
+                                contentDescription = if (state.focusMode) "สลับเป็นมุมมองรายการ" else "สลับเป็นมุมมองโฟกัส",
+                                tint = if (state.focusMode) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                         IconButton(onClick = viewModel::onToggleKeepScreenOn) {
                             Icon(
                                 if (state.keepScreenOn) Icons.Filled.LightMode else Icons.Outlined.LightMode,
@@ -157,8 +182,8 @@ fun ActiveWorkoutScreen(
                         }
                     },
                 )
-                // แถบความคืบหน้ารวมทั้งรอบ + ปุ่มลัดไปท่าที่ยังไม่เสร็จ
-                if (!state.isLoading && !state.sessionMissing && state.blocks.isNotEmpty()) {
+                // แถบความคืบหน้ารวมทั้งรอบ + ปุ่มลัดไปท่าที่ยังไม่เสร็จ (แสดงเฉพาะโหมดรายการ)
+                if (!state.focusMode && !state.isLoading && !state.sessionMissing && state.blocks.isNotEmpty()) {
                     val totalTargetSets = state.blocks.sumOf { it.targetSets }
                     val totalDoneSets = state.blocks.sumOf { it.doneWorkingSets.coerceAtMost(it.targetSets) }
                     val progress = if (totalTargetSets > 0) {
@@ -261,40 +286,62 @@ fun ActiveWorkoutScreen(
                     .consumeWindowInsets(padding)
                     .fillMaxSize(),
             ) {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize().imePadding(),
-                    contentPadding = PaddingValues(
-                        start = 8.dp,
-                        top = 8.dp,
-                        end = 8.dp,
-                        bottom = if (restTimer != null) 96.dp else 16.dp,
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    items(state.blocks, key = { it.exerciseId }) { block ->
-                        val id = block.exerciseId
-                        ExerciseCard(
-                            block = block,
-                            onWeightChange = { key, text -> viewModel.onWeightChange(id, key, text) },
-                            onRepsChange = { key, text -> viewModel.onRepsChange(id, key, text) },
-                            onRirSelect = { key, rir -> viewModel.onRirSelect(id, key, rir) },
-                            onToggleWarmup = { key -> viewModel.onToggleWarmup(id, key) },
-                            onTick = { row ->
-                                if (row.isDone) {
-                                    viewModel.onUndoSet(id, row.key)
-                                } else if (viewModel.onCompleteSet(id, row.key)) {
-                                    // สั่นเบาๆ ตอบสนองเมื่อบันทึกสำเร็จ
-                                    view.performHapticFeedback(
-                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.CONFIRM
-                                        else HapticFeedbackConstants.VIRTUAL_KEY
-                                    )
-                                }
-                            },
-                            onRemoveRow = { key -> viewModel.onRemoveRow(id, key) },
-                            onAddSet = { viewModel.onAddSet(id) },
-                            onOpenWarmup = { warmupExerciseId = id },
-                        )
+                if (state.focusMode) {
+                    FocusWorkoutView(
+                        blocks = state.blocks,
+                        hasActiveRestTimer = restTimer != null,
+                        onWeightChange = viewModel::onWeightChange,
+                        onRepsChange = viewModel::onRepsChange,
+                        onRirSelect = viewModel::onRirSelect,
+                        onCompleteSet = viewModel::onCompleteSet,
+                        onUndoSet = viewModel::onUndoSet,
+                        onAddSet = viewModel::onAddSet,
+                        onRemoveRow = viewModel::onRemoveRow,
+                        onOpenWarmup = { warmupExerciseId = it },
+                        onPageChanged = { focusPageIndex = it },
+                        onSetCompleted = { exId ->
+                            lastCompletedExerciseId = exId
+                            restOverlayExpanded = true
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize().imePadding(),
+                        contentPadding = PaddingValues(
+                            start = 8.dp,
+                            top = 8.dp,
+                            end = 8.dp,
+                            bottom = if (restTimer != null) 96.dp else 16.dp,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        items(state.blocks, key = { it.exerciseId }) { block ->
+                            val id = block.exerciseId
+                            ExerciseCard(
+                                block = block,
+                                onWeightChange = { key, text -> viewModel.onWeightChange(id, key, text) },
+                                onRepsChange = { key, text -> viewModel.onRepsChange(id, key, text) },
+                                onRirSelect = { key, rir -> viewModel.onRirSelect(id, key, rir) },
+                                onToggleWarmup = { key -> viewModel.onToggleWarmup(id, key) },
+                                onTick = { row ->
+                                    if (row.isDone) {
+                                        viewModel.onUndoSet(id, row.key)
+                                    } else if (viewModel.onCompleteSet(id, row.key)) {
+                                        lastCompletedExerciseId = id
+                                        // สั่นเบาๆ ตอบสนองเมื่อบันทึกสำเร็จ
+                                        view.performHapticFeedback(
+                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.CONFIRM
+                                            else HapticFeedbackConstants.VIRTUAL_KEY
+                                        )
+                                    }
+                                },
+                                onRemoveRow = { key -> viewModel.onRemoveRow(id, key) },
+                                onAddSet = { viewModel.onAddSet(id) },
+                                onOpenWarmup = { warmupExerciseId = id },
+                            )
+                        }
                     }
                 }
                 restTimer?.let { timer ->
@@ -305,9 +352,53 @@ fun ActiveWorkoutScreen(
                             onPlus = { RestTimerController.adjust(RestTimerState.ADJUST_STEP_SECONDS) },
                             onSkip = RestTimerController::skip,
                             onFinished = RestTimerController::complete,
+                            onClick = { restOverlayExpanded = true },
                         )
                     }
                 }
+            }
+        }
+    }
+
+        // หน้าจับเวลาพักเต็มจอพร้อมวงแหวน (slide + fade)
+        var lastRestTimer by remember { mutableStateOf(restTimer) }
+        if (restTimer != null) lastRestTimer = restTimer
+        AnimatedVisibility(
+            visible = restTimer != null && restOverlayExpanded,
+            enter = slideInVertically(initialOffsetY = { it / 4 }) + fadeIn(),
+            exit = slideOutVertically(targetOffsetY = { it / 4 }) + fadeOut(),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            lastRestTimer?.let { timer ->
+                val activeExerciseIndex = remember(
+                    state.blocks,
+                    state.focusMode,
+                    focusPageIndex,
+                    lastCompletedExerciseId,
+                    timer.label,
+                ) {
+                    if (state.focusMode && state.blocks.isNotEmpty()) {
+                        focusPageIndex.coerceIn(0, state.blocks.lastIndex)
+                    } else {
+                        val byId = lastCompletedExerciseId?.let { id ->
+                            state.blocks.indexOfFirst { it.exerciseId == id }
+                        } ?: -1
+                        if (byId >= 0) byId
+                        else state.blocks.indexOfFirst { it.name == timer.label }.coerceAtLeast(0)
+                    }
+                }
+                val nextSet = remember(state.blocks, activeExerciseIndex) {
+                    WorkoutFocus.findNextSet(state.blocks.map { it.toFocusRows() }, activeExerciseIndex)
+                }
+                RestOverlay(
+                    state = timer,
+                    nextSet = nextSet,
+                    onMinus = { RestTimerController.adjust(-RestTimerState.ADJUST_STEP_SECONDS) },
+                    onPlus = { RestTimerController.adjust(RestTimerState.ADJUST_STEP_SECONDS) },
+                    onSkip = RestTimerController::skip,
+                    onCollapse = { restOverlayExpanded = false },
+                    onFinished = RestTimerController::complete,
+                )
             }
         }
     }

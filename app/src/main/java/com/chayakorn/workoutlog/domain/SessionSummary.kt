@@ -24,9 +24,24 @@ data class SessionSummary(
     val workingSets: Int,
     val records: List<NamedRecord>,
     val recommendations: List<Recommendation>,
-)
+    val exerciseCount: Int = 0,
+    val routineName: String = "",
+    val previousVolumeKg: Double? = null,
+) {
+    val volumeChangePercent: Double?
+        get() = SessionSummaries.volumeChangePercent(totalVolumeKg, previousVolumeKg)
+}
 
 object SessionSummaries {
+
+    /**
+     * เปอร์เซ็นต์ความต่างของ Volume เทียบกับรอบก่อนหน้าของตารางเดียวกัน
+     * คืน null เมื่อไม่มีรอบก่อนหน้า หรือรอบก่อนหน้ามี Volume <= 0
+     */
+    fun volumeChangePercent(currentVolumeKg: Double, previousVolumeKg: Double?): Double? {
+        if (previousVolumeKg == null || previousVolumeKg <= 0.0) return null
+        return ((currentVolumeKg - previousVolumeKg) / previousVolumeKg) * 100.0
+    }
 
     /**
      * @param sets เซ็ตทั้งหมดของรอบนี้
@@ -38,6 +53,8 @@ object SessionSummaries {
         sets: List<SetLog>,
         exercises: List<ExerciseInfo>,
         history: Map<Long, List<SetLog>>,
+        routineName: String = "",
+        previousVolumeKg: Double? = null,
     ): SessionSummary {
         val setsByExercise = sets.groupBy { it.exerciseId }
         val ordered = exercises
@@ -61,6 +78,9 @@ object SessionSummaries {
             workingSets = WorkoutMath.workingSetCount(sets),
             records = records,
             recommendations = recommendations,
+            exerciseCount = ordered.size,
+            routineName = routineName,
+            previousVolumeKg = previousVolumeKg,
         )
     }
 }

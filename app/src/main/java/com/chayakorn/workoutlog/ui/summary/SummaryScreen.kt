@@ -25,8 +25,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.TrendingUp
@@ -35,6 +33,7 @@ import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -51,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -61,11 +61,15 @@ import com.chayakorn.workoutlog.domain.NamedRecord
 import com.chayakorn.workoutlog.domain.Recommendation
 import com.chayakorn.workoutlog.domain.RecordType
 import com.chayakorn.workoutlog.domain.SessionSummary
+import com.chayakorn.workoutlog.ui.common.AnimatedNumberText
+import com.chayakorn.workoutlog.ui.common.ConfettiBurst
 import com.chayakorn.workoutlog.ui.common.WorkoutCard
+import com.chayakorn.workoutlog.ui.common.rememberReducedMotion
 import com.chayakorn.workoutlog.ui.common.workoutTopBarColors
 import com.chayakorn.workoutlog.ui.theme.Dimens
 import com.chayakorn.workoutlog.ui.theme.tabular
 import kotlinx.coroutines.delay
+import kotlin.math.abs
 
 /** หน้า Workout Summary (requirement ข้อ 3.3) */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -95,7 +99,12 @@ fun SummaryScreen(onDone: () -> Unit, viewModel: SummaryViewModel = viewModel())
             s == null -> Box(Modifier.padding(padding).fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
                 Text("ไม่พบรอบการซ้อมนี้", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            else -> SummaryContent(s, Modifier.padding(padding))
+            else -> Box(Modifier.padding(padding).fillMaxSize()) {
+                SummaryContent(s, Modifier.fillMaxSize())
+                if (s.records.isNotEmpty()) {
+                    ConfettiBurst(Modifier.fillMaxSize())
+                }
+            }
         }
     }
 }
@@ -103,47 +112,44 @@ fun SummaryScreen(onDone: () -> Unit, viewModel: SummaryViewModel = viewModel())
 @Composable
 private fun SummaryContent(s: SessionSummary, modifier: Modifier) {
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier,
         contentPadding = PaddingValues(Dimens.ScreenPadding),
         verticalArrangement = Arrangement.spacedBy(Dimens.CardSpacing),
     ) {
-        item { SummaryHeader(prCount = s.records.size) }
+        item {
+            SummaryHeader(
+                routineName = s.routineName,
+                durationMillis = s.durationMillis,
+                hasPr = s.records.isNotEmpty(),
+            )
+        }
+
+        if (s.records.isNotEmpty()) {
+            item { NewPrCard(records = s.records) }
+        }
 
         item {
-            // ใช้ IntrinsicSize.Min + fillMaxHeight เพื่อให้การ์ดทั้ง 3 ช่องสูงเท่ากันเสมอ
-            Row(
-                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                StatCard("เวลาซ้อม", Format.duration(s.durationMillis), "", Modifier.weight(1f).fillMaxHeight())
-                StatCard("Volume", Format.volume(s.totalVolumeKg), "kg", Modifier.weight(1f).fillMaxHeight())
-                StatCard("Working Sets", s.workingSets.toString(), "", Modifier.weight(1f).fillMaxHeight())
-            }
+            StatsBentoGrid(s = s)
         }
 
-        item { SectionTitle("สถิติใหม่ (New PR)") }
-        if (s.records.isEmpty()) {
-            item { MutedText("รอบนี้ยังไม่มี PR ใหม่ (PR นับเมื่อทำได้ดีกว่ารอบก่อนๆ ของท่านั้น)") }
-        } else {
-            itemsIndexed(s.records) { index, record -> AnimatedRecordRow(record, index) }
-        }
-
-        item { SectionTitle("คำแนะนำรอบถัดไป") }
-        if (s.recommendations.isEmpty()) {
-            item { MutedText("ไม่มีท่าจากตารางฝึกในรอบนี้") }
-        } else {
-            items(s.recommendations) { RecommendationRow(it) }
+        item {
+            NextSessionCard(recommendations = s.recommendations)
         }
     }
 }
 
-/** ส่วนหัวสรุปผลพร้อมไอคอนถ้วยรางวัล (เด้งเบาๆ ครั้งเดียวเมื่อมี PR) */
+/** ส่วนหัวสรุปผล: ไอคอนถ้วยรางวัล + "ซ้อมเสร็จแล้ว" + ชื่อตาราง · ระยะเวลา */
 @Composable
-private fun SummaryHeader(prCount: Int) {
+private fun SummaryHeader(
+    routineName: String,
+    durationMillis: Long,
+    hasPr: Boolean,
+) {
     val colors = MaterialTheme.colorScheme
+    val reducedMotion = rememberReducedMotion()
     val trophyScale = remember { Animatable(1f) }
-    LaunchedEffect(prCount) {
-        if (prCount > 0) {
+    LaunchedEffect(hasPr, reducedMotion) {
+        if (hasPr && !reducedMotion) {
             trophyScale.snapTo(0.8f)
             trophyScale.animateTo(
                 targetValue = 1.18f,
@@ -161,8 +167,14 @@ private fun SummaryHeader(prCount: Int) {
             )
         }
     }
+
+    val subtitle = listOfNotNull(
+        routineName.takeIf { it.isNotBlank() },
+        Format.duration(durationMillis),
+    ).joinToString(" · ")
+
     WorkoutCard(
-        borderColor = colors.primary.copy(alpha = 0.3f),
+        borderColor = colors.primary.copy(alpha = 0.35f),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
@@ -176,12 +188,12 @@ private fun SummaryHeader(prCount: Int) {
                         )
                     )
                 )
-                .padding(16.dp),
+                .padding(18.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
                 Modifier
-                    .size(48.dp)
+                    .size(52.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(colors.primaryContainer),
                 contentAlignment = Alignment.Center,
@@ -191,7 +203,7 @@ private fun SummaryHeader(prCount: Int) {
                     contentDescription = null,
                     tint = colors.onPrimaryContainer,
                     modifier = Modifier
-                        .size(28.dp)
+                        .size(30.dp)
                         .graphicsLayer {
                             scaleX = trophyScale.value
                             scaleY = trophyScale.value
@@ -199,56 +211,125 @@ private fun SummaryHeader(prCount: Int) {
                 )
             }
             Spacer(Modifier.width(14.dp))
-            Column {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    "ซ้อมเสร็จเรียบร้อย!",
-                    style = MaterialTheme.typography.titleLarge,
+                    "ซ้อมเสร็จแล้ว",
+                    style = MaterialTheme.typography.headlineSmall,
                     color = colors.onSurface,
                 )
                 Text(
-                    if (prCount > 0) "ทำสถิติใหม่ได้ $prCount รายการในรอบนี้"
-                    else "บันทึกผลการซ้อมครบเรียบร้อยแล้ว",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (prCount > 0) colors.primary else colors.onSurfaceVariant,
+                    subtitle,
+                    style = MaterialTheme.typography.bodyMedium.tabular(),
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
     }
 }
 
+/** การ์ดไฮไลต์ "PR ใหม่ N ท่า" พร้อมรายการที่ค่อยๆ โผล่ทีละบรรทัด */
 @Composable
-private fun StatCard(label: String, value: String, unit: String, modifier: Modifier) {
+private fun NewPrCard(records: List<NamedRecord>) {
     val colors = MaterialTheme.colorScheme
-    WorkoutCard(modifier = modifier) {
+    val groups = remember(records) { records.groupBy { it.exerciseName }.toList() }
+    val exerciseCount = groups.size
+
+    WorkoutCard(
+        containerColor = colors.primaryContainer,
+        contentColor = colors.onSurface,
+        borderColor = colors.primary,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
         Column(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(
-                label,
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(6.dp))
-            Row(verticalAlignment = Alignment.Bottom) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    Icons.Outlined.EmojiEvents,
+                    contentDescription = null,
+                    tint = colors.onPrimaryContainer,
+                    modifier = Modifier.size(22.dp),
+                )
                 Text(
-                    value,
-                    style = MaterialTheme.typography.titleLarge.tabular().copy(fontSize = 20.sp, lineHeight = 26.sp),
+                    "PR ใหม่ $exerciseCount ท่า",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.onPrimaryContainer,
+                )
+            }
+
+            groups.forEachIndexed { index, (name, items) ->
+                if (index > 0) {
+                    HorizontalDivider(color = colors.primary.copy(alpha = 0.25f))
+                }
+                AnimatedPrItem(exerciseName = name, items = items, index = index)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AnimatedPrItem(exerciseName: String, items: List<NamedRecord>, index: Int) {
+    val reducedMotion = rememberReducedMotion()
+    var visible by remember(items) { mutableStateOf(reducedMotion) }
+    LaunchedEffect(items, reducedMotion) {
+        if (reducedMotion) {
+            visible = true
+        } else {
+            delay(index * 90L)
+            visible = true
+        }
+    }
+
+    val colors = MaterialTheme.colorScheme
+    val valueTexts = items.map { item ->
+        val r = item.record
+        val what = when (r.type) {
+            RecordType.MAX_WEIGHT -> "น้ำหนักสูงสุด"
+            RecordType.E1RM -> "e1RM"
+        }
+        if (r.type == RecordType.E1RM) {
+            "$what ${Format.kg(Math.round(r.previousValue * 10) / 10.0)} → ${Format.kg(Math.round(r.newValue * 10) / 10.0)} kg"
+        } else {
+            "$what ${Format.kg(r.previousValue)} → ${Format.kg(r.newValue)} kg"
+        }
+    }
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(260)) +
+            slideInVertically(tween(260)) { it / 3 } +
+            scaleIn(
+                initialScale = 0.94f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+            ),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    exerciseName,
+                    style = MaterialTheme.typography.titleSmall,
                     color = colors.onSurface,
                     maxLines = 1,
-                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                if (unit.isNotEmpty()) {
-                    Spacer(Modifier.width(3.dp))
+                valueTexts.forEach { valueText ->
                     Text(
-                        unit,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.onSurfaceVariant,
-                        maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier.padding(bottom = 3.dp),
+                        valueText,
+                        style = MaterialTheme.typography.bodyMedium.tabular(),
+                        color = colors.onPrimaryContainer,
                     )
                 }
             }
@@ -256,90 +337,207 @@ private fun StatCard(label: String, value: String, unit: String, modifier: Modif
     }
 }
 
+/** ตารางสถิติ 2×2: Volume (+/- %), Working Sets, เวลาซ้อม และจำนวนท่า */
 @Composable
-private fun SectionTitle(text: String) =
-    Text(text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
-
-@Composable
-private fun MutedText(text: String) =
-    Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-
-/** แสดงรายการ New PR แบบไล่ทีละรายการ (fade + slide + scale) */
-@Composable
-private fun AnimatedRecordRow(item: NamedRecord, index: Int) {
-    var visible by remember { mutableStateOf(false) }
-    LaunchedEffect(item) {
-        delay(index * 90L)
-        visible = true
-    }
-    AnimatedVisibility(
-        visible = visible,
-        enter = fadeIn(tween(280)) +
-            slideInVertically(tween(280)) { it / 3 } +
-            scaleIn(
-                initialScale = 0.92f,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = Spring.StiffnessMediumLow,
-                ),
-            ),
-    ) {
-        RecordRow(item)
-    }
-}
-
-@Composable
-private fun RecordRow(item: NamedRecord) {
+private fun StatsBentoGrid(s: SessionSummary) {
     val colors = MaterialTheme.colorScheme
-    val r = item.record
-    val (what, unit) = when (r.type) {
-        RecordType.MAX_WEIGHT -> "น้ำหนักสูงสุด" to "kg"
-        RecordType.E1RM -> "e1RM" to "kg"
-    }
-    WorkoutCard(
-        containerColor = colors.primaryContainer,
-        contentColor = colors.onSurface,
-        borderColor = colors.primary.copy(alpha = 0.35f),
+    val changePct = s.volumeChangePercent
+
+    Column(
         modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(Dimens.CardSpacing),
     ) {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.EmojiEvents, contentDescription = null, tint = colors.onPrimaryContainer)
-            Spacer(Modifier.width(12.dp))
-            Column {
-                Text(item.exerciseName, style = MaterialTheme.typography.titleMedium)
-                Text(
-                    // e1RM ปัดเป็นทศนิยม 1 ตำแหน่งให้ตรงกับหน้า Analytics (น้ำหนักจริงแสดงตามที่บันทึก)
-                    if (r.type == RecordType.E1RM) {
-                        "$what ${Format.kg(Math.round(r.previousValue * 10) / 10.0)} → ${Format.kg(Math.round(r.newValue * 10) / 10.0)} $unit"
-                    } else {
-                        "$what ${Format.kg(r.previousValue)} → ${Format.kg(r.newValue)} $unit"
-                    },
-                    style = MaterialTheme.typography.bodyMedium.tabular(),
-                    color = colors.onPrimaryContainer,
-                )
-            }
+        Row(
+            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+            horizontalArrangement = Arrangement.spacedBy(Dimens.CardSpacing),
+        ) {
+            StatCard(
+                label = "Volume",
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                valueContent = {
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        AnimatedNumberText(
+                            targetValue = s.totalVolumeKg,
+                            formatter = Format::volume,
+                            style = MaterialTheme.typography.headlineSmall.tabular().copy(fontWeight = FontWeight.Bold),
+                            color = colors.onSurface,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            "kg",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 4.dp),
+                        )
+                    }
+                },
+                supportingContent = changePct?.let { pct ->
+                    {
+                        val rounded = Math.round(pct)
+                        val pctText = when {
+                            rounded > 0 -> "+$rounded%"
+                            rounded < 0 -> "−${abs(rounded)}%"
+                            else -> "0%"
+                        }
+                        Text(
+                            "$pctText จากครั้งก่อน",
+                            style = MaterialTheme.typography.labelMedium.tabular(),
+                            color = if (rounded > 0) colors.primary else colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                },
+            )
+            StatCard(
+                label = "Working Sets",
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                valueContent = {
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        AnimatedNumberText(
+                            targetValue = s.workingSets,
+                            style = MaterialTheme.typography.headlineSmall.tabular().copy(fontWeight = FontWeight.Bold),
+                            color = colors.onSurface,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            "เซ็ต",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 4.dp),
+                        )
+                    }
+                },
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+            horizontalArrangement = Arrangement.spacedBy(Dimens.CardSpacing),
+        ) {
+            StatCard(
+                label = "เวลาซ้อม",
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                valueContent = {
+                    Text(
+                        Format.duration(s.durationMillis),
+                        style = MaterialTheme.typography.headlineSmall.tabular().copy(fontWeight = FontWeight.Bold),
+                        color = colors.onSurface,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                },
+            )
+            StatCard(
+                label = "จำนวนท่า",
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                valueContent = {
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        AnimatedNumberText(
+                            targetValue = s.exerciseCount,
+                            style = MaterialTheme.typography.headlineSmall.tabular().copy(fontWeight = FontWeight.Bold),
+                            color = colors.onSurface,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            "ท่า",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 4.dp),
+                        )
+                    }
+                },
+            )
         }
     }
 }
 
 @Composable
-private fun RecommendationRow(item: Recommendation) {
+private fun StatCard(
+    label: String,
+    modifier: Modifier = Modifier,
+    supportingContent: (@Composable () -> Unit)? = null,
+    valueContent: @Composable () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    WorkoutCard(modifier = modifier) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(14.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                label,
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(8.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                valueContent()
+                if (supportingContent != null) {
+                    supportingContent()
+                }
+            }
+        }
+    }
+}
+
+/** การ์ดคำแนะนำ Double Progression สำหรับรอบถัดไป */
+@Composable
+private fun NextSessionCard(recommendations: List<Recommendation>) {
     val colors = MaterialTheme.colorScheme
     WorkoutCard(modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                if (item.isIncrease) Icons.AutoMirrored.Outlined.TrendingUp else Icons.Outlined.Remove,
-                contentDescription = null,
-                tint = if (item.isIncrease) colors.primary else colors.onSurfaceVariant,
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                "คำแนะนำรอบหน้า",
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.onSurface,
             )
-            Spacer(Modifier.width(12.dp))
-            Column {
-                Text(item.exerciseName, style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
+            if (recommendations.isEmpty()) {
                 Text(
-                    item.message ?: "",
+                    "ไม่มีท่าจากตารางฝึกในรอบนี้",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = if (item.isIncrease) colors.primary else colors.onSurfaceVariant,
+                    color = colors.onSurfaceVariant,
                 )
+            } else {
+                recommendations.forEachIndexed { index, item ->
+                    if (index > 0) {
+                        HorizontalDivider(color = colors.outlineVariant)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            if (item.isIncrease) Icons.AutoMirrored.Outlined.TrendingUp else Icons.Outlined.Remove,
+                            contentDescription = null,
+                            tint = if (item.isIncrease) colors.primary else colors.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                item.exerciseName,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = colors.onSurface,
+                            )
+                            Text(
+                                item.message ?: "",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp, lineHeight = 22.sp),
+                                color = if (item.isIncrease) colors.primary else colors.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
             }
         }
     }

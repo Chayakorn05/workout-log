@@ -9,6 +9,7 @@ import com.chayakorn.workoutlog.domain.ExerciseInfo
 import com.chayakorn.workoutlog.domain.ProgressionTarget
 import com.chayakorn.workoutlog.domain.SessionSummaries
 import com.chayakorn.workoutlog.domain.SessionSummary
+import com.chayakorn.workoutlog.domain.WorkoutMath
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -37,6 +38,8 @@ class SummaryViewModel(app: Application, savedStateHandle: SavedStateHandle) : A
                 return@launch
             }
             val sets = sessionDao.getSetsForSession(sessionId)
+            val routine = session.routineId?.let { db.routineDao().getRoutine(it) }
+            val routineName = routine?.name ?: if (session.routineId == null) "ตารางที่ถูกลบไปแล้ว" else ""
             val routineItems = session.routineId?.let { db.routineDao().getRoutineExercises(it) }.orEmpty()
                 .associateBy { it.exercise.id }
 
@@ -51,6 +54,14 @@ class SummaryViewModel(app: Application, savedStateHandle: SavedStateHandle) : A
                 )
             }
             val history = exerciseIds.associateWith { sessionDao.getWorkingSetHistory(it, excludeSessionId = sessionId) }
+            val previousVolumeKg = session.routineId?.let { routineId ->
+                val prevId = sessionDao.getPreviousFinishedSessionId(
+                    routineId = routineId,
+                    excludeSessionId = sessionId,
+                    beforeStartedAt = session.startedAt,
+                )
+                prevId?.let { id -> WorkoutMath.totalVolume(sessionDao.getSetsForSession(id)) }
+            }
 
             val built = SessionSummaries.build(
                 startedAt = session.startedAt,
@@ -58,6 +69,8 @@ class SummaryViewModel(app: Application, savedStateHandle: SavedStateHandle) : A
                 sets = sets,
                 exercises = exercises,
                 history = history,
+                routineName = routineName,
+                previousVolumeKg = previousVolumeKg,
             )
             _uiState.value = SummaryUiState(isLoading = false, summary = built)
         }

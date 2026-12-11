@@ -5,6 +5,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -81,6 +82,7 @@ import com.chayakorn.workoutlog.domain.SetInput
 import com.chayakorn.workoutlog.domain.WarmupCalculator
 import com.chayakorn.workoutlog.domain.WarmupSet
 import com.chayakorn.workoutlog.ui.common.WorkoutCard
+import com.chayakorn.workoutlog.ui.common.rememberReducedMotion
 import com.chayakorn.workoutlog.ui.theme.tabular
 import kotlinx.coroutines.delay
 
@@ -327,7 +329,7 @@ fun ExerciseCard(
 }
 
 @Composable
-private fun AdviceBadge(message: String, highlight: Boolean) {
+internal fun AdviceBadge(message: String, highlight: Boolean) {
     val colors = MaterialTheme.colorScheme
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -581,15 +583,16 @@ private fun RirPickerButton(
 @Composable
 private fun TickButton(done: Boolean, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
+    val reducedMotion = rememberReducedMotion()
     val scale = remember { Animatable(1f) }
     var wasDone by remember { mutableStateOf(done) }
 
-    // เด้งเบาๆ (1 -> 1.15 -> 1) เฉพาะตอนเปลี่ยนจากยังไม่จบเป็นจบเซ็ต
-    LaunchedEffect(done) {
-        if (done && !wasDone) {
+    // เด้งเบาๆ (1 -> 1.08 -> 1) เฉพาะตอนเปลี่ยนจากยังไม่จบเป็นจบเซ็ต
+    LaunchedEffect(done, reducedMotion) {
+        if (done && !wasDone && !reducedMotion) {
             scale.snapTo(1f)
             scale.animateTo(
-                targetValue = 1.15f,
+                targetValue = 1.08f,
                 animationSpec = spring(
                     dampingRatio = Spring.DampingRatioMediumBouncy,
                     stiffness = Spring.StiffnessHigh,
@@ -602,6 +605,8 @@ private fun TickButton(done: Boolean, onClick: () -> Unit) {
                     stiffness = Spring.StiffnessMedium,
                 ),
             )
+        } else if (reducedMotion) {
+            scale.snapTo(1f)
         }
         wasDone = done
     }
@@ -620,7 +625,7 @@ private fun TickButton(done: Boolean, onClick: () -> Unit) {
     )
     val iconScale by animateFloatAsState(
         targetValue = if (done) 1.08f else 0.92f,
-        animationSpec = spring(
+        animationSpec = if (reducedMotion) snap() else spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMedium,
         ),
@@ -731,6 +736,7 @@ fun RestTimerBar(
     onPlus: () -> Unit,
     onSkip: () -> Unit,
     onFinished: () -> Unit,
+    onClick: () -> Unit = {},
 ) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(state.endAtMillis) {
@@ -756,7 +762,7 @@ fun RestTimerBar(
             .padding(horizontal = 12.dp, vertical = 10.dp)
             .fillMaxWidth(),
     ) {
-        Column(Modifier.clip(pillShape)) {
+        Column(Modifier.clip(pillShape).clickable(onClick = onClick)) {
             Row(
                 Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,

@@ -16,6 +16,11 @@ class AppPrefs(context: Context) {
         get() = prefs.getBoolean("keepScreenOn", true)
         set(value) = prefs.edit().putBoolean("keepScreenOn", value).apply()
 
+    /** โหมดโฟกัสทีละท่าในหน้า Active Workout (ค่าเริ่มต้น: ปิด = แบบรายการ) */
+    var focusWorkoutMode: Boolean
+        get() = prefs.getBoolean(KEY_FOCUS_WORKOUT_MODE, false)
+        set(value) = prefs.edit().putBoolean(KEY_FOCUS_WORKOUT_MODE, value).apply()
+
     /** เป้าหมายจำนวนครั้งที่ซ้อมต่อสัปดาห์ (1..7, ค่าเริ่มต้น: 3) */
     var weeklyGoal: Int
         get() = prefs.getInt(KEY_WEEKLY_GOAL, DEFAULT_WEEKLY_GOAL).coerceIn(MIN_WEEKLY_GOAL, MAX_WEEKLY_GOAL)
@@ -38,5 +43,6 @@ class AppPrefs(context: Context) {
         const val MIN_WEEKLY_GOAL = 1
         const val MAX_WEEKLY_GOAL = 7
         private const val KEY_WEEKLY_GOAL = "weeklyGoal"
+        private const val KEY_FOCUS_WORKOUT_MODE = "focusWorkoutMode"
     }
 }
