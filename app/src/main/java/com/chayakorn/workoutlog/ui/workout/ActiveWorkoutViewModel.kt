@@ -10,6 +10,7 @@ import com.chayakorn.workoutlog.data.DraftStore
 import com.chayakorn.workoutlog.data.SetDraft
 import com.chayakorn.workoutlog.data.RoutineExerciseWithExercise
 import com.chayakorn.workoutlog.data.SetLog
+import com.chayakorn.workoutlog.domain.DeloadAdvisor
 import com.chayakorn.workoutlog.domain.DoubleProgression
 import com.chayakorn.workoutlog.domain.DraftRestore
 import com.chayakorn.workoutlog.domain.Format
@@ -62,9 +63,10 @@ data class ExerciseBlockUi(
     val incrementKg: Double = 2.5,
     val advice: ProgressionAdvice,
     val rows: List<SetRowUi>,
+    val isDeload: Boolean = false,
 ) {
-    val adviceMessage: String? get() = DoubleProgression.message(advice)
-    val canIncrease: Boolean get() = advice is ProgressionAdvice.IncreaseWeight
+    val adviceMessage: String? get() = if (isDeload) null else DoubleProgression.message(advice)
+    val canIncrease: Boolean get() = !isDeload && advice is ProgressionAdvice.IncreaseWeight
     val doneWorkingSets: Int get() = rows.count { it.isDone && !it.isWarmup }
     val isBarbell: Boolean get() = equipment.contains("barbell", ignoreCase = true)
 }
@@ -77,6 +79,7 @@ data class ActiveWorkoutUiState(
     val blocks: List<ExerciseBlockUi> = emptyList(),
     val keepScreenOn: Boolean = true,
     val focusMode: Boolean = false,
+    val isDeload: Boolean = false,
 ) {
     val loggedSetCount: Int get() = blocks.sumOf { b -> b.rows.count { it.isDone } }
 }
@@ -126,6 +129,7 @@ class ActiveWorkoutViewModel(app: Application, savedStateHandle: SavedStateHandl
             _uiState.update { it.copy(isLoading = false, sessionMissing = true) }
             return
         }
+        val isDeload = session.isDeload
         val routine = session.routineId?.let { routineDao.getRoutine(it) }
         val items = session.routineId?.let { routineDao.getRoutineExercises(it) }.orEmpty()
         val logged = sessionDao.getSetsForSession(sessionId).groupBy { it.exerciseId }
@@ -135,7 +139,7 @@ class ActiveWorkoutViewModel(app: Application, savedStateHandle: SavedStateHandl
         val routineBlocks = items.map { item ->
             val last = sessionDao.getLastSessionSets(item.exercise.id, excludeSessionId = sessionId)
             lastSets[item.exercise.id] = last
-            buildBlock(item, last, logged[item.exercise.id].orEmpty(), drafts[item.exercise.id].orEmpty())
+            buildBlock(item, last, logged[item.exercise.id].orEmpty(), drafts[item.exercise.id].orEmpty(), isDeload)
         }
         // ท่าที่บันทึกเซ็ตไปแล้วในรอบนี้ แต่ไม่อยู่ในตารางแล้ว (เช่น ถูกลบ/เอาออกจากตารางระหว่างซ้อม)
         val inRoutine = items.mapTo(mutableSetOf()) { it.exercise.id }
@@ -160,6 +164,7 @@ class ActiveWorkoutViewModel(app: Application, savedStateHandle: SavedStateHandl
                 incrementKg = exercise.defaultIncrementKg.takeIf { it > 0.0 } ?: 2.5,
                 advice = ProgressionAdvice.NoHistory,
                 rows = emptyList(),
+                isDeload = isDeload,
             )
             buildRows(base, targetSets = base.targetSets, logged = exLogged, drafts = exDrafts)
         }
@@ -169,6 +174,7 @@ class ActiveWorkoutViewModel(app: Application, savedStateHandle: SavedStateHandl
                 routineName = routine?.name ?: if (session.routineId == null) "ตารางที่ถูกลบไปแล้ว" else "",
                 startedAt = session.startedAt,
                 blocks = routineBlocks + orphanBlocks,
+                isDeload = isDeload,
             )
         }
     }
@@ -178,19 +184,28 @@ class ActiveWorkoutViewModel(app: Application, savedStateHandle: SavedStateHandl
         last: List<SetLog>,
         logged: List<SetLog>,
         drafts: List<SetDraft>,
+        isDeload: Boolean,
     ): ExerciseBlockUi {
         val re = item.routineExercise
-        val advice = DoubleProgression.advise(last, ProgressionTarget.from(item))
+        val incrementKg = item.incrementKg.takeIf { it > 0.0 } ?: 2.5
+        val targetSets = if (isDeload) DeloadAdvisor.deloadSets(re.targetSets) else re.targetSets
+        val rawAdvice = DoubleProgression.advise(last, ProgressionTarget.from(item))
+        val advice = if (isDeload && rawAdvice is ProgressionAdvice.IncreaseWeight) {
+            ProgressionAdvice.KeepWeight(rawAdvice.currentWeightKg)
+        } else {
+            rawAdvice
+        }
         val base = ExerciseBlockUi(
             exerciseId = item.exercise.id, position = re.position, name = item.exercise.name,
             targetMuscle = item.exercise.targetMuscle, equipment = item.exercise.equipment,
-            targetSets = re.targetSets,
+            targetSets = targetSets,
             minReps = re.minReps, maxReps = re.maxReps, targetRir = re.targetRir,
             restSeconds = re.restSeconds, formNotes = item.exercise.formNotes,
-            incrementKg = item.incrementKg.takeIf { it > 0.0 } ?: 2.5,
+            incrementKg = incrementKg,
             advice = advice, rows = emptyList(),
+            isDeload = isDeload,
         )
-        return buildRows(base, re.targetSets, logged, drafts)
+        return buildRows(base, targetSets, logged, drafts)
     }
 
     private fun buildRows(
@@ -238,7 +253,14 @@ class ActiveWorkoutViewModel(app: Application, savedStateHandle: SavedStateHandl
         val previous = SetRows.matchPrevious(flags, lastSets[block.exerciseId].orEmpty())
         return block.copy(rows = block.rows.mapIndexed { i, row ->
             if (row.isDone || row.weight.isNotEmpty()) row
-            else row.copy(weight = SetRows.suggestedWeight(row.isWarmup, previous[i], block.advice)?.let(Format::kg) ?: "")
+            else {
+                val suggested = if (block.isDeload && !row.isWarmup) {
+                    DeloadAdvisor.deloadWeight(previous[i]?.weightKg, block.incrementKg)
+                } else {
+                    SetRows.suggestedWeight(row.isWarmup, previous[i], block.advice)
+                }
+                row.copy(weight = suggested?.let(Format::kg) ?: "")
+            }
         })
     }
 

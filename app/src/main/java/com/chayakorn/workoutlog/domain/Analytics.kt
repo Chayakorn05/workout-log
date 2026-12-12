@@ -49,7 +49,8 @@ object Analytics {
 
     /** แปลงเซ็ตทั้งหมดของท่าเป็นจุดบนกราฟ (1 จุดต่อรอบ) เรียงตามเวลา  รอบที่คำนวณ e1RM ไม่ได้ (ทุกเซ็ต > 12 ครั้ง) ถูกข้าม */
     fun e1rmTrend(rows: List<SetWithSessionTime>): List<E1rmPoint> =
-        rows.groupBy { it.sessionStartedAt }
+        rows.filter { !it.sessionIsDeload }
+            .groupBy { it.sessionStartedAt }
             .mapNotNull { (time, list) ->
                 list.mapNotNull { row -> WorkoutMath.e1rm(row.set)?.let { it to row.set } }
                     .maxByOrNull { it.first }

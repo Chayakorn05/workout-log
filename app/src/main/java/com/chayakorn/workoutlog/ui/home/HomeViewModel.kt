@@ -13,6 +13,8 @@ import com.chayakorn.workoutlog.data.WorkoutSession
 import com.chayakorn.workoutlog.domain.Analytics
 import com.chayakorn.workoutlog.domain.BodyWeightStats
 import com.chayakorn.workoutlog.domain.Calendar
+import com.chayakorn.workoutlog.domain.DeloadAdvice
+import com.chayakorn.workoutlog.domain.DeloadAdvisor
 import com.chayakorn.workoutlog.domain.HomeStats
 import com.chayakorn.workoutlog.domain.LatestPr
 import com.chayakorn.workoutlog.domain.MovingAveragePoint
@@ -78,6 +80,9 @@ data class HomeUiState(
     val bodyWeightWeeklyChangeKg: Double? = null,
     val goalWeightKg: Double? = null,
     val bodyWeightSparkline: List<MovingAveragePoint> = emptyList(),
+    val isDeloadActive: Boolean = false,
+    val deloadDaysRemaining: Int = 0,
+    val deloadAdvice: DeloadAdvice = DeloadAdvice(shouldDeload = false),
 ) {
     /** เปิดใช้งานรอบสลับเมื่อมีตารางในรอบอย่างน้อย 2 ตาราง */
     val isRotationActive: Boolean get() = rotation.size >= 2
@@ -138,6 +143,12 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         val sparkline: List<MovingAveragePoint>,
     )
 
+    private data class DeloadBundle(
+        val isActive: Boolean,
+        val daysRemaining: Int,
+        val advice: DeloadAdvice,
+    )
+
     private val db = AppDatabase.get(app)
     private val routineDao = db.routineDao()
     private val sessionDao = db.sessionDao()
@@ -190,6 +201,11 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private val finishedSessions = sessionDao.observeFinishedSessions()
+    private val allFinishedWorkingSets = sessionDao.observeAllFinishedWorkingSets()
+    private val targetRirByRoutineExercise = routineDao.observeAllRoutineExercises()
+        .map { list ->
+            list.associate { (it.routineExercise.routineId to it.routineExercise.exerciseId) to it.routineExercise.targetRir }
+        }
 
     private val sessionsThisWeek = currentWeek.flatMapLatest { week ->
         sessionDao.observeFinishedSessionCount(week.startMillis, week.endMillis)
@@ -239,7 +255,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         Calendar.weeklyStreak(sessions.map { it.startedAt }, now)
     }
 
-    private val latestPr = sessionDao.observeAllFinishedWorkingSets()
+    private val latestPr = allFinishedWorkingSets
         .map { rows -> HomeStats.latestPr(rows) }
 
     private val routineSummaryBundle = combine(
@@ -308,12 +324,42 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
+    private val deloadPrefsAndNow = combine(
+        prefs.observeDeloadStartEpochDay(),
+        prefs.observeDeloadSnoozeUntilEpochDay(),
+        todayMillis,
+    ) { start, snooze, now -> Triple(start, snooze, now) }
+
+    private val deloadBundle = combine(
+        allFinishedWorkingSets,
+        targetRirByRoutineExercise,
+        finishedSessions,
+        deloadPrefsAndNow,
+    ) { workingSets, targetRirMap, sessions, (deloadStart, snoozeUntil, now) ->
+        val zone = ZoneId.systemDefault()
+        val todayEpochDay = Instant.ofEpochMilli(now).atZone(zone).toLocalDate().toEpochDay()
+        DeloadBundle(
+            isActive = DeloadAdvisor.isDeloadActive(deloadStart, todayEpochDay),
+            daysRemaining = DeloadAdvisor.deloadDaysRemaining(deloadStart, todayEpochDay),
+            advice = DeloadAdvisor.advise(
+                workingSets = workingSets,
+                targetRirByRoutineExercise = targetRirMap,
+                finishedSessions = sessions,
+                deloadStartEpochDay = deloadStart,
+                deloadSnoozeUntilEpochDay = snoozeUntil,
+                nowMillis = now,
+                zone = zone,
+            ),
+        )
+    }
+
     val uiState: StateFlow<HomeUiState> = combine(
         routineSummaryBundle,
         weekStatsBundle,
         extrasBundle,
         bodyWeightBundle,
-    ) { routineBundle, weekBundle, extras, bw ->
+        deloadBundle,
+    ) { routineBundle, weekBundle, extras, bw, deload ->
         val sel = routineBundle.selection
         HomeUiState(
             isLoading = false,
@@ -339,6 +385,9 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             bodyWeightWeeklyChangeKg = bw.weeklyChangeKg,
             goalWeightKg = bw.goalKg,
             bodyWeightSparkline = bw.sparkline,
+            isDeloadActive = deload.isActive,
+            deloadDaysRemaining = deload.daysRemaining,
+            deloadAdvice = deload.advice,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 
@@ -371,6 +420,29 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         overrideRoutineId.value = routineId
     }
 
+    /** เริ่มสัปดาห์ deload 7 วันตั้งแต่วันนี้ */
+    fun startDeload() {
+        val now = System.currentTimeMillis()
+        val today = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate().toEpochDay()
+        prefs.deloadStartEpochDay = today
+        prefs.deloadSnoozeUntilEpochDay = null
+        todayMillis.value = now
+    }
+
+    /** ซ่อนคำแนะนำ deload เป็นเวลา 7 วัน */
+    fun snoozeDeload() {
+        val now = System.currentTimeMillis()
+        val today = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate().toEpochDay()
+        prefs.deloadSnoozeUntilEpochDay = today + DeloadAdvisor.SNOOZE_DAYS
+        todayMillis.value = now
+    }
+
+    /** จบสัปดาห์ deload ก่อนกำหนด */
+    fun endDeload() {
+        prefs.deloadStartEpochDay = null
+        todayMillis.value = System.currentTimeMillis()
+    }
+
     /** ปุ่มเริ่มซ้อม: ซ้อมต่อรอบที่ค้างอยู่ หรือสร้างรอบใหม่จากตารางถัดไป (กันกดซ้ำ) */
     fun startOrResume(onReady: (sessionId: Long) -> Unit) {
         if (starting) return
@@ -383,7 +455,14 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                     return@launch
                 }
                 val routine = uiState.value.routine ?: return@launch
-                val sessionId = sessionDao.insertSession(WorkoutSession(routineId = routine.id))
+                val today = Instant.ofEpochMilli(System.currentTimeMillis())
+                    .atZone(ZoneId.systemDefault()).toLocalDate().toEpochDay()
+                val sessionId = sessionDao.insertSession(
+                    WorkoutSession(
+                        routineId = routine.id,
+                        isDeload = DeloadAdvisor.isDeloadActive(prefs.deloadStartEpochDay, today),
+                    )
+                )
                 overrideRoutineId.value = null
                 onReady(sessionId)
             } finally {

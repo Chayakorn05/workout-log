@@ -48,6 +48,7 @@ data class SetWithExerciseName(
 data class SetWithSessionTime(
     @Embedded val set: SetLog,
     val sessionStartedAt: Long,
+    val sessionIsDeload: Boolean = false,
 )
 
 /** เซ็ต + ชื่อท่า + เวลาเริ่มรอบ (ใช้หา PR ล่าสุดข้ามทุกท่า) */
@@ -55,4 +56,5 @@ data class WorkingSetRecordRow(
     @Embedded val set: SetLog,
     val exerciseName: String,
     val sessionStartedAt: Long,
+    val sessionIsDeload: Boolean = false,
 )

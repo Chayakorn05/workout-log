@@ -21,6 +21,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  *      id ของท่าไม่เปลี่ยน ประวัติเซ็ตเดิมจึงย้ายมาอยู่ใต้ชื่อใหม่ทั้งหมด
  *  6 = schema เท่าเดิม เปลี่ยนชื่อท่า "Incline Bench Press" เป็น "Incline Dumbbell Press" (ท่าที่ซ้อมจริง) -> [MIGRATION_5_6]
  *  7 = เพิ่มตาราง body_weight_logs (น้ำหนักตัว) -> AutoMigration 6→7 ข้อมูลเดิมอยู่ครบ
+ *  8 = เพิ่มคอลัมน์ isDeload ใน workout_sessions (ค่าเริ่มต้น 0) -> AutoMigration 7→8 ข้อมูลเดิมอยู่ครบ
  *
  * กฎเมื่อแก้ Entity ในอนาคต: เพิ่ม version + เพิ่ม AutoMigration (หรือ Migration ที่เขียนเอง)
  * + เพิ่มเทสต์ใน androidTest/MigrationTest ห้ามใช้ fallbackToDestructiveMigration กับ version ที่มีผู้ใช้แล้ว
@@ -35,12 +36,13 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SetDraft::class,
         BodyWeightLog::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 2, to = 3),
         AutoMigration(from = 3, to = 4),
         AutoMigration(from = 6, to = 7),
+        AutoMigration(from = 7, to = 8),
     ],
 )
 @TypeConverters(Converters::class)

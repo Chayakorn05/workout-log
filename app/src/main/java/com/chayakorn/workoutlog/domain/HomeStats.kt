@@ -27,7 +27,7 @@ object HomeStats {
 
     /**
      * ประมาณระยะเวลาซ้อมของตาราง (นาที):
-     * - ถ้ามีรอบที่จบแล้วของตารางนี้: ใช้ค่าเฉลี่ย (endedAt - startedAt) ของไม่เกิน 3 รอบล่าสุด
+     * - ถ้ามีรอบที่จบแล้วของตารางนี้: ใช้ค่าเฉลี่ย (endedAt - startedAt) ของไม่เกิน 3 รอบล่าสุด (ไม่นับรอบ deload ที่สั้นกว่าปกติ)
      * - ถ้ายังไม่มี: รวม targetSets × (restSeconds + 45 วินาที) แล้วปัดเป็นทวีคูณของ 5 นาที
      */
     fun estimateDurationMinutes(
@@ -37,7 +37,7 @@ object HomeStats {
     ): Int {
         val recent = finishedSessions
             .asSequence()
-            .filter { it.routineId == routineId && it.endedAt != null && it.endedAt > it.startedAt }
+            .filter { it.routineId == routineId && !it.isDeload && it.endedAt != null && it.endedAt > it.startedAt }
             .sortedByDescending { it.startedAt }
             .take(MAX_RECENT_SESSIONS_FOR_DURATION)
             .toList()
@@ -78,7 +78,7 @@ object HomeStats {
      * โดยไม่นับรอบแรกสุดที่เล่นท่านั้น (รอบแรกสุดเป็นเพียงฐานเปรียบเทียบ)
      */
     fun latestPr(rows: List<WorkingSetRecordRow>): LatestPr? {
-        val working = rows.filter { !it.set.isWarmup }
+        val working = rows.filter { !it.set.isWarmup && !it.sessionIsDeload }
         if (working.isEmpty()) return null
 
         val candidates = mutableListOf<PrCandidate>()

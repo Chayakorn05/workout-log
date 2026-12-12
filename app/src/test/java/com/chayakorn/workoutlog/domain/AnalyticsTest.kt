@@ -32,6 +32,17 @@ class AnalyticsTest {
         assertNull(Analytics.e1rmChange(trend.take(1)))
     }
 
+    @Test fun `e1rmTrend and ExerciseRecords exclude deload sessions`() {
+        val rows = listOf(
+            SetWithSessionTime(set(60.0, 8), 1_000, sessionIsDeload = false),
+            SetWithSessionTime(set(90.0, 8), 2_000, sessionIsDeload = true),
+        )
+        val trend = Analytics.e1rmTrend(rows)
+        assertEquals(listOf(1_000L), trend.map { it.sessionStartedAt })
+        val records = ExerciseRecords.from(rows)
+        assertEquals(60.0, records.maxWeight?.value ?: 0.0, 1e-9)
+    }
+
     @Test fun `weekly effective sets count primary 1 and secondary 0_5, only effective sets`() {
         fun row(primary: MuscleGroup, secondary: MuscleGroup?, rir: Double? = 1.0) =
             SetWithGroup(set(60.0, 8, rir), primary, secondary, 0)

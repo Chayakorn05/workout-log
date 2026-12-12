@@ -1,5 +1,6 @@
 package com.chayakorn.workoutlog.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -85,6 +86,7 @@ data class WorkoutSession(
     val startedAt: Long = System.currentTimeMillis(),
     val endedAt: Long? = null,
     val notes: String = "",
+    @ColumnInfo(defaultValue = "0") val isDeload: Boolean = false,
 )
 
 /**

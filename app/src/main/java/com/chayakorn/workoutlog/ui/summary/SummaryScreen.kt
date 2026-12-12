@@ -8,6 +8,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,6 +38,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -101,7 +103,7 @@ fun SummaryScreen(onDone: () -> Unit, viewModel: SummaryViewModel = viewModel())
             }
             else -> Box(Modifier.padding(padding).fillMaxSize()) {
                 SummaryContent(s, Modifier.fillMaxSize())
-                if (s.records.isNotEmpty()) {
+                if (!s.isDeload && s.records.isNotEmpty()) {
                     ConfettiBurst(Modifier.fillMaxSize())
                 }
             }
@@ -120,11 +122,12 @@ private fun SummaryContent(s: SessionSummary, modifier: Modifier) {
             SummaryHeader(
                 routineName = s.routineName,
                 durationMillis = s.durationMillis,
-                hasPr = s.records.isNotEmpty(),
+                hasPr = !s.isDeload && s.records.isNotEmpty(),
+                isDeload = s.isDeload,
             )
         }
 
-        if (s.records.isNotEmpty()) {
+        if (!s.isDeload && s.records.isNotEmpty()) {
             item { NewPrCard(records = s.records) }
         }
 
@@ -132,8 +135,10 @@ private fun SummaryContent(s: SessionSummary, modifier: Modifier) {
             StatsBentoGrid(s = s)
         }
 
-        item {
-            NextSessionCard(recommendations = s.recommendations)
+        if (!s.isDeload) {
+            item {
+                NextSessionCard(recommendations = s.recommendations)
+            }
         }
     }
 }
@@ -144,6 +149,7 @@ private fun SummaryHeader(
     routineName: String,
     durationMillis: Long,
     hasPr: Boolean,
+    isDeload: Boolean,
 ) {
     val colors = MaterialTheme.colorScheme
     val reducedMotion = rememberReducedMotion()
@@ -211,12 +217,31 @@ private fun SummaryHeader(
                 )
             }
             Spacer(Modifier.width(14.dp))
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    "ซ้อมเสร็จแล้ว",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = colors.onSurface,
-                )
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        "ซ้อมเสร็จแล้ว",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = colors.onSurface,
+                    )
+                    if (isDeload) {
+                        Surface(
+                            color = colors.secondary.copy(alpha = 0.16f),
+                            contentColor = colors.secondary,
+                            shape = RoundedCornerShape(999.dp),
+                            border = BorderStroke(1.dp, colors.secondary.copy(alpha = 0.45f)),
+                        ) {
+                            Text(
+                                "รอบ deload",
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                }
                 Text(
                     subtitle,
                     style = MaterialTheme.typography.bodyMedium.tabular(),

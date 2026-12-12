@@ -57,7 +57,7 @@ data class AnalyticsSummary(
                 null
             }
 
-            val prCount = countPrEvents(working, windowStart, windowEnd)
+            val prCount = countPrEvents(working.filter { !it.sessionIsDeload }, windowStart, windowEnd)
 
             return AnalyticsSummary(
                 sessions = sessionsInWindow,

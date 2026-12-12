@@ -53,8 +53,13 @@ class SummaryViewModel(app: Application, savedStateHandle: SavedStateHandle) : A
                     target = item?.let(ProgressionTarget::from),
                 )
             }
-            val history = exerciseIds.associateWith { sessionDao.getWorkingSetHistory(it, excludeSessionId = sessionId) }
-            val previousVolumeKg = session.routineId?.let { routineId ->
+            val history = if (session.isDeload) {
+                emptyMap()
+            } else {
+                exerciseIds.associateWith { sessionDao.getWorkingSetHistory(it, excludeSessionId = sessionId) }
+            }
+            // รอบ deload ไม่เทียบ Volume กับรอบก่อน และรอบปกติก็ไม่เทียบกับรอบ deload (query ข้ามให้แล้ว)
+            val previousVolumeKg = if (session.isDeload) null else session.routineId?.let { routineId ->
                 val prevId = sessionDao.getPreviousFinishedSessionId(
                     routineId = routineId,
                     excludeSessionId = sessionId,
@@ -71,6 +76,7 @@ class SummaryViewModel(app: Application, savedStateHandle: SavedStateHandle) : A
                 history = history,
                 routineName = routineName,
                 previousVolumeKg = previousVolumeKg,
+                isDeload = session.isDeload,
             )
             _uiState.value = SummaryUiState(isLoading = false, summary = built)
         }

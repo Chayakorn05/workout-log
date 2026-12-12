@@ -25,7 +25,7 @@ data class ExerciseRecords(
          */
         fun from(rows: List<SetWithSessionTime>): ExerciseRecords {
             val working = rows
-                .filter { !it.set.isWarmup }
+                .filter { !it.set.isWarmup && !it.sessionIsDeload }
                 .sortedWith(compareBy({ it.sessionStartedAt }, { it.set.setOrder }, { it.set.loggedAt }))
             if (working.isEmpty()) return ExerciseRecords()
 

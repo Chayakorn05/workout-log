@@ -27,6 +27,7 @@ data class SessionSummary(
     val exerciseCount: Int = 0,
     val routineName: String = "",
     val previousVolumeKg: Double? = null,
+    val isDeload: Boolean = false,
 ) {
     val volumeChangePercent: Double?
         get() = SessionSummaries.volumeChangePercent(totalVolumeKg, previousVolumeKg)
@@ -55,22 +56,31 @@ object SessionSummaries {
         history: Map<Long, List<SetLog>>,
         routineName: String = "",
         previousVolumeKg: Double? = null,
+        isDeload: Boolean = false,
     ): SessionSummary {
         val setsByExercise = sets.groupBy { it.exerciseId }
         val ordered = exercises
             .filter { setsByExercise.containsKey(it.id) }
             .sortedWith(compareBy<ExerciseInfo> { it.position ?: Int.MAX_VALUE }.thenBy { it.name })
 
-        val records = ordered.flatMap { ex ->
-            PersonalRecords.find(ex.id, history[ex.id].orEmpty(), setsByExercise[ex.id].orEmpty())
-                .map { NamedRecord(ex.name, it) }
+        val records = if (isDeload) {
+            emptyList()
+        } else {
+            ordered.flatMap { ex ->
+                PersonalRecords.find(ex.id, history[ex.id].orEmpty(), setsByExercise[ex.id].orEmpty())
+                    .map { NamedRecord(ex.name, it) }
+            }
         }
 
-        val recommendations = ordered.mapNotNull { ex ->
-            val target = ex.target ?: return@mapNotNull null
-            val advice = DoubleProgression.advise(setsByExercise[ex.id].orEmpty(), target)
-            if (advice == ProgressionAdvice.NoHistory) null else Recommendation(ex.name, advice)
-        }.sortedByDescending { it.isIncrease } // ท่าที่ควรเพิ่มน้ำหนักขึ้นก่อน
+        val recommendations = if (isDeload) {
+            emptyList()
+        } else {
+            ordered.mapNotNull { ex ->
+                val target = ex.target ?: return@mapNotNull null
+                val advice = DoubleProgression.advise(setsByExercise[ex.id].orEmpty(), target)
+                if (advice == ProgressionAdvice.NoHistory) null else Recommendation(ex.name, advice)
+            }.sortedByDescending { it.isIncrease } // ท่าที่ควรเพิ่มน้ำหนักขึ้นก่อน
+        }
 
         return SessionSummary(
             durationMillis = (endedAt - startedAt).coerceAtLeast(0),
@@ -81,6 +91,7 @@ object SessionSummaries {
             exerciseCount = ordered.size,
             routineName = routineName,
             previousVolumeKg = previousVolumeKg,
+            isDeload = isDeload,
         )
     }
 }

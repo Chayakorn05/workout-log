@@ -46,6 +46,7 @@ interface SessionDao {
         SELECT ws.id FROM workout_sessions ws
         WHERE ws.routineId = :routineId
           AND ws.endedAt IS NOT NULL
+          AND ws.isDeload = 0
           AND ws.id != :excludeSessionId
           AND ws.startedAt < :beforeStartedAt
         ORDER BY ws.startedAt DESC LIMIT 1
@@ -156,7 +157,7 @@ interface SessionDao {
         SELECT * FROM set_logs
         WHERE exerciseId = :exerciseId AND sessionId = (
             SELECT ws.id FROM workout_sessions ws
-            WHERE ws.endedAt IS NOT NULL AND ws.id != :excludeSessionId
+            WHERE ws.endedAt IS NOT NULL AND ws.isDeload = 0 AND ws.id != :excludeSessionId
               AND EXISTS (SELECT 1 FROM set_logs s WHERE s.sessionId = ws.id AND s.exerciseId = :exerciseId)
             ORDER BY ws.startedAt DESC LIMIT 1
         )
@@ -165,21 +166,21 @@ interface SessionDao {
     )
     suspend fun getLastSessionSets(exerciseId: Long, excludeSessionId: Long = -1): List<SetLog>
 
-    /** Working sets ทั้งหมดในอดีตของท่านี้ (ใช้หา PR) */
+    /** Working sets ทั้งหมดในอดีตของท่านี้ (ใช้หา PR, ไม่นับรอบ deload) */
     @Query(
         """
         SELECT s.* FROM set_logs s JOIN workout_sessions ws ON ws.id = s.sessionId
         WHERE s.exerciseId = :exerciseId AND s.isWarmup = 0
-          AND ws.endedAt IS NOT NULL AND ws.id != :excludeSessionId
+          AND ws.endedAt IS NOT NULL AND ws.isDeload = 0 AND ws.id != :excludeSessionId
         """
     )
     suspend fun getWorkingSetHistory(exerciseId: Long, excludeSessionId: Long = -1): List<SetLog>
 
-    /** Working sets ของท่านี้ทั้งหมดเรียงตามเวลา (กราฟ e1RM) */
+    /** Working sets ของท่านี้ทั้งหมดเรียงตามเวลา (กราฟ e1RM, ไม่นับรอบ deload) */
     @Query(
         """
         SELECT s.* FROM set_logs s JOIN workout_sessions ws ON ws.id = s.sessionId
-        WHERE s.exerciseId = :exerciseId AND s.isWarmup = 0 AND ws.endedAt IS NOT NULL
+        WHERE s.exerciseId = :exerciseId AND s.isWarmup = 0 AND ws.endedAt IS NOT NULL AND ws.isDeload = 0
         ORDER BY ws.startedAt, s.setOrder
         """
     )
@@ -188,7 +189,7 @@ interface SessionDao {
     /** Working sets ของท่านี้ทุกรอบที่จบแล้ว พร้อมเวลาเริ่มรอบ (กราฟ e1RM) */
     @Query(
         """
-        SELECT s.*, ws.startedAt AS sessionStartedAt FROM set_logs s
+        SELECT s.*, ws.startedAt AS sessionStartedAt, ws.isDeload AS sessionIsDeload FROM set_logs s
         JOIN workout_sessions ws ON ws.id = s.sessionId
         WHERE s.exerciseId = :exerciseId AND s.isWarmup = 0 AND ws.endedAt IS NOT NULL
         ORDER BY ws.startedAt, s.setOrder
@@ -197,7 +198,7 @@ interface SessionDao {
     fun observeWorkingSetsWithTime(exerciseId: Long): Flow<List<SetWithSessionTime>>
 
     /**
-     * ท่าที่มี Working Set ในรอบที่จบแล้วอย่างน้อย 1 เซ็ต (ตัวเลือกท่าในหน้า Analytics)
+     * ท่าที่มี Working Set ในรอบที่จบแล้วอย่างน้อย 1 เซ็ต (ตัวเลือกท่าในหน้า Analytics, ไม่นับรอบที่เล่นเฉพาะ deload)
      * เรียงตามลำดับในตารางหลัก ท่าที่ไม่อยู่ในตารางหลักต่อท้ายตามชื่อ
      */
     @Query(
@@ -205,7 +206,7 @@ interface SessionDao {
         SELECT e.* FROM exercises e
         WHERE EXISTS (
             SELECT 1 FROM set_logs s JOIN workout_sessions ws ON ws.id = s.sessionId
-            WHERE s.exerciseId = e.id AND ws.endedAt IS NOT NULL AND s.isWarmup = 0
+            WHERE s.exerciseId = e.id AND ws.endedAt IS NOT NULL AND ws.isDeload = 0 AND s.isWarmup = 0
         )
         ORDER BY COALESCE((
             SELECT re.position FROM routine_exercises re JOIN routines r ON r.id = re.routineId
@@ -229,10 +230,10 @@ interface SessionDao {
     )
     fun observeWorkingSetsInRange(from: Long, to: Long): Flow<List<SetWithGroup>>
 
-    /** Working sets ทั้งหมดจากรอบที่จบแล้ว พร้อมชื่อท่าและเวลาเริ่มรอบ (ใช้หา PR ล่าสุด) */
+    /** Working sets ทั้งหมดจากรอบที่จบแล้ว พร้อมชื่อท่า เวลาเริ่มรอบ และสถานะ deload */
     @Query(
         """
-        SELECT s.*, e.name AS exerciseName, ws.startedAt AS sessionStartedAt
+        SELECT s.*, e.name AS exerciseName, ws.startedAt AS sessionStartedAt, ws.isDeload AS sessionIsDeload
         FROM set_logs s
         JOIN workout_sessions ws ON ws.id = s.sessionId
         JOIN exercises e ON e.id = s.exerciseId

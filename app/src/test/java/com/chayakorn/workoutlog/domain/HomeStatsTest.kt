@@ -59,6 +59,7 @@ class HomeStatsTest {
         reps: Int,
         setOrder: Int = 1,
         isWarmup: Boolean = false,
+        sessionIsDeload: Boolean = false,
     ) = WorkingSetRecordRow(
         set = SetLog(
             id = sessionId * 100 + setOrder,
@@ -72,6 +73,7 @@ class HomeStatsTest {
         ),
         exerciseName = exerciseName,
         sessionStartedAt = sessionStartedAt,
+        sessionIsDeload = sessionIsDeload,
     )
 
     @Test fun `estimateDurationMinutes averages last up to 3 finished sessions and ignores unfinished`() {
@@ -90,6 +92,14 @@ class HomeStatsTest {
         )
         // เฉลี่ย (50 + 60 + 70) / 3 = 60 นาที
         assertEquals(60, minutes)
+    }
+
+    @Test fun `estimateDurationMinutes ignores deload sessions`() {
+        val sessions = listOf(
+            finishedSession(routineId = 1L, startedAt = 1_000L, durationMinutes = 60),
+            finishedSession(routineId = 1L, startedAt = 2_000L, durationMinutes = 60).copy(isDeload = true, endedAt = 2_000L + 20 * 60_000L),
+        )
+        assertEquals(60, HomeStats.estimateDurationMinutes(1L, sessions, emptyList()))
     }
 
     @Test fun `estimateDurationMinutes falls back to formula rounded to 5 min when no finished sessions`() {
@@ -171,5 +181,17 @@ class HomeStatsTest {
         assertEquals(7, pr.reps)
         assertEquals(4_000L, pr.sessionStartedAt)
         assertEquals(80.0 * (1 + 7 / 30.0) - 80.0 * (1 + 6 / 30.0), pr.deltaE1rm, 1e-9)
+    }
+
+    @Test fun `latestPr ignores deload sessions both as PRs and as first session`() {
+        val rows = listOf(
+            // รอบ deload แรกสุด: ไม่นับเป็นรอบแรกของท่า
+            row(1L, "Bench Press", sessionId = 1L, sessionStartedAt = 1_000L, weightKg = 40.0, reps = 8, sessionIsDeload = true),
+            // รอบปกติแรก: ถือเป็นรอบแรกของท่า (ไม่ใช่ PR)
+            row(1L, "Bench Press", sessionId = 2L, sessionStartedAt = 2_000L, weightKg = 60.0, reps = 8),
+            // รอบ deload ถัดมา: แม้หนักกว่าก็ไม่นับ PR
+            row(1L, "Bench Press", sessionId = 3L, sessionStartedAt = 3_000L, weightKg = 80.0, reps = 8, sessionIsDeload = true),
+        )
+        assertNull(HomeStats.latestPr(rows))
     }
 }

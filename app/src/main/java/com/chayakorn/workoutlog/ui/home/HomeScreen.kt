@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -79,6 +80,7 @@ import com.chayakorn.workoutlog.data.AppPrefs
 import com.chayakorn.workoutlog.domain.Analytics
 import com.chayakorn.workoutlog.domain.BodyWeightInput
 import com.chayakorn.workoutlog.domain.BodyWeightStats
+import com.chayakorn.workoutlog.domain.DeloadAdvice
 import com.chayakorn.workoutlog.domain.Format
 import com.chayakorn.workoutlog.domain.LatestPr
 import com.chayakorn.workoutlog.domain.MovingAveragePoint
@@ -86,6 +88,7 @@ import com.chayakorn.workoutlog.domain.ProgressionAlert
 import com.chayakorn.workoutlog.domain.RoutineRotation
 import com.chayakorn.workoutlog.domain.WeekVolume
 import com.chayakorn.workoutlog.ui.common.AnimatedNumberText
+import com.chayakorn.workoutlog.ui.common.ConfirmDialog
 import com.chayakorn.workoutlog.ui.common.ScreenHeader
 import com.chayakorn.workoutlog.ui.common.ThaiDates
 import com.chayakorn.workoutlog.ui.common.WorkoutCard
@@ -109,6 +112,7 @@ fun HomeScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var goalDialogOpen by remember { mutableStateOf(false) }
     var weightDialogOpen by remember { mutableStateOf(false) }
+    var endDeloadDialogOpen by remember { mutableStateOf(false) }
 
     LifecycleResumeEffect(Unit) {
         viewModel.refreshWeek()
@@ -129,6 +133,17 @@ fun HomeScreen(
             hasTodayEntry = state.hasTodayBodyWeight,
             onConfirm = viewModel::logTodayBodyWeight,
             onDismiss = { weightDialogOpen = false },
+        )
+    }
+
+    if (endDeloadDialogOpen) {
+        ConfirmDialog(
+            title = "จบสัปดาห์ deload?",
+            message = "หลังจากจบ deload แอปจะกลับไปแนะนำน้ำหนักและจำนวนเซ็ตตามปกติ",
+            confirmLabel = "จบ deload",
+            destructive = false,
+            onConfirm = viewModel::endDeload,
+            onDismiss = { endDeloadDialogOpen = false },
         )
     }
 
@@ -166,6 +181,22 @@ fun HomeScreen(
                     onSelectRoutine = viewModel::selectRoutineForNextSession,
                 )
             }
+            if (state.isDeloadActive) {
+                item {
+                    DeloadActiveCard(
+                        daysRemaining = state.deloadDaysRemaining,
+                        onEndDeload = { endDeloadDialogOpen = true },
+                    )
+                }
+            } else if (state.deloadAdvice.shouldDeload) {
+                item {
+                    DeloadRecommendationCard(
+                        advice = state.deloadAdvice,
+                        onStartDeload = viewModel::startDeload,
+                        onSnooze = viewModel::snoozeDeload,
+                    )
+                }
+            }
             item {
                 BentoGrid(
                     state = state,
@@ -180,17 +211,19 @@ fun HomeScreen(
                     onOpenGraph = onOpenBodyWeightAnalytics,
                 )
             }
-            item {
-                Text(
-                    "พร้อมเพิ่มน้ำหนักรอบหน้า",
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
-            }
-            if (state.alerts.isEmpty()) {
-                item { EmptyProgressionCard() }
-            } else {
-                items(state.alerts, key = { it.exerciseId }) { ProgressionAlertCard(it) }
+            if (!state.isDeloadActive) {
+                item {
+                    Text(
+                        "พร้อมเพิ่มน้ำหนักรอบหน้า",
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
+                if (state.alerts.isEmpty()) {
+                    item { EmptyProgressionCard() }
+                } else {
+                    items(state.alerts, key = { it.exerciseId }) { ProgressionAlertCard(it) }
+                }
             }
         }
     }
@@ -491,6 +524,132 @@ private fun RoutineHeroCard(
 private fun shortenRoutineName(name: String, maxChars: Int = 14): String {
     val trimmed = name.trim()
     return if (trimmed.length <= maxChars) trimmed else trimmed.take(maxChars - 1).trimEnd() + "…"
+}
+
+/** การ์ดแนะนำสัปดาห์ Deload เมื่อตรวจพบสัญญาณความล้าสะสมหรือความแข็งแรงตก */
+@Composable
+private fun DeloadRecommendationCard(
+    advice: DeloadAdvice,
+    onStartDeload: () -> Unit,
+    onSnooze: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val reasons = remember(advice) { advice.reasons() }
+    WorkoutCard(
+        borderColor = colors.secondary.copy(alpha = 0.45f),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            colors.secondary.copy(alpha = 0.12f),
+                            colors.surfaceContainerHigh,
+                        )
+                    )
+                )
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                "ถึงเวลา deload?",
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.secondary,
+            )
+            if (reasons.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    reasons.forEach { reason ->
+                        Text(
+                            "• $reason",
+                            style = MaterialTheme.typography.bodySmall.tabular(),
+                            color = colors.onSurface,
+                        )
+                    }
+                }
+            }
+            Text(
+                "ลดน้ำหนัก ~60% และเซ็ตครึ่งหนึ่ง 1 สัปดาห์ ให้ร่างกายฟื้นตัว",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Button(
+                    onClick = onStartDeload,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.secondary,
+                        contentColor = colors.onSecondary,
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Text("เริ่ม deload 7 วัน", style = MaterialTheme.typography.labelLarge)
+                }
+                TextButton(
+                    onClick = onSnooze,
+                    colors = ButtonDefaults.textButtonColors(contentColor = colors.onSurfaceVariant),
+                ) {
+                    Text("ยังไม่ตอนนี้", style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+    }
+}
+
+/** การ์ดแสดงสถานะระหว่างอยู่ในสัปดาห์ Deload */
+@Composable
+private fun DeloadActiveCard(
+    daysRemaining: Int,
+    onEndDeload: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    WorkoutCard(
+        borderColor = colors.secondary.copy(alpha = 0.45f),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.horizontalGradient(
+                        colors = listOf(
+                            colors.secondary.copy(alpha = 0.14f),
+                            colors.surfaceContainerHigh,
+                        )
+                    )
+                )
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    "สัปดาห์ deload · เหลืออีก $daysRemaining วัน",
+                    style = MaterialTheme.typography.titleMedium.tabular(),
+                    color = colors.secondary,
+                )
+                Text(
+                    "น้ำหนักแนะนำ ~60% · เซ็ตครึ่งหนึ่ง · ไม่นับ PR",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            TextButton(
+                onClick = onEndDeload,
+                colors = ButtonDefaults.textButtonColors(contentColor = colors.secondary),
+            ) {
+                Text("จบ deload", style = MaterialTheme.typography.labelLarge)
+            }
+        }
+    }
 }
 
 /** ตาราง Bento 2×2: เป้าหมายรายสัปดาห์, Volume, PR ล่าสุด และความต่อเนื่อง */

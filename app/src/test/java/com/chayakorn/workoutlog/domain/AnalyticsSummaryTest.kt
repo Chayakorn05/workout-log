@@ -36,6 +36,7 @@ class AnalyticsSummaryTest {
         setOrder: Int = 1,
         isWarmup: Boolean = false,
         exerciseName: String = "Exercise $exerciseId",
+        sessionIsDeload: Boolean = false,
     ) = WorkingSetRecordRow(
         set = SetLog(
             id = sessionId * 100 + setOrder,
@@ -49,6 +50,7 @@ class AnalyticsSummaryTest {
         ),
         exerciseName = exerciseName,
         sessionStartedAt = sessionStartedAt,
+        sessionIsDeload = sessionIsDeload,
     )
 
     @Test fun `empty inputs return zero summary with null volume change`() {
@@ -149,5 +151,19 @@ class AnalyticsSummaryTest {
         assertEquals(60.0 * 10 + 65.0 * 10, summary.volumeKg, 1e-9)
         assertNull(summary.volumeChangePercent)
         assertEquals(1, summary.prCount)
+    }
+
+    @Test fun `deload sessions are included in volume but excluded from PR count`() {
+        val rows = listOf(
+            // deload ก่อนรอบปกติ -> ไม่นับเป็นรอบแรกของท่า และไม่นับ PR
+            row(1L, 1L, millis(2024, 3, 1), weightKg = 40.0, reps = 10, sessionIsDeload = true),
+            // รอบปกติแรก -> เป็นฐานเท่านั้น
+            row(1L, 2L, millis(2024, 3, 8), weightKg = 60.0, reps = 10),
+            // deload ที่หนักกว่า -> ไม่นับ PR แต่ยังนับเข้า volume
+            row(1L, 3L, millis(2024, 3, 15), weightKg = 80.0, reps = 10, sessionIsDeload = true),
+        )
+        val summary = AnalyticsSummary.from(rows, emptyList(), now, zone = bangkok)
+        assertEquals(40.0 * 10 + 60.0 * 10 + 80.0 * 10, summary.volumeKg, 1e-9)
+        assertEquals(0, summary.prCount)
     }
 }

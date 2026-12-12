@@ -82,6 +82,7 @@ object BackupCodec {
                     w.field("startedAt", s.startedAt)
                     w.nullableLongField("endedAt", s.endedAt)
                     w.field("notes", s.notes)
+                    w.field("isDeload", s.isDeload)
                 }
             }
             w.arrayField("setLogs", data.setLogs) { log ->
@@ -212,6 +213,7 @@ object BackupCodec {
                     startedAt = startedAt,
                     endedAt = endedAt,
                     notes = o.optString("notes") ?: "",
+                    isDeload = o.optBoolean("isDeload") ?: false,
                 )
             }
 
@@ -615,6 +617,11 @@ private fun Map<String, Any?>.optString(key: String): String? {
 
 private fun Map<String, Any?>.reqBoolean(key: String): Boolean =
     this[key] as? Boolean ?: throw BackupParseException("ขาดหรือชนิดข้อมูลผิดที่ฟิลด์ \"$key\"")
+
+private fun Map<String, Any?>.optBoolean(key: String): Boolean? {
+    val v = this[key] ?: return null
+    return v as? Boolean ?: throw BackupParseException("ชนิดข้อมูลผิดที่ฟิลด์ \"$key\"")
+}
 
 private fun Map<String, Any?>.reqLong(key: String): Long =
     optLong(key) ?: throw BackupParseException("ขาดหรือชนิดข้อมูลผิดที่ฟิลด์ \"$key\"")

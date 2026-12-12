@@ -423,13 +423,22 @@ private fun SessionCard(item: SessionListItem, onClick: () -> Unit) {
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Text(
-                    item.routineName ?: "ตารางที่ถูกลบไปแล้ว",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = colors.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        item.routineName ?: "ตารางที่ถูกลบไปแล้ว",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = colors.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (s.isDeload) {
+                        DeloadChip("deload")
+                    }
+                }
                 Text(
                     "${ThaiDates.time(s.startedAt)} · $durationText",
                     style = MaterialTheme.typography.bodySmall.tabular(),
@@ -493,7 +502,19 @@ fun SessionDetailScreen(onBack: () -> Unit, viewModel: SessionDetailViewModel = 
         ) {
             item {
                 Column {
-                    Text(state.routineName ?: "ตารางที่ถูกลบไปแล้ว", style = MaterialTheme.typography.titleMedium)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            state.routineName ?: "ตารางที่ถูกลบไปแล้ว",
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (session.isDeload) {
+                            DeloadChip("deload")
+                        }
+                    }
                     Text(
                         "${ThaiDates.time(session.startedAt)}–${session.endedAt?.let(ThaiDates::time) ?: ""} · " +
                             "${Format.duration((session.endedAt ?: session.startedAt) - session.startedAt)} · " +
@@ -563,6 +584,24 @@ fun SessionDetailScreen(onBack: () -> Unit, viewModel: SessionDetailViewModel = 
             confirmLabel = "ลบถาวร",
             onConfirm = { viewModel.delete(onBack) },
             onDismiss = { confirmDelete = false },
+        )
+    }
+}
+
+@Composable
+private fun DeloadChip(label: String) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        color = colors.secondary.copy(alpha = 0.16f),
+        contentColor = colors.secondary,
+        shape = RoundedCornerShape(999.dp),
+        border = BorderStroke(1.dp, colors.secondary.copy(alpha = 0.45f)),
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
         )
     }
 }

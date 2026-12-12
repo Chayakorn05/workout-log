@@ -286,63 +286,68 @@ fun ActiveWorkoutScreen(
                     .consumeWindowInsets(padding)
                     .fillMaxSize(),
             ) {
-                if (state.focusMode) {
-                    FocusWorkoutView(
-                        blocks = state.blocks,
-                        restTimer = restTimer,
-                        onExpandRest = { restOverlayExpanded = true },
-                        onRestFinished = RestTimerController::complete,
-                        onWeightChange = viewModel::onWeightChange,
-                        onRepsChange = viewModel::onRepsChange,
-                        onRirSelect = viewModel::onRirSelect,
-                        onCompleteSet = viewModel::onCompleteSet,
-                        onUndoSet = viewModel::onUndoSet,
-                        onAddSet = viewModel::onAddSet,
-                        onRemoveRow = viewModel::onRemoveRow,
-                        onOpenWarmup = { warmupExerciseId = it },
-                        onPageChanged = { focusPageIndex = it },
-                        onSetCompleted = { exId ->
-                            lastCompletedExerciseId = exId
-                            restOverlayExpanded = true
-                        },
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                } else {
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.fillMaxSize().imePadding(),
-                        contentPadding = PaddingValues(
-                            start = 8.dp,
-                            top = 8.dp,
-                            end = 8.dp,
-                            bottom = if (restTimer != null) 96.dp else 16.dp,
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        items(state.blocks, key = { it.exerciseId }) { block ->
-                            val id = block.exerciseId
-                            ExerciseCard(
-                                block = block,
-                                onWeightChange = { key, text -> viewModel.onWeightChange(id, key, text) },
-                                onRepsChange = { key, text -> viewModel.onRepsChange(id, key, text) },
-                                onRirSelect = { key, rir -> viewModel.onRirSelect(id, key, rir) },
-                                onToggleWarmup = { key -> viewModel.onToggleWarmup(id, key) },
-                                onTick = { row ->
-                                    if (row.isDone) {
-                                        viewModel.onUndoSet(id, row.key)
-                                    } else if (viewModel.onCompleteSet(id, row.key)) {
-                                        lastCompletedExerciseId = id
-                                        // สั่นเบาๆ ตอบสนองเมื่อบันทึกสำเร็จ
-                                        view.performHapticFeedback(
-                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.CONFIRM
-                                            else HapticFeedbackConstants.VIRTUAL_KEY
-                                        )
-                                    }
-                                },
-                                onRemoveRow = { key -> viewModel.onRemoveRow(id, key) },
-                                onAddSet = { viewModel.onAddSet(id) },
-                                onOpenWarmup = { warmupExerciseId = id },
-                            )
+                Column(Modifier.fillMaxSize()) {
+                    if (state.isDeload) {
+                        DeloadWorkoutBanner()
+                    }
+                    if (state.focusMode) {
+                        FocusWorkoutView(
+                            blocks = state.blocks,
+                            restTimer = restTimer,
+                            onExpandRest = { restOverlayExpanded = true },
+                            onRestFinished = RestTimerController::complete,
+                            onWeightChange = viewModel::onWeightChange,
+                            onRepsChange = viewModel::onRepsChange,
+                            onRirSelect = viewModel::onRirSelect,
+                            onCompleteSet = viewModel::onCompleteSet,
+                            onUndoSet = viewModel::onUndoSet,
+                            onAddSet = viewModel::onAddSet,
+                            onRemoveRow = viewModel::onRemoveRow,
+                            onOpenWarmup = { warmupExerciseId = it },
+                            onPageChanged = { focusPageIndex = it },
+                            onSetCompleted = { exId ->
+                                lastCompletedExerciseId = exId
+                                restOverlayExpanded = true
+                            },
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                        )
+                    } else {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.weight(1f).fillMaxWidth().imePadding(),
+                            contentPadding = PaddingValues(
+                                start = 8.dp,
+                                top = 8.dp,
+                                end = 8.dp,
+                                bottom = if (restTimer != null) 96.dp else 16.dp,
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            items(state.blocks, key = { it.exerciseId }) { block ->
+                                val id = block.exerciseId
+                                ExerciseCard(
+                                    block = block,
+                                    onWeightChange = { key, text -> viewModel.onWeightChange(id, key, text) },
+                                    onRepsChange = { key, text -> viewModel.onRepsChange(id, key, text) },
+                                    onRirSelect = { key, rir -> viewModel.onRirSelect(id, key, rir) },
+                                    onToggleWarmup = { key -> viewModel.onToggleWarmup(id, key) },
+                                    onTick = { row ->
+                                        if (row.isDone) {
+                                            viewModel.onUndoSet(id, row.key)
+                                        } else if (viewModel.onCompleteSet(id, row.key)) {
+                                            lastCompletedExerciseId = id
+                                            // สั่นเบาๆ ตอบสนองเมื่อบันทึกสำเร็จ
+                                            view.performHapticFeedback(
+                                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.CONFIRM
+                                                else HapticFeedbackConstants.VIRTUAL_KEY
+                                            )
+                                        }
+                                    },
+                                    onRemoveRow = { key -> viewModel.onRemoveRow(id, key) },
+                                    onAddSet = { viewModel.onAddSet(id) },
+                                    onOpenWarmup = { warmupExerciseId = id },
+                                )
+                            }
                         }
                     }
                 }
@@ -438,6 +443,24 @@ fun ActiveWorkoutScreen(
                 onDismiss = { warmupExerciseId = null },
             )
         }
+    }
+}
+
+/** แบนเนอร์แจ้งสถานะสัปดาห์ Deload ด้านบนหน้าซ้อม (ทั้งโหมดรายการและโหมดโฟกัส) */
+@Composable
+private fun DeloadWorkoutBanner() {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        color = colors.secondary.copy(alpha = 0.14f),
+        contentColor = colors.secondary,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(
+            "สัปดาห์ deload · น้ำหนัก ~60% · เซ็ตครึ่งหนึ่ง",
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.secondary,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+        )
     }
 }
 

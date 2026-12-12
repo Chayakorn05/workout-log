@@ -219,4 +219,30 @@ class BackupCodecTest {
         )
         assertNull(BackupCodec.decode(BackupCodec.encode(duplicateDay)).first)
     }
+
+    @Test
+    fun `round-trips session isDeload`() {
+        val withDeload = sampleBackup().copy(
+            sessions = listOf(
+                WorkoutSession(id = 1000, routineId = 10, startedAt = 5000L, endedAt = 8000L, notes = "deload", isDeload = true),
+                WorkoutSession(id = 1001, routineId = null, startedAt = 9000L, endedAt = 12000L, notes = "", isDeload = false),
+            )
+        )
+        val json = BackupCodec.encode(withDeload)
+        val (decoded, err) = BackupCodec.decode(json)
+        assertNull(err)
+        assertEquals(withDeload, decoded)
+        assertEquals(listOf(true, false), decoded!!.sessions.map { it.isDeload })
+    }
+
+    @Test
+    fun `old json without isDeload decodes to false`() {
+        val json = BackupCodec.encode(sampleBackup())
+        val legacyJson = json.replace(Regex(",\\s*\"isDeload\":\\s*(?:true|false)"), "")
+        assertTrue(!legacyJson.contains("isDeload"))
+
+        val (decoded, err) = BackupCodec.decode(legacyJson)
+        assertNull(err)
+        assertEquals(listOf(false, false), decoded!!.sessions.map { it.isDeload })
+    }
 }
