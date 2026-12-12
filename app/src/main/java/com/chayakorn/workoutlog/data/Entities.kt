@@ -139,3 +139,18 @@ data class SetDraft(
     /** id ของ SetLog ถ้าแถวนี้ติ๊กจบแล้ว */
     val loggedSetId: Long?,
 )
+
+/**
+ * บันทึกน้ำหนักตัวรายวัน (1 วันมีได้ 1 ค่า ตามดัชนี unique บน epochDay)
+ */
+@Entity(
+    tableName = "body_weight_logs",
+    indices = [Index(value = ["epochDay"], unique = true)],
+)
+data class BodyWeightLog(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    /** วันที่ตาม LocalDate.toEpochDay() ของเขตเวลาเครื่อง */
+    val epochDay: Long,
+    val weightKg: Double,
+    val loggedAt: Long = System.currentTimeMillis(),
+)

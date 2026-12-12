@@ -1,51 +1,85 @@
 package com.chayakorn.workoutlog.ui.analytics
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.chayakorn.workoutlog.data.BodyWeightLog
 import com.chayakorn.workoutlog.domain.Analytics
+import com.chayakorn.workoutlog.domain.BodyWeightChartPoint
+import com.chayakorn.workoutlog.domain.BodyWeightInput
+import com.chayakorn.workoutlog.domain.BodyWeightRange
+import com.chayakorn.workoutlog.domain.BodyWeightStats
 import com.chayakorn.workoutlog.domain.E1rmPoint
 import com.chayakorn.workoutlog.domain.ExerciseRecords
 import com.chayakorn.workoutlog.domain.Format
 import com.chayakorn.workoutlog.domain.WeekVolume
 import com.chayakorn.workoutlog.domain.Weeks
+import com.chayakorn.workoutlog.ui.common.ConfirmDialog
+import com.chayakorn.workoutlog.ui.common.ThaiDates
 import com.chayakorn.workoutlog.ui.common.WorkoutCard
 import com.chayakorn.workoutlog.ui.common.rememberReducedMotion
 import com.chayakorn.workoutlog.ui.theme.Dimens
 import com.chayakorn.workoutlog.ui.theme.tabular
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
 import kotlin.math.abs
 
 /** แท็บย่อยภายในหน้า Analytics */
@@ -53,9 +87,10 @@ enum class AnalyticsTab(val label: String) {
     STRENGTH("ความแข็งแรง"),
     VOLUME("Volume"),
     MUSCLES("กล้ามเนื้อ"),
+    BODY_WEIGHT("น้ำหนักตัว"),
 }
 
-/** แถบเลือกแท็บแบบ 3 ปุ่มแบ่งส่วน */
+/** แถบเลือกแท็บแบบเลื่อนแนวนอนได้ (ไม่ตัดคำบนหน้าจอแคบ) */
 @Composable
 fun AnalyticsTabChips(
     selectedTab: AnalyticsTab,
@@ -63,37 +98,47 @@ fun AnalyticsTabChips(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    Row(
+    val listState = rememberLazyListState()
+    val selectedIndex = AnalyticsTab.entries.indexOf(selectedTab)
+    val reducedMotion = rememberReducedMotion()
+
+    LaunchedEffect(selectedIndex) {
+        if (selectedIndex >= 0) {
+            val info = listState.layoutInfo
+            val visibleItem = info.visibleItemsInfo.firstOrNull { it.index == selectedIndex }
+            val needsScroll = visibleItem == null ||
+                visibleItem.offset < info.viewportStartOffset ||
+                visibleItem.offset + visibleItem.size > info.viewportEndOffset
+            if (needsScroll) {
+                if (reducedMotion) listState.scrollToItem(selectedIndex)
+                else listState.animateScrollToItem(selectedIndex)
+            }
+        }
+    }
+
+    LazyRow(
+        state = listState,
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        AnalyticsTab.entries.forEach { tab ->
+        itemsIndexed(AnalyticsTab.entries, key = { _, tab -> tab.name }) { _, tab ->
             val isSelected = tab == selectedTab
             Surface(
                 onClick = { onSelectTab(tab) },
-                modifier = Modifier
-                    .weight(1f)
-                    .semantics { this.selected = isSelected },
+                modifier = Modifier.semantics { this.selected = isSelected },
                 color = if (isSelected) colors.primary else colors.surfaceContainerHigh,
                 contentColor = if (isSelected) colors.onPrimary else colors.onSurfaceVariant,
                 shape = RoundedCornerShape(999.dp),
                 border = if (isSelected) null else BorderStroke(1.dp, colors.outlineVariant),
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 6.dp, vertical = 10.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = tab.label,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                Text(
+                    text = tab.label,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                )
             }
         }
     }
@@ -565,4 +610,559 @@ fun MuscleSetsTabContent(
             )
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// แท็บ 4: น้ำหนักตัว (กราฟแนวโน้ม + เป้าหมาย + ประวัติ)
+
+@Composable
+fun BodyWeightTabContent(
+    state: AnalyticsUiState,
+    selectedPoint: Int?,
+    onSelectPoint: (Int?) -> Unit,
+    onSelectRange: (BodyWeightRange) -> Unit,
+    onSaveWeight: (epochDay: Long, weightKg: Double) -> Unit,
+    onDeleteWeight: (epochDay: Long) -> Unit,
+    onSetGoal: (Double?) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val logs = state.bodyWeights
+    val latest = logs.lastOrNull()
+
+    var addDialogOpen by remember { mutableStateOf(false) }
+    var goalDialogOpen by remember { mutableStateOf(false) }
+    var editEntry by remember { mutableStateOf<BodyWeightLog?>(null) }
+    var pendingDeleteEntry by remember { mutableStateOf<BodyWeightLog?>(null) }
+
+    if (addDialogOpen) {
+        AddBodyWeightDialog(
+            todayEpochDay = state.bodyWeightTodayEpochDay,
+            logs = logs,
+            onConfirm = { day, kg ->
+                onSaveWeight(day, kg)
+                onSelectPoint(null)
+            },
+            onDismiss = { addDialogOpen = false },
+        )
+    }
+
+    if (goalDialogOpen) {
+        GoalWeightDialog(
+            currentGoal = state.goalWeightKg,
+            onConfirm = onSetGoal,
+            onDismiss = { goalDialogOpen = false },
+        )
+    }
+
+    editEntry?.let { entry ->
+        EditBodyWeightDialog(
+            entry = entry,
+            onConfirm = { newKg ->
+                onSaveWeight(entry.epochDay, newKg)
+                onSelectPoint(null)
+                editEntry = null
+            },
+            onRequestDelete = { pendingDeleteEntry = entry },
+            onDismiss = { editEntry = null },
+        )
+    }
+
+    pendingDeleteEntry?.let { entry ->
+        ConfirmDialog(
+            title = "ลบรายการน้ำหนัก?",
+            message = "ต้องการลบน้ำหนักวันที่ ${ThaiDates.dayAndShortDate(epochDayToMillis(entry.epochDay))} (${Format.kg(entry.weightKg)} kg) ใช่หรือไม่?",
+            confirmLabel = "ลบ",
+            onConfirm = {
+                onDeleteWeight(entry.epochDay)
+                onSelectPoint(null)
+                editEntry = null
+            },
+            onDismiss = { pendingDeleteEntry = null },
+        )
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(Dimens.CardSpacing),
+    ) {
+        // การ์ดเป้าหมายน้ำหนักตัว
+        BodyWeightGoalCard(
+            latestKg = latest?.weightKg,
+            goalKg = state.goalWeightKg,
+            onOpenDialog = { goalDialogOpen = true },
+        )
+
+        if (logs.isEmpty()) {
+            AnalyticsContentCard {
+                Text(
+                    "เริ่มบันทึกน้ำหนักตัวเพื่อติดตามแนวโน้มและค่าเฉลี่ย 7 วัน",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(12.dp))
+                Button(
+                    onClick = { addDialogOpen = true },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("+ บันทึกน้ำหนัก")
+                }
+            }
+            return@Column
+        }
+
+        // การ์ดกราฟและสรุป
+        AnalyticsContentCard {
+            val chartPoints = state.bodyWeightChartPoints
+            val shown = selectedPoint?.let { chartPoints.getOrNull(it) }
+
+            BodyWeightHeadline(
+                latest = latest!!,
+                selectedPoint = shown,
+                weeklyChangeKg = state.bodyWeightWeeklyChangeKg,
+                latestAvgKg = state.bodyWeightLatestAvgKg,
+                goalWeightKg = state.goalWeightKg,
+            )
+
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BodyWeightRange.entries.forEach { range ->
+                    FilterChip(
+                        selected = state.bodyWeightRange == range,
+                        onClick = {
+                            onSelectRange(range)
+                            onSelectPoint(null)
+                        },
+                        label = { Text(range.label) },
+                    )
+                }
+            }
+
+            if (chartPoints.isEmpty()) {
+                EmptyText("ไม่มีข้อมูลในช่วง ${state.bodyWeightRange.label}")
+            } else {
+                BodyWeightLineChart(
+                    points = chartPoints,
+                    goalWeightKg = state.goalWeightKg,
+                    selectedIndex = selectedPoint,
+                    onSelect = { onSelectPoint(it) },
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+                Text(
+                    "แตะหรือลากบนกราฟเพื่อดูแต่ละวัน · จุดจาง = รายวัน · เส้นทึบ = เฉลี่ย 7 วัน",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
+            Button(
+                onClick = { addDialogOpen = true },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("+ บันทึกน้ำหนัก")
+            }
+        }
+
+        // ประวัติรายวัน (ใหม่สุดก่อน)
+        AnalyticsContentCard {
+            Text(
+                "ประวัติการบันทึก",
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.onSurface,
+            )
+            Spacer(Modifier.height(8.dp))
+            val historyDesc = logs.asReversed()
+            historyDesc.forEachIndexed { index, entry ->
+                if (index > 0) HorizontalDivider(color = colors.outlineVariant)
+                val prev = historyDesc.getOrNull(index + 1)
+                val delta = prev?.let { entry.weightKg - it.weightKg }
+                BodyWeightHistoryRow(
+                    entry = entry,
+                    deltaKg = delta,
+                    onClick = { editEntry = entry },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BodyWeightHeadline(
+    latest: BodyWeightLog,
+    selectedPoint: BodyWeightChartPoint?,
+    weeklyChangeKg: Double?,
+    latestAvgKg: Double?,
+    goalWeightKg: Double?,
+) {
+    val colors = MaterialTheme.colorScheme
+    val displayWeight = selectedPoint?.weightKg ?: latest.weightKg
+    val displayDay = selectedPoint?.epochDay ?: latest.epochDay
+    val displayAvg = selectedPoint?.movingAvgKg ?: latestAvgKg
+
+    Row(verticalAlignment = Alignment.Bottom) {
+        Text(
+            Format.kg(displayWeight),
+            style = MaterialTheme.typography.headlineMedium.tabular(),
+            color = colors.onSurface,
+        )
+        Text(
+            " kg",
+            style = MaterialTheme.typography.bodyLarge,
+            color = colors.onSurface,
+            modifier = Modifier.padding(bottom = 4.dp),
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.padding(bottom = 2.dp)) {
+            val avgPart = displayAvg?.let { " · เฉลี่ย 7 วัน ${Format.kg(BodyWeightStats.round1(it))} kg" } ?: ""
+            Text(
+                "${ThaiDates.dayAndShortDate(epochDayToMillis(displayDay))}$avgPart",
+                style = MaterialTheme.typography.bodySmall.tabular(),
+                color = colors.onSurfaceVariant,
+            )
+            if (selectedPoint == null && weeklyChangeKg != null) {
+                val towardGoal = BodyWeightStats.isMovingTowardGoal(
+                    weeklyChangeKg = weeklyChangeKg,
+                    latestKg = latest.weightKg,
+                    goalKg = goalWeightKg,
+                )
+                Text(
+                    "${BodyWeightStats.formatSignedDeltaKg(weeklyChangeKg)}/สัปดาห์",
+                    style = MaterialTheme.typography.bodySmall.tabular(),
+                    color = if (towardGoal) colors.primary else colors.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BodyWeightGoalCard(
+    latestKg: Double?,
+    goalKg: Double?,
+    onOpenDialog: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    AnalyticsContentCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    "เป้าหมายน้ำหนักตัว",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.onSurfaceVariant,
+                )
+                val summaryText = when {
+                    goalKg == null -> "ยังไม่ได้ตั้งเป้าหมาย"
+                    latestKg == null -> "เป้าหมาย ${Format.kg(goalKg)} kg"
+                    else -> {
+                        val remaining = BodyWeightStats.remainingToGoal(latestKg, goalKg) ?: 0.0
+                        val absRemaining = abs(BodyWeightStats.round1(remaining))
+                        if (absRemaining == 0.0) {
+                            "เป้าหมาย ${Format.kg(goalKg)} kg · ถึงเป้าแล้ว"
+                        } else {
+                            "เป้าหมาย ${Format.kg(goalKg)} kg · อีก ${Format.kg(absRemaining)} kg"
+                        }
+                    }
+                }
+                Text(
+                    summaryText,
+                    style = MaterialTheme.typography.bodyMedium.tabular(),
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.onSurface,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            OutlinedButton(
+                onClick = onOpenDialog,
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+            ) {
+                Text("ตั้งเป้า")
+            }
+        }
+    }
+}
+
+@Composable
+private fun BodyWeightHistoryRow(
+    entry: BodyWeightLog,
+    deltaKg: Double?,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 10.dp, horizontal = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            ThaiDates.dayAndShortDate(epochDayToMillis(entry.epochDay)),
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            "${Format.kg(entry.weightKg)} kg",
+            style = MaterialTheme.typography.bodyMedium.tabular(),
+            fontWeight = FontWeight.SemiBold,
+            color = colors.onSurface,
+        )
+        Spacer(Modifier.width(12.dp))
+        Text(
+            deltaKg?.let { BodyWeightStats.formatSignedDeltaKg(it) } ?: "–",
+            style = MaterialTheme.typography.bodySmall.tabular(),
+            color = colors.onSurfaceVariant,
+            textAlign = TextAlign.End,
+            modifier = Modifier.width(68.dp),
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AddBodyWeightDialog(
+    todayEpochDay: Long,
+    logs: List<BodyWeightLog>,
+    onConfirm: (epochDay: Long, weightKg: Double) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val latestWeight = logs.lastOrNull()?.weightKg
+    var selectedEpochDay by remember(todayEpochDay) { mutableLongStateOf(todayEpochDay) }
+    val existingForSelectedDay = logs.firstOrNull { it.epochDay == selectedEpochDay }
+    var text by remember(selectedEpochDay) {
+        mutableStateOf((existingForSelectedDay?.weightKg ?: latestWeight)?.let(Format::kg) ?: "")
+    }
+    var error by remember { mutableStateOf<String?>(null) }
+    var datePickerOpen by remember { mutableStateOf(false) }
+
+    if (datePickerOpen) {
+        val todayDate = LocalDate.ofEpochDay(todayEpochDay)
+        val todayUtcMillis = todayDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val selectedUtcMillis = LocalDate.ofEpochDay(selectedEpochDay).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val pickerState = rememberDatePickerState(
+            initialSelectedDateMillis = selectedUtcMillis,
+            selectableDates = object : SelectableDates {
+                override fun isSelectableDate(utcTimeMillis: Long): Boolean = utcTimeMillis <= todayUtcMillis
+                override fun isSelectableYear(year: Int): Boolean = year <= todayDate.year
+            },
+        )
+        DatePickerDialog(
+            onDismissRequest = { datePickerOpen = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pickerState.selectedDateMillis?.let { millis ->
+                            val picked = Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate().toEpochDay()
+                            if (picked <= todayEpochDay) {
+                                selectedEpochDay = picked
+                            }
+                        }
+                        datePickerOpen = false
+                    }
+                ) { Text("ตกลง") }
+            },
+            dismissButton = {
+                TextButton(onClick = { datePickerOpen = false }) { Text("ยกเลิก") }
+            },
+        ) {
+            DatePicker(state = pickerState)
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("บันทึกน้ำหนักตัว") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedButton(
+                    onClick = { datePickerOpen = true },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Outlined.CalendarToday, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    val dateLabel = ThaiDates.fullDate(epochDayToMillis(selectedEpochDay))
+                    Text(if (selectedEpochDay == todayEpochDay) "วันนี้ ($dateLabel)" else dateLabel)
+                }
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { next ->
+                        if (BodyWeightInput.isAcceptableText(next)) {
+                            text = next
+                            error = null
+                        }
+                    },
+                    label = { Text("น้ำหนัก (kg)") },
+                    placeholder = { Text("เช่น 72.4") },
+                    suffix = { Text("kg") },
+                    singleLine = true,
+                    isError = error != null,
+                    supportingText = error?.let { msg -> { Text(msg) } }
+                        ?: if (existingForSelectedDay != null) {
+                            { Text("มีข้อมูลวันนี้แล้ว (${Format.kg(existingForSelectedDay.weightKg)} kg) · บันทึกเพื่ออัปเดต") }
+                        } else null,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Decimal,
+                        imeAction = ImeAction.Done,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val (parsed, msg) = BodyWeightInput.validate(text)
+                    if (parsed != null) {
+                        onConfirm(selectedEpochDay, parsed)
+                        onDismiss()
+                    } else {
+                        error = msg
+                    }
+                }
+            ) { Text("บันทึก") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("ยกเลิก") }
+        },
+    )
+}
+
+@Composable
+private fun EditBodyWeightDialog(
+    entry: BodyWeightLog,
+    onConfirm: (Double) -> Unit,
+    onRequestDelete: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var text by remember(entry) { mutableStateOf(Format.kg(entry.weightKg)) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("แก้ไขน้ำหนัก") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    ThaiDates.fullDate(epochDayToMillis(entry.epochDay)),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { next ->
+                        if (BodyWeightInput.isAcceptableText(next)) {
+                            text = next
+                            error = null
+                        }
+                    },
+                    label = { Text("น้ำหนัก (kg)") },
+                    suffix = { Text("kg") },
+                    singleLine = true,
+                    isError = error != null,
+                    supportingText = error?.let { msg -> { Text(msg) } },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Decimal,
+                        imeAction = ImeAction.Done,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                TextButton(
+                    onClick = onRequestDelete,
+                    contentPadding = PaddingValues(horizontal = 4.dp),
+                ) {
+                    Text("ลบรายการนี้", color = MaterialTheme.colorScheme.error)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val (parsed, msg) = BodyWeightInput.validate(text)
+                    if (parsed != null) {
+                        onConfirm(parsed)
+                    } else {
+                        error = msg
+                    }
+                }
+            ) { Text("บันทึก") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("ยกเลิก") }
+        },
+    )
+}
+
+@Composable
+private fun GoalWeightDialog(
+    currentGoal: Double?,
+    onConfirm: (Double?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var text by remember(currentGoal) { mutableStateOf(currentGoal?.let(Format::kg) ?: "") }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("เป้าหมายน้ำหนักตัว") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { next ->
+                        if (BodyWeightInput.isAcceptableText(next)) {
+                            text = next
+                            error = null
+                        }
+                    },
+                    label = { Text("น้ำหนักเป้าหมาย (kg)") },
+                    placeholder = { Text("เช่น 70") },
+                    suffix = { Text("kg") },
+                    singleLine = true,
+                    isError = error != null,
+                    supportingText = error?.let { msg -> { Text(msg) } },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Decimal,
+                        imeAction = ImeAction.Done,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (currentGoal != null) {
+                    TextButton(
+                        onClick = {
+                            onConfirm(null)
+                            onDismiss()
+                        },
+                        contentPadding = PaddingValues(horizontal = 4.dp),
+                    ) {
+                        Text("ล้างเป้าหมาย", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val (parsed, msg) = BodyWeightInput.validate(text)
+                    if (parsed != null) {
+                        onConfirm(parsed)
+                        onDismiss()
+                    } else {
+                        error = msg
+                    }
+                }
+            ) { Text("บันทึก") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("ยกเลิก") }
+        },
+    )
 }

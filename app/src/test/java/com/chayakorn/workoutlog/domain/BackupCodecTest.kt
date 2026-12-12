@@ -1,5 +1,6 @@
 package com.chayakorn.workoutlog.domain
 
+import com.chayakorn.workoutlog.data.BodyWeightLog
 import com.chayakorn.workoutlog.data.Exercise
 import com.chayakorn.workoutlog.data.MuscleGroup
 import com.chayakorn.workoutlog.data.Routine
@@ -171,5 +172,51 @@ class BackupCodecTest {
         val (decoded, err) = BackupCodec.decode(BackupCodec.encode(messy))
         assertNull(err)
         assertEquals(listOf(null, null, 1, 2, 3), decoded!!.routines.map { it.rotationOrder })
+    }
+
+    @Test
+    fun `round-trips bodyWeights`() {
+        val withWeights = sampleBackup().copy(
+            bodyWeights = listOf(
+                BodyWeightLog(epochDay = 20_000L, weightKg = 72.4, loggedAt = 1_700_000_000_000L),
+                BodyWeightLog(epochDay = 20_002L, weightKg = 71.9, loggedAt = 1_700_172_800_000L),
+            )
+        )
+        val json = BackupCodec.encode(withWeights)
+        val (decoded, err) = BackupCodec.decode(json)
+        assertNull(err)
+        assertEquals(withWeights, decoded)
+    }
+
+    @Test
+    fun `old json without bodyWeights decodes to empty list`() {
+        val json = BackupCodec.encode(sampleBackup())
+        val legacyJson = json.replace(Regex(",\\s*\"bodyWeights\":\\s*\\[\\s*]"), "")
+        assertTrue(!legacyJson.contains("bodyWeights"))
+
+        val (decoded, err) = BackupCodec.decode(legacyJson)
+        assertNull(err)
+        assertTrue(decoded!!.bodyWeights.isEmpty())
+    }
+
+    @Test
+    fun `rejects invalid body weight and duplicate epochDay`() {
+        val tooLight = sampleBackup().copy(
+            bodyWeights = listOf(BodyWeightLog(epochDay = 20_000L, weightKg = 19.9, loggedAt = 1_000L))
+        )
+        assertNull(BackupCodec.decode(BackupCodec.encode(tooLight)).first)
+
+        val tooHeavy = sampleBackup().copy(
+            bodyWeights = listOf(BodyWeightLog(epochDay = 20_000L, weightKg = 400.1, loggedAt = 1_000L))
+        )
+        assertNull(BackupCodec.decode(BackupCodec.encode(tooHeavy)).first)
+
+        val duplicateDay = sampleBackup().copy(
+            bodyWeights = listOf(
+                BodyWeightLog(epochDay = 20_000L, weightKg = 72.0, loggedAt = 1_000L),
+                BodyWeightLog(epochDay = 20_000L, weightKg = 72.5, loggedAt = 2_000L),
+            )
+        )
+        assertNull(BackupCodec.decode(BackupCodec.encode(duplicateDay)).first)
     }
 }

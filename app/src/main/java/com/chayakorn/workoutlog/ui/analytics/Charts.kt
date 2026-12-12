@@ -39,6 +39,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.chayakorn.workoutlog.domain.Analytics
+import com.chayakorn.workoutlog.domain.BodyWeightChartPoint
 import com.chayakorn.workoutlog.domain.ChartScale
 import com.chayakorn.workoutlog.domain.E1rmPoint
 import com.chayakorn.workoutlog.domain.Format
@@ -47,6 +48,8 @@ import com.chayakorn.workoutlog.domain.VolumeStatus
 import com.chayakorn.workoutlog.domain.WeekVolume
 import com.chayakorn.workoutlog.ui.common.ThaiDates
 import com.chayakorn.workoutlog.ui.theme.tabular
+import java.time.LocalDate
+import java.time.ZoneId
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
@@ -61,6 +64,9 @@ val ChartSeriesColor = Color(0xFF6CA436)
 
 fun formatShortDate(millis: Long): String = ThaiDates.shortDate(millis)
 
+fun epochDayToMillis(epochDay: Long, zone: ZoneId = ZoneId.systemDefault()): Long =
+    LocalDate.ofEpochDay(epochDay).atStartOfDay(zone).toInstant().toEpochMilli()
+
 /**
  * กราฟเส้น e1RM: เส้น 2dp, จุด 8dp มีขอบสีพื้น 2dp, กริดจาง
  * แตะหรือลากเพื่อเลือกจุด (เส้นแนวตั้ง + จุดใหญ่ขึ้น) รายละเอียดแสดงด้านบนกราฟ
@@ -74,6 +80,8 @@ fun E1rmLineChart(
 ) {
     val colors = MaterialTheme.colorScheme
     val labelStyle = MaterialTheme.typography.bodySmall.copy(color = colors.onSurfaceVariant)
+    val goalColor = colors.secondary.copy(alpha = 0.85f)
+    val goalStyle = MaterialTheme.typography.labelSmall.tabular().copy(color = goalColor)
     val measurer = rememberTextMeasurer()
     val scale = ChartScale.nice(points.minOf { it.e1rm }, points.maxOf { it.e1rm })
     val tMin = points.first().sessionStartedAt
@@ -196,6 +204,8 @@ fun WeeklyVolumeBarChart(
     if (weeks.isEmpty()) return
     val colors = MaterialTheme.colorScheme
     val labelStyle = MaterialTheme.typography.bodySmall.copy(color = colors.onSurfaceVariant)
+    val goalColor = colors.secondary.copy(alpha = 0.85f)
+    val goalStyle = MaterialTheme.typography.labelSmall.tabular().copy(color = goalColor)
     val measurer = rememberTextMeasurer()
     val maxVol = weeks.maxOf { it.volumeKg }
     val scale = ChartScale.nice(0.0, maxVol.coerceAtLeast(1.0))
@@ -414,18 +424,178 @@ private fun VolumeStatusPill(status: VolumeStatus) {
             colors.onSurface,
         )
     }
-    Surface(
-        color = bg,
-        shape = RoundedCornerShape(999.dp),
-        border = BorderStroke(1.dp, border),
+            Surface(
+                color = bg,
+                shape = RoundedCornerShape(999.dp),
+                border = BorderStroke(1.dp, border),
+            ) {
+                Text(
+                    status.label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = textColor,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                )
+            }
+        }
+
+/**
+ * กราฟน้ำหนักตัว: จุดรายวันสี lime จาง + เส้นค่าเฉลี่ย 7 วันสี lime หนา + เส้นประเป้าหมาย (ถ้ามี)
+ * แตะหรือลากเพื่อดูค่าของแต่ละวัน
+ */
+@Composable
+fun BodyWeightLineChart(
+    points: List<BodyWeightChartPoint>,
+    goalWeightKg: Double?,
+    selectedIndex: Int?,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (points.isEmpty()) return
+    val colors = MaterialTheme.colorScheme
+    val labelStyle = MaterialTheme.typography.bodySmall.copy(color = colors.onSurfaceVariant)
+    val goalColor = colors.secondary.copy(alpha = 0.85f)
+    val goalStyle = MaterialTheme.typography.labelSmall.tabular().copy(color = goalColor)
+    val measurer = rememberTextMeasurer()
+
+    val minVal = buildList {
+        points.forEach { add(it.weightKg); add(it.movingAvgKg) }
+        goalWeightKg?.let { add(it) }
+    }.min()
+    val maxVal = buildList {
+        points.forEach { add(it.weightKg); add(it.movingAvgKg) }
+        goalWeightKg?.let { add(it) }
+    }.max()
+    val scale = ChartScale.nice(minVal, maxVal)
+    val dMin = points.first().epochDay
+    val dMax = points.last().epochDay
+    val surface = colors.surfaceContainerHigh
+
+    fun xFraction(i: Int): Float =
+        if (dMax == dMin) 0.5f else ((points[i].epochDay - dMin).toDouble() / (dMax - dMin)).toFloat()
+
+    Canvas(
+        modifier
+            .fillMaxWidth()
+            .height(220.dp)
+            .semantics { contentDescription = "กราฟแนวโน้มน้ำหนักตัว ${points.size} วัน" }
+            .pointerInput(points) {
+                detectTapGestures { offset ->
+                    onSelect(nearestIndex(offset.x, size.width.toFloat(), ChartLeft.toPx(), ChartRight.toPx(), points.size, ::xFraction))
+                }
+            }
+            .pointerInput(points) {
+                detectHorizontalDragGestures { change, _ ->
+                    onSelect(nearestIndex(change.position.x, size.width.toFloat(), ChartLeft.toPx(), ChartRight.toPx(), points.size, ::xFraction))
+                }
+            }
     ) {
-        Text(
-            status.label,
-            style = MaterialTheme.typography.labelSmall,
-            color = textColor,
-            maxLines = 1,
-            softWrap = false,
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+        val left = ChartLeft.toPx()
+        val right = ChartRight.toPx()
+        val top = 8.dp.toPx()
+        val bottom = 24.dp.toPx()
+        val plotW = (size.width - left - right).coerceAtLeast(1f)
+        val plotH = (size.height - top - bottom).coerceAtLeast(1f)
+        fun x(i: Int) = left + xFraction(i) * plotW
+        fun y(v: Double) = top + plotH - (scale.fraction(v) * plotH).toFloat()
+
+        // กริดแนวนอน + ป้ายแกน y
+        scale.ticks.forEach { tick ->
+            val ty = y(tick)
+            drawLine(colors.outlineVariant, Offset(left, ty), Offset(left + plotW, ty), strokeWidth = 1.dp.toPx())
+            val layout = measurer.measure(Format.kg(tick), labelStyle)
+            drawText(layout, topLeft = Offset(left - layout.size.width - 6.dp.toPx(), ty - layout.size.height / 2f))
+        }
+
+        // ป้ายแกน x: วันแรกและวันล่าสุด
+        val firstLayout = measurer.measure(formatShortDate(epochDayToMillis(dMin)), labelStyle)
+        drawText(
+            firstLayout,
+            topLeft = Offset(
+                if (points.size == 1) x(0) - firstLayout.size.width / 2f else left,
+                size.height - firstLayout.size.height,
+            ),
         )
+        if (points.size > 1) {
+            val lastLayout = measurer.measure(formatShortDate(epochDayToMillis(dMax)), labelStyle)
+            drawText(lastLayout, topLeft = Offset(left + plotW - lastLayout.size.width, size.height - lastLayout.size.height))
+        }
+
+        // เส้นประเป้าหมาย (ถ้ามี) + ป้ายกำกับ
+        if (goalWeightKg != null) {
+            val gy = y(goalWeightKg)
+            drawLine(
+                color = goalColor,
+                start = Offset(left, gy),
+                end = Offset(left + plotW, gy),
+                strokeWidth = 1.5.dp.toPx(),
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f)),
+            )
+            val goalLayout = measurer.measure("เป้า ${Format.kg(goalWeightKg)}", goalStyle)
+            val labelY = if (gy - goalLayout.size.height - 4.dp.toPx() >= top) {
+                gy - goalLayout.size.height - 3.dp.toPx()
+            } else {
+                gy + 3.dp.toPx()
+            }
+            drawText(
+                goalLayout,
+                topLeft = Offset(left + plotW - goalLayout.size.width - 2.dp.toPx(), labelY),
+            )
+        }
+
+        // เส้นแนวตั้งของจุดที่เลือก
+        selectedIndex?.takeIf { it in points.indices }?.let { i ->
+            drawLine(
+                colors.onSurfaceVariant.copy(alpha = 0.6f),
+                Offset(x(i), top),
+                Offset(x(i), top + plotH),
+                strokeWidth = 1.dp.toPx(),
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)),
+            )
+        }
+
+        // พื้นที่จางใต้เส้นค่าเฉลี่ย 7 วัน + เส้นค่าเฉลี่ย 7 วัน (lime หนา)
+        if (points.size > 1) {
+            val avgPath = Path().apply {
+                points.indices.forEach { i ->
+                    val px = x(i)
+                    val py = y(points[i].movingAvgKg)
+                    if (i == 0) moveTo(px, py) else lineTo(px, py)
+                }
+            }
+            val fillPath = Path().apply {
+                moveTo(x(0), top + plotH)
+                points.indices.forEach { i -> lineTo(x(i), y(points[i].movingAvgKg)) }
+                lineTo(x(points.lastIndex), top + plotH)
+                close()
+            }
+            drawPath(
+                path = fillPath,
+                brush = Brush.verticalGradient(
+                    colors = listOf(colors.primary.copy(alpha = 0.14f), colors.primary.copy(alpha = 0f)),
+                    startY = top,
+                    endY = top + plotH,
+                ),
+            )
+            drawPath(
+                path = avgPath,
+                color = colors.primary,
+                style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+            )
+        }
+
+        // จุดรายวัน (muted lime)
+        val dotColor = colors.primary.copy(alpha = 0.45f)
+        points.indices.forEach { i ->
+            val c = Offset(x(i), y(points[i].weightKg))
+            val isSelected = i == selectedIndex
+            if (isSelected) {
+                drawCircle(surface, radius = 6.dp.toPx(), center = c)
+                drawCircle(colors.primary, radius = 4.5.dp.toPx(), center = c)
+            } else {
+                drawCircle(dotColor, radius = 3.dp.toPx(), center = c)
+            }
+        }
     }
 }

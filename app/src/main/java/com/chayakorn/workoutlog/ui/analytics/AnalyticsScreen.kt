@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -27,17 +28,29 @@ import com.chayakorn.workoutlog.ui.common.ScreenHeader
 import com.chayakorn.workoutlog.ui.common.rememberReducedMotion
 import com.chayakorn.workoutlog.ui.theme.Dimens
 
-/** แท็บ Analytics แบบ Dashboard: แถวสรุป 12 สัปดาห์ + แท็บย่อย ความแข็งแรง / Volume / กล้ามเนื้อ */
+/** แท็บ Analytics แบบ Dashboard: แถวสรุป 12 สัปดาห์ + แท็บย่อย ความแข็งแรง / Volume / กล้ามเนื้อ / น้ำหนักตัว */
 @Composable
-fun AnalyticsScreen(viewModel: AnalyticsViewModel = viewModel()) {
+fun AnalyticsScreen(
+    requestedTab: AnalyticsTab? = null,
+    onConsumeRequestedTab: () -> Unit = {},
+    viewModel: AnalyticsViewModel = viewModel(),
+) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val reducedMotion = rememberReducedMotion()
 
-    var selectedTab by rememberSaveable { mutableStateOf(AnalyticsTab.STRENGTH) }
+    var selectedTab by rememberSaveable { mutableStateOf(requestedTab ?: AnalyticsTab.STRENGTH) }
     var selectedPoint by rememberSaveable(state.selectedExerciseId) { mutableStateOf<Int?>(null) }
     var showStrengthTable by rememberSaveable { mutableStateOf(false) }
     var selectedWeek by rememberSaveable { mutableStateOf<Int?>(null) }
     var showVolumeTable by rememberSaveable { mutableStateOf(false) }
+    var selectedWeightPoint by rememberSaveable { mutableStateOf<Int?>(null) }
+
+    LaunchedEffect(requestedTab) {
+        if (requestedTab != null) {
+            selectedTab = requestedTab
+            onConsumeRequestedTab()
+        }
+    }
 
     LifecycleResumeEffect(Unit) {
         viewModel.refreshWeek()
@@ -102,6 +115,15 @@ fun AnalyticsScreen(viewModel: AnalyticsViewModel = viewModel()) {
                         AnalyticsTab.MUSCLES -> MuscleSetsTabContent(
                             state = state,
                             onShiftWeek = viewModel::shiftWeek,
+                        )
+                        AnalyticsTab.BODY_WEIGHT -> BodyWeightTabContent(
+                            state = state,
+                            selectedPoint = selectedWeightPoint,
+                            onSelectPoint = { selectedWeightPoint = it },
+                            onSelectRange = viewModel::selectBodyWeightRange,
+                            onSaveWeight = viewModel::saveBodyWeight,
+                            onDeleteWeight = viewModel::deleteBodyWeight,
+                            onSetGoal = viewModel::setGoalWeight,
                         )
                     }
                 }

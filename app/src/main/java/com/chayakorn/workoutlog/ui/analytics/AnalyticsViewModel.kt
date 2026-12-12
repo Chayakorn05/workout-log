@@ -4,15 +4,21 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.chayakorn.workoutlog.data.AppDatabase
+import com.chayakorn.workoutlog.data.AppPrefs
+import com.chayakorn.workoutlog.data.BodyWeightLog
 import com.chayakorn.workoutlog.data.Exercise
 import com.chayakorn.workoutlog.domain.Analytics
 import com.chayakorn.workoutlog.domain.AnalyticsSummary
+import com.chayakorn.workoutlog.domain.BodyWeightChartPoint
+import com.chayakorn.workoutlog.domain.BodyWeightRange
+import com.chayakorn.workoutlog.domain.BodyWeightStats
 import com.chayakorn.workoutlog.domain.E1rmPoint
 import com.chayakorn.workoutlog.domain.ExerciseRecords
 import com.chayakorn.workoutlog.domain.MuscleVolume
 import com.chayakorn.workoutlog.domain.TimeRange
 import com.chayakorn.workoutlog.domain.WeekVolume
 import com.chayakorn.workoutlog.domain.Weeks
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -22,7 +28,9 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 
 data class AnalyticsUiState(
@@ -36,6 +44,13 @@ data class AnalyticsUiState(
     val week: TimeRange? = null,
     val weekOffset: Int = 0,
     val volumes: List<MuscleVolume> = emptyList(),
+    val bodyWeights: List<BodyWeightLog> = emptyList(),
+    val goalWeightKg: Double? = null,
+    val bodyWeightRange: BodyWeightRange = BodyWeightRange.DAYS_90,
+    val bodyWeightChartPoints: List<BodyWeightChartPoint> = emptyList(),
+    val bodyWeightWeeklyChangeKg: Double? = null,
+    val bodyWeightLatestAvgKg: Double? = null,
+    val bodyWeightTodayEpochDay: Long = LocalDate.now().toEpochDay(),
 ) {
     val selectedExercise: Exercise? get() = exercises.firstOrNull { it.id == selectedExerciseId }
 }
@@ -49,11 +64,25 @@ class AnalyticsViewModel(app: Application) : AndroidViewModel(app) {
     private val db = AppDatabase.get(app)
     private val sessionDao = db.sessionDao()
     private val routineDao = db.routineDao()
+    private val bodyWeightDao = db.bodyWeightDao()
+    private val prefs = AppPrefs(app)
+
+    private data class BodyWeightBundle(
+        val logs: List<BodyWeightLog>,
+        val goalWeightKg: Double?,
+        val range: BodyWeightRange,
+        val chartPoints: List<BodyWeightChartPoint>,
+        val weeklyChangeKg: Double?,
+        val latestAvgKg: Double?,
+        val todayEpochDay: Long,
+    )
 
     private val selectedId = MutableStateFlow<Long?>(null)
     private val baseWeek = MutableStateFlow(Weeks.weekOf(System.currentTimeMillis()))
     /** 0 = สัปดาห์นี้, -1 = สัปดาห์ที่แล้ว ... */
     private val weekOffset = MutableStateFlow(0)
+    private val bodyWeightRange = MutableStateFlow(BodyWeightRange.DAYS_90)
+    private val todayEpochDay = MutableStateFlow(LocalDate.now().toEpochDay())
 
     private val exercises = sessionDao.observeExercisesWithHistory()
 
@@ -112,12 +141,34 @@ class AnalyticsViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
+    private val bodyWeightBundle = combine(
+        bodyWeightDao.observeAll(),
+        prefs.observeGoalWeightKg(),
+        bodyWeightRange,
+        todayEpochDay,
+    ) { logs, goalKg, range, today ->
+        val sorted = logs.sortedBy { it.epochDay }
+        val chartPoints = BodyWeightStats.chartPoints(sorted, today, range.days)
+        val latestAvg = BodyWeightStats.movingAverage(sorted, windowDays = 7).lastOrNull()?.averageKg
+        val weeklyChange = BodyWeightStats.weeklyChange(sorted, today)
+        BodyWeightBundle(
+            logs = sorted,
+            goalWeightKg = goalKg,
+            range = range,
+            chartPoints = chartPoints,
+            weeklyChangeKg = weeklyChange,
+            latestAvgKg = latestAvg,
+            todayEpochDay = today,
+        )
+    }
+
     val uiState: StateFlow<AnalyticsUiState> = combine(
         combine(exercises, effectiveSelection, exerciseStats) { list, sel, stats -> Triple(list, sel, stats) },
         weeklyVolumes,
         combine(weekRange, weekOffset, volumes) { range, offset, v -> Triple(range, offset, v) },
         summary,
-    ) { (list, sel, stats), weekly, (range, offset, v), sum ->
+        bodyWeightBundle,
+    ) { (list, sel, stats), weekly, (range, offset, v), sum, bw ->
         AnalyticsUiState(
             isLoading = false,
             summary = sum,
@@ -125,6 +176,13 @@ class AnalyticsViewModel(app: Application) : AndroidViewModel(app) {
             trend = stats.first, records = stats.second,
             weeklyVolumes = weekly,
             week = range, weekOffset = offset, volumes = v,
+            bodyWeights = bw.logs,
+            goalWeightKg = bw.goalWeightKg,
+            bodyWeightRange = bw.range,
+            bodyWeightChartPoints = bw.chartPoints,
+            bodyWeightWeeklyChangeKg = bw.weeklyChangeKg,
+            bodyWeightLatestAvgKg = bw.latestAvgKg,
+            bodyWeightTodayEpochDay = bw.todayEpochDay,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AnalyticsUiState())
 
@@ -134,10 +192,37 @@ class AnalyticsViewModel(app: Application) : AndroidViewModel(app) {
 
     fun refreshWeek() {
         baseWeek.value = Weeks.weekOf(System.currentTimeMillis())
+        todayEpochDay.value = LocalDate.now().toEpochDay()
     }
 
     /** เลื่อนสัปดาห์ (ไม่เลยสัปดาห์ปัจจุบัน) */
     fun shiftWeek(delta: Int) {
         weekOffset.value = (weekOffset.value + delta).coerceAtMost(0)
+    }
+
+    fun selectBodyWeightRange(range: BodyWeightRange) {
+        bodyWeightRange.value = range
+    }
+
+    fun saveBodyWeight(epochDay: Long, weightKg: Double) {
+        viewModelScope.launch(Dispatchers.IO) {
+            bodyWeightDao.upsert(
+                BodyWeightLog(
+                    epochDay = epochDay,
+                    weightKg = weightKg,
+                    loggedAt = System.currentTimeMillis(),
+                )
+            )
+        }
+    }
+
+    fun deleteBodyWeight(epochDay: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            bodyWeightDao.deleteByDay(epochDay)
+        }
+    }
+
+    fun setGoalWeight(goalKg: Double?) {
+        prefs.goalWeightKg = goalKg
     }
 }

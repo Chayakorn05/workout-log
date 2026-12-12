@@ -1,5 +1,6 @@
 package com.chayakorn.workoutlog.domain
 
+import com.chayakorn.workoutlog.data.BodyWeightLog
 import com.chayakorn.workoutlog.data.Exercise
 import com.chayakorn.workoutlog.data.MuscleGroup
 import com.chayakorn.workoutlog.data.Routine
@@ -17,6 +18,7 @@ data class BackupData(
     val routineExercises: List<RoutineExercise>,
     val sessions: List<WorkoutSession>,
     val setLogs: List<SetLog>,
+    val bodyWeights: List<BodyWeightLog> = emptyList(),
 ) {
     companion object {
         const val CURRENT_VERSION = 1
@@ -94,6 +96,13 @@ object BackupCodec {
                     w.nullableDoubleField("rir", log.rir)
                     w.field("note", log.note)
                     w.field("loggedAt", log.loggedAt)
+                }
+            }
+            w.arrayField("bodyWeights", data.bodyWeights) { bw ->
+                w.obj {
+                    w.field("epochDay", bw.epochDay)
+                    w.field("weightKg", bw.weightKg)
+                    w.field("loggedAt", bw.loggedAt)
                 }
             }
         }
@@ -234,6 +243,25 @@ object BackupCodec {
                 )
             }
 
+            val bodyWeights = root.optArray("bodyWeights")?.mapIndexed { i, item ->
+                val o = item.asObj("bodyWeights[$i]")
+                val epochDay = o.reqLong("epochDay")
+                val weightKg = o.reqDouble("weightKg")
+                val loggedAt = o.reqLong("loggedAt")
+                requireRule(
+                    weightKg.isFinite() &&
+                        weightKg in BodyWeightInput.MIN_WEIGHT_KG..BodyWeightInput.MAX_WEIGHT_KG
+                ) {
+                    "น้ำหนักตัวของ bodyWeights[$i] ไม่ถูกต้อง"
+                }
+                requireRule(loggedAt >= 0) { "เวลาบันทึกของ bodyWeights[$i] ไม่ถูกต้อง" }
+                BodyWeightLog(
+                    epochDay = epochDay,
+                    weightKg = weightKg,
+                    loggedAt = loggedAt,
+                )
+            }.orEmpty()
+
             // ตรวจ ID ไม่ซ้ำในแต่ละตาราง และชื่อท่าไม่ซ้ำ (case-insensitive)
             val exerciseIds = exercises.map { it.id }.toSet()
             requireRule(exerciseIds.size == exercises.size) { "พบรหัสท่าซ้ำกันในไฟล์สำรอง" }
@@ -247,6 +275,9 @@ object BackupCodec {
             val sessionIds = sessions.map { it.id }.toSet()
             requireRule(sessionIds.size == sessions.size) { "พบรหัสรอบซ้อมซ้ำกันในไฟล์สำรอง" }
             requireRule(setLogs.map { it.id }.toSet().size == setLogs.size) { "พบรหัสเซ็ตซ้ำกันในไฟล์สำรอง" }
+            requireRule(bodyWeights.map { it.epochDay }.toSet().size == bodyWeights.size) {
+                "พบวันที่บันทึกน้ำหนักตัวซ้ำกันในไฟล์สำรอง"
+            }
 
             // ตรวจความเชื่อมโยง Foreign Key ข้ามตาราง
             routineExercises.forEach { re ->
@@ -275,6 +306,7 @@ object BackupCodec {
                 routineExercises = routineExercises,
                 sessions = sessions,
                 setLogs = setLogs,
+                bodyWeights = bodyWeights,
             ) to null
         } catch (e: BackupParseException) {
             null to e.message
@@ -622,3 +654,9 @@ private fun Map<String, Any?>.optDouble(key: String): Double? {
 @Suppress("UNCHECKED_CAST")
 private fun Map<String, Any?>.reqArray(key: String): List<Any?> =
     this[key] as? List<Any?> ?: throw BackupParseException("ขาดหรือชนิดข้อมูลผิดที่รายการ \"$key\"")
+
+@Suppress("UNCHECKED_CAST")
+private fun Map<String, Any?>.optArray(key: String): List<Any?>? {
+    val v = this[key] ?: return null
+    return v as? List<Any?> ?: throw BackupParseException("ชนิดข้อมูลผิดที่รายการ \"$key\"")
+}

@@ -38,11 +38,44 @@ class AppPrefs(context: Context) {
         awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }.distinctUntilChanged()
 
+    /** น้ำหนักตัวเป้าหมาย (20.0..400.0 kg, null = ยังไม่ได้ตั้งเป้า) */
+    var goalWeightKg: Double?
+        get() = prefs.getString(KEY_GOAL_WEIGHT_KG, null)
+            ?.toDoubleOrNull()
+            ?.takeIf { it.isFinite() && it in MIN_GOAL_WEIGHT_KG..MAX_GOAL_WEIGHT_KG }
+        set(value) {
+            val editor = prefs.edit()
+            if (value == null || !value.isFinite()) {
+                editor.remove(KEY_GOAL_WEIGHT_KG)
+            } else {
+                editor.putString(
+                    KEY_GOAL_WEIGHT_KG,
+                    value.coerceIn(MIN_GOAL_WEIGHT_KG, MAX_GOAL_WEIGHT_KG).toString(),
+                )
+            }
+            editor.apply()
+        }
+
+    /** สังเกตการเปลี่ยนแปลงน้ำหนักตัวเป้าหมาย */
+    fun observeGoalWeightKg(): Flow<Double?> = callbackFlow {
+        trySend(goalWeightKg)
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == KEY_GOAL_WEIGHT_KG || key == null) {
+                trySend(goalWeightKg)
+            }
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }.distinctUntilChanged()
+
     companion object {
         const val DEFAULT_WEEKLY_GOAL = 3
         const val MIN_WEEKLY_GOAL = 1
         const val MAX_WEEKLY_GOAL = 7
+        const val MIN_GOAL_WEIGHT_KG = 20.0
+        const val MAX_GOAL_WEIGHT_KG = 400.0
         private const val KEY_WEEKLY_GOAL = "weeklyGoal"
         private const val KEY_FOCUS_WORKOUT_MODE = "focusWorkoutMode"
+        private const val KEY_GOAL_WEIGHT_KG = "goalWeightKg"
     }
 }

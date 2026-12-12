@@ -18,6 +18,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
@@ -32,6 +35,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.chayakorn.workoutlog.ui.about.AboutScreen
 import com.chayakorn.workoutlog.ui.analytics.AnalyticsScreen
+import com.chayakorn.workoutlog.ui.analytics.AnalyticsTab
 import com.chayakorn.workoutlog.ui.exercises.ExerciseEditorScreen
 import com.chayakorn.workoutlog.ui.exercises.ExerciseEditorViewModel
 import com.chayakorn.workoutlog.ui.exercises.ExerciseLibraryScreen
@@ -82,6 +86,7 @@ private enum class TopLevelTab(val route: String, val label: String, val icon: I
 fun AppNavigation(navController: NavHostController = rememberNavController()) {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
+    var pendingAnalyticsTab by remember { mutableStateOf<AnalyticsTab?>(null) }
     // แถบเมนูล่างแสดงเฉพาะ 4 แท็บหลัก (หน้าซ้อมและ About เป็นหน้าเต็มจอ)
     val showBottomBar = TopLevelTab.entries.any { tab -> currentDestination?.route == tab.route }
 
@@ -121,6 +126,10 @@ fun AppNavigation(navController: NavHostController = rememberNavController()) {
                     onOpenWorkout = { id -> navController.navigate(Routes.activeWorkout(id)) },
                     onOpenAbout = { navController.navigate(Routes.ABOUT) },
                     onOpenAnalytics = { navController.navigateToTab(Routes.ANALYTICS) },
+                    onOpenBodyWeightAnalytics = {
+                        pendingAnalyticsTab = AnalyticsTab.BODY_WEIGHT
+                        navController.navigateToTab(Routes.ANALYTICS)
+                    },
                 )
             }
             composable(Routes.ROUTINES) {
@@ -161,7 +170,10 @@ fun AppNavigation(navController: NavHostController = rememberNavController()) {
                 SessionDetailScreen(onBack = { navController.popBackStack() })
             }
             composable(Routes.ANALYTICS) {
-                AnalyticsScreen()
+                AnalyticsScreen(
+                    requestedTab = pendingAnalyticsTab,
+                    onConsumeRequestedTab = { pendingAnalyticsTab = null },
+                )
             }
             composable(Routes.ABOUT) {
                 AboutScreen(onBack = { navController.popBackStack() })

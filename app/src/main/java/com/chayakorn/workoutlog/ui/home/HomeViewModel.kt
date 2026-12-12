@@ -5,20 +5,24 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.chayakorn.workoutlog.data.AppDatabase
 import com.chayakorn.workoutlog.data.AppPrefs
+import com.chayakorn.workoutlog.data.BodyWeightLog
 import com.chayakorn.workoutlog.data.MuscleGroup
 import com.chayakorn.workoutlog.data.Routine
 import com.chayakorn.workoutlog.data.RoutineExerciseWithExercise
 import com.chayakorn.workoutlog.data.WorkoutSession
 import com.chayakorn.workoutlog.domain.Analytics
+import com.chayakorn.workoutlog.domain.BodyWeightStats
 import com.chayakorn.workoutlog.domain.Calendar
 import com.chayakorn.workoutlog.domain.HomeStats
 import com.chayakorn.workoutlog.domain.LatestPr
+import com.chayakorn.workoutlog.domain.MovingAveragePoint
 import com.chayakorn.workoutlog.domain.ProgressionAlert
 import com.chayakorn.workoutlog.domain.ProgressionAlerts
 import com.chayakorn.workoutlog.domain.RoutineRotation
 import com.chayakorn.workoutlog.domain.WeekVolume
 import com.chayakorn.workoutlog.domain.Weeks
 import com.chayakorn.workoutlog.domain.WorkoutMath
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -69,6 +73,11 @@ data class HomeUiState(
     val unfinishedSession: WorkoutSession? = null,
     /** จำนวนสัปดาห์ที่ซ้อมต่อเนื่อง */
     val weeklyStreak: Int = 0,
+    val latestBodyWeight: BodyWeightLog? = null,
+    val hasTodayBodyWeight: Boolean = false,
+    val bodyWeightWeeklyChangeKg: Double? = null,
+    val goalWeightKg: Double? = null,
+    val bodyWeightSparkline: List<MovingAveragePoint> = emptyList(),
 ) {
     /** เปิดใช้งานรอบสลับเมื่อมีตารางในรอบอย่างน้อย 2 ตาราง */
     val isRotationActive: Boolean get() = rotation.size >= 2
@@ -121,9 +130,18 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         val todayMillis: Long,
     )
 
+    private data class BodyWeightBundle(
+        val latest: BodyWeightLog?,
+        val hasToday: Boolean,
+        val weeklyChangeKg: Double?,
+        val goalKg: Double?,
+        val sparkline: List<MovingAveragePoint>,
+    )
+
     private val db = AppDatabase.get(app)
     private val routineDao = db.routineDao()
     private val sessionDao = db.sessionDao()
+    private val bodyWeightDao = db.bodyWeightDao()
     private val prefs = AppPrefs(app)
 
     /** เวลาปัจจุบัน (อัปเดตเมื่อหน้ากลับมาโฟกัส) ใช้คำนวณวันที่และสัปดาห์ปัจจุบัน */
@@ -271,11 +289,31 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
+    private val bodyWeightBundle = combine(
+        bodyWeightDao.observeAll(),
+        prefs.observeGoalWeightKg(),
+        todayMillis,
+    ) { logs, goalKg, now ->
+        val todayEpochDay = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate().toEpochDay()
+        val sorted = logs.sortedBy { it.epochDay }
+        val minDay = todayEpochDay - 29L
+        val sparkline = BodyWeightStats.movingAverage(sorted, windowDays = 7)
+            .filter { it.epochDay in minDay..todayEpochDay }
+        BodyWeightBundle(
+            latest = sorted.lastOrNull(),
+            hasToday = sorted.any { it.epochDay == todayEpochDay },
+            weeklyChangeKg = BodyWeightStats.weeklyChange(sorted, todayEpochDay),
+            goalKg = goalKg,
+            sparkline = sparkline,
+        )
+    }
+
     val uiState: StateFlow<HomeUiState> = combine(
         routineSummaryBundle,
         weekStatsBundle,
         extrasBundle,
-    ) { routineBundle, weekBundle, extras ->
+        bodyWeightBundle,
+    ) { routineBundle, weekBundle, extras, bw ->
         val sel = routineBundle.selection
         HomeUiState(
             isLoading = false,
@@ -296,6 +334,11 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             alerts = routineBundle.alerts,
             unfinishedSession = extras.unfinishedSession,
             weeklyStreak = extras.weeklyStreak,
+            latestBodyWeight = bw.latest,
+            hasTodayBodyWeight = bw.hasToday,
+            bodyWeightWeeklyChangeKg = bw.weeklyChangeKg,
+            goalWeightKg = bw.goalKg,
+            bodyWeightSparkline = bw.sparkline,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 
@@ -306,6 +349,21 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     /** ตั้งเป้าหมายจำนวนครั้งต่อสัปดาห์ (1..7) */
     fun setWeeklyGoal(goal: Int) {
         prefs.weeklyGoal = goal
+    }
+
+    /** บันทึกหรืออัปเดตน้ำหนักตัวของวันนี้ */
+    fun logTodayBodyWeight(weightKg: Double) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val now = System.currentTimeMillis()
+            val today = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate().toEpochDay()
+            bodyWeightDao.upsert(
+                BodyWeightLog(
+                    epochDay = today,
+                    weightKg = weightKg,
+                    loggedAt = now,
+                )
+            )
+        }
     }
 
     /** เลือกตารางอื่นชั่วคราวสำหรับการเริ่มรอบครั้งนี้เท่านั้น */

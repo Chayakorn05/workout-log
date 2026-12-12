@@ -20,17 +20,27 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  *  5 = schema เท่าเดิม เปลี่ยนชื่อท่า "Wide Grip Cable Row" เป็น "T-Bar Row" (ท่าที่ซ้อมจริง) -> [MIGRATION_4_5]
  *      id ของท่าไม่เปลี่ยน ประวัติเซ็ตเดิมจึงย้ายมาอยู่ใต้ชื่อใหม่ทั้งหมด
  *  6 = schema เท่าเดิม เปลี่ยนชื่อท่า "Incline Bench Press" เป็น "Incline Dumbbell Press" (ท่าที่ซ้อมจริง) -> [MIGRATION_5_6]
+ *  7 = เพิ่มตาราง body_weight_logs (น้ำหนักตัว) -> AutoMigration 6→7 ข้อมูลเดิมอยู่ครบ
  *
  * กฎเมื่อแก้ Entity ในอนาคต: เพิ่ม version + เพิ่ม AutoMigration (หรือ Migration ที่เขียนเอง)
  * + เพิ่มเทสต์ใน androidTest/MigrationTest ห้ามใช้ fallbackToDestructiveMigration กับ version ที่มีผู้ใช้แล้ว
  */
 @Database(
-    entities = [Exercise::class, Routine::class, RoutineExercise::class, WorkoutSession::class, SetLog::class, SetDraft::class],
-    version = 6,
+    entities = [
+        Exercise::class,
+        Routine::class,
+        RoutineExercise::class,
+        WorkoutSession::class,
+        SetLog::class,
+        SetDraft::class,
+        BodyWeightLog::class,
+    ],
+    version = 7,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 2, to = 3),
         AutoMigration(from = 3, to = 4),
+        AutoMigration(from = 6, to = 7),
     ],
 )
 @TypeConverters(Converters::class)
@@ -40,6 +50,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun routineDao(): RoutineDao
     abstract fun sessionDao(): SessionDao
     abstract fun backupDao(): BackupDao
+    abstract fun bodyWeightDao(): BodyWeightDao
 
     companion object {
         @Volatile
