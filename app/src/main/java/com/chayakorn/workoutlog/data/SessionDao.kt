@@ -242,4 +242,19 @@ interface SessionDao {
         """
     )
     fun observeAllFinishedWorkingSets(): Flow<List<WorkingSetRecordRow>>
+
+    /** Working sets จากรอบปกติที่จบแล้วก่อนหน้ารอบนี้ สำหรับคำนวณ PR ของแต่ละเซ็ตในรอบนี้ */
+    @Query(
+        """
+        SELECT s.* FROM set_logs s
+        JOIN workout_sessions ws ON ws.id = s.sessionId
+        WHERE s.isWarmup = 0
+          AND ws.endedAt IS NOT NULL
+          AND ws.isDeload = 0
+          AND ws.id != :sessionId
+          AND (ws.startedAt < :beforeStartedAt OR (ws.startedAt = :beforeStartedAt AND ws.id < :sessionId))
+          AND s.exerciseId IN (SELECT DISTINCT exerciseId FROM set_logs WHERE sessionId = :sessionId)
+        """
+    )
+    fun observeEarlierWorkingSetsForSession(sessionId: Long, beforeStartedAt: Long): Flow<List<SetLog>>
 }

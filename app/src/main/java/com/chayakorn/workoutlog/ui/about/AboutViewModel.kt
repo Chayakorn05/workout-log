@@ -12,8 +12,10 @@ import com.chayakorn.workoutlog.domain.BackupData
 import com.chayakorn.workoutlog.timer.RestTimerController
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -23,6 +25,8 @@ data class AboutBackupUiState(
     val busy: Boolean = false,
     val pendingImport: BackupData? = null,
     val message: String? = null,
+    val sessionCount: Int = 0,
+    val setCount: Int = 0,
 )
 
 class AboutViewModel(app: Application) : AndroidViewModel(app) {
@@ -30,12 +34,31 @@ class AboutViewModel(app: Application) : AndroidViewModel(app) {
     private val db = AppDatabase.get(app)
     private val resolver = app.contentResolver
 
-    private val _uiState = MutableStateFlow(AboutBackupUiState())
-    val uiState: StateFlow<AboutBackupUiState> = _uiState.asStateFlow()
+    private data class ActionState(
+        val busy: Boolean = false,
+        val pendingImport: BackupData? = null,
+        val message: String? = null,
+    )
+
+    private val actionState = MutableStateFlow(ActionState())
+
+    val uiState: StateFlow<AboutBackupUiState> = combine(
+        actionState,
+        db.backupDao().observeSessionCount(),
+        db.backupDao().observeSetLogCount(),
+    ) { action, sessions, sets ->
+        AboutBackupUiState(
+            busy = action.busy,
+            pendingImport = action.pendingImport,
+            message = action.message,
+            sessionCount = sessions,
+            setCount = sets,
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AboutBackupUiState())
 
     fun exportTo(uri: Uri) {
-        if (_uiState.value.busy) return
-        _uiState.update { it.copy(busy = true) }
+        if (actionState.value.busy) return
+        actionState.update { it.copy(busy = true) }
         viewModelScope.launch {
             val resultMessage = try {
                 val data = withContext(Dispatchers.IO) {
@@ -50,13 +73,13 @@ class AboutViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: Exception) {
                 "ส่งออกไม่สำเร็จ: ${e.message ?: "เกิดข้อผิดพลาด"}"
             }
-            _uiState.update { it.copy(busy = false, message = resultMessage) }
+            actionState.update { it.copy(busy = false, message = resultMessage) }
         }
     }
 
     fun prepareImportFrom(uri: Uri) {
-        if (_uiState.value.busy) return
-        _uiState.update { it.copy(busy = true) }
+        if (actionState.value.busy) return
+        actionState.update { it.copy(busy = true) }
         viewModelScope.launch {
             try {
                 val text = withContext(Dispatchers.IO) {
@@ -65,19 +88,19 @@ class AboutViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 val (data, err) = BackupCodec.decode(text)
                 if (data != null) {
-                    _uiState.update { it.copy(busy = false, pendingImport = data) }
+                    actionState.update { it.copy(busy = false, pendingImport = data) }
                 } else {
-                    _uiState.update { it.copy(busy = false, message = err ?: "ไฟล์สำรองไม่ถูกต้อง") }
+                    actionState.update { it.copy(busy = false, message = err ?: "ไฟล์สำรองไม่ถูกต้อง") }
                 }
             } catch (e: Exception) {
-                _uiState.update { it.copy(busy = false, message = "อ่านไฟล์ไม่สำเร็จ: ${e.message ?: "เกิดข้อผิดพลาด"}") }
+                actionState.update { it.copy(busy = false, message = "อ่านไฟล์ไม่สำเร็จ: ${e.message ?: "เกิดข้อผิดพลาด"}") }
             }
         }
     }
 
     fun confirmImport() {
-        val data = _uiState.value.pendingImport ?: return
-        _uiState.update { it.copy(pendingImport = null, busy = true) }
+        val data = actionState.value.pendingImport ?: return
+        actionState.update { it.copy(pendingImport = null, busy = true) }
         RestTimerController.skip()
         viewModelScope.launch {
             val msg = try {
@@ -86,16 +109,16 @@ class AboutViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: Exception) {
                 "กู้คืนไม่สำเร็จ: ${e.message ?: "เกิดข้อผิดพลาด"}"
             }
-            _uiState.update { it.copy(busy = false, message = msg) }
+            actionState.update { it.copy(busy = false, message = msg) }
         }
     }
 
     fun cancelImport() {
-        _uiState.update { it.copy(pendingImport = null) }
+        actionState.update { it.copy(pendingImport = null) }
     }
 
     fun clearMessage() {
-        _uiState.update { it.copy(message = null) }
+        actionState.update { it.copy(message = null) }
     }
 
     private fun readBoundedUtf8(input: java.io.InputStream): String {

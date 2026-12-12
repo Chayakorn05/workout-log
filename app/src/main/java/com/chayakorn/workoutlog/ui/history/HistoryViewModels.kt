@@ -11,12 +11,16 @@ import com.chayakorn.workoutlog.data.WorkoutSession
 import com.chayakorn.workoutlog.domain.Calendar
 import com.chayakorn.workoutlog.domain.HistoryGrouping
 import com.chayakorn.workoutlog.domain.MonthGroup
+import com.chayakorn.workoutlog.domain.SessionPrs
 import com.chayakorn.workoutlog.domain.SetEditForm
 import com.chayakorn.workoutlog.domain.WorkoutMath
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -49,6 +53,7 @@ data class ExerciseHistoryBlock(val exerciseId: Long, val name: String, val sets
 }
 
 /** รายละเอียดของรอบซ้อม 1 รอบ */
+@OptIn(ExperimentalCoroutinesApi::class)
 class SessionDetailViewModel(app: Application, savedStateHandle: SavedStateHandle) : AndroidViewModel(app) {
 
     private val sessionId: Long = checkNotNull(savedStateHandle[ARG_SESSION_ID])
@@ -59,27 +64,43 @@ class SessionDetailViewModel(app: Application, savedStateHandle: SavedStateHandl
         val session: WorkoutSession? = null,
         val routineName: String? = null,
         val blocks: List<ExerciseHistoryBlock> = emptyList(),
+        val prSetIds: Set<Long> = emptySet(),
         val isLoading: Boolean = true,
     ) {
         private val allSets get() = blocks.flatMap { it.sets }
         val totalVolume: Double get() = WorkoutMath.totalVolume(allSets)
         val workingSets: Int get() = WorkoutMath.workingSetCount(allSets)
         val effectiveSets: Int get() = WorkoutMath.effectiveSetCount(allSets)
+        val prCount: Int get() = prSetIds.size
+    }
+
+    private val sessionFlow = dao.observeSession(sessionId)
+
+    private val earlierWorkingSetsFlow = sessionFlow.flatMapLatest { session ->
+        if (session == null) flowOf(emptyList())
+        else dao.observeEarlierWorkingSetsForSession(sessionId, session.startedAt)
     }
 
     val uiState: StateFlow<UiState> = combine(
-        dao.observeSession(sessionId),
+        sessionFlow,
         dao.observeSetsWithNames(sessionId),
         db.routineDao().observeRoutines(),
-    ) { session, rows, routines ->
+        earlierWorkingSetsFlow,
+    ) { session, rows, routines, earlierWorkingSets ->
         // rows เรียงตามลำดับท่าในตารางมาแล้ว -> จัดกลุ่มโดยคงลำดับ
         val blocks = rows.groupBy { it.set.exerciseId }.map { (id, list) ->
             ExerciseHistoryBlock(id, list.first().exerciseName, list.map { it.set })
         }
+        val prSetIds = SessionPrs.findPrSetIds(
+            isDeload = session?.isDeload ?: true,
+            currentSets = blocks.flatMap { it.sets },
+            earlierWorkingSets = earlierWorkingSets,
+        )
         UiState(
             session = session,
             routineName = routines.firstOrNull { it.id == session?.routineId }?.name,
             blocks = blocks,
+            prSetIds = prSetIds,
             isLoading = false,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UiState())

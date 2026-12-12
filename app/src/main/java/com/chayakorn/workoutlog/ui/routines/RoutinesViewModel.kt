@@ -140,6 +140,7 @@ class RoutineEditorViewModel(app: Application, savedStateHandle: SavedStateHandl
         val items: List<RoutineExerciseWithExercise> = emptyList(),
         /** ท่าในคลังที่ยังไม่อยู่ในตารางนี้ (ใช้ตอนกดเพิ่มท่า) */
         val availableExercises: List<Exercise> = emptyList(),
+        val estimatedMinutes: Int = 0,
         val isLoading: Boolean = true,
     )
 
@@ -147,9 +148,21 @@ class RoutineEditorViewModel(app: Application, savedStateHandle: SavedStateHandl
         routineDao.observeRoutine(routineId),
         routineDao.observeRoutineExercises(routineId),
         db.exerciseDao().observeAll(),
-    ) { routine, items, library ->
+        db.sessionDao().observeFinishedSessions(),
+    ) { routine, items, library, finishedSessions ->
         val inRoutine = items.map { it.exercise.id }.toSet()
-        UiState(routine, items, library.filterNot { it.id in inRoutine }, isLoading = false)
+        val estimatedMinutes = HomeStats.estimateDurationMinutes(
+            routineId = routineId,
+            finishedSessions = finishedSessions,
+            routineExercises = items.map { it.routineExercise },
+        )
+        UiState(
+            routine = routine,
+            items = items,
+            availableExercises = library.filterNot { it.id in inRoutine },
+            estimatedMinutes = estimatedMinutes,
+            isLoading = false,
+        )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UiState())
 
     fun rename(name: String, description: String) {

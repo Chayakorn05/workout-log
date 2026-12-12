@@ -3,10 +3,17 @@ package com.chayakorn.workoutlog.data
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
+import kotlinx.coroutines.flow.Flow
 
 /** DAO สำหรับสำรองและกู้คืนข้อมูลทั้งฐานข้อมูล */
 @Dao
 interface BackupDao {
+
+    @Query("SELECT COUNT(*) FROM workout_sessions WHERE endedAt IS NOT NULL")
+    fun observeSessionCount(): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM set_logs s JOIN workout_sessions ws ON ws.id = s.sessionId WHERE ws.endedAt IS NOT NULL AND s.isWarmup = 0")
+    fun observeSetLogCount(): Flow<Int>
 
     @Query("SELECT * FROM exercises ORDER BY id")
     suspend fun getAllExercises(): List<Exercise>

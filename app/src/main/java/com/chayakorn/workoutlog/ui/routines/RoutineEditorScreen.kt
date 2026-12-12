@@ -1,29 +1,35 @@
 package com.chayakorn.workoutlog.ui.routines
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -31,9 +37,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,23 +49,27 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.chayakorn.workoutlog.data.Exercise
-import com.chayakorn.workoutlog.data.RoutineExercise
 import com.chayakorn.workoutlog.data.RoutineExerciseWithExercise
 import com.chayakorn.workoutlog.domain.Format
 import com.chayakorn.workoutlog.domain.RoutineTargets
 import com.chayakorn.workoutlog.domain.TargetForm
+import com.chayakorn.workoutlog.ui.common.AnimatedNumberText
 import com.chayakorn.workoutlog.ui.common.ConfirmDialog
 import com.chayakorn.workoutlog.ui.common.NumberField
+import com.chayakorn.workoutlog.ui.common.SubScreenHeader
 import com.chayakorn.workoutlog.ui.common.WorkoutCard
-import com.chayakorn.workoutlog.ui.common.workoutTopBarColors
 import com.chayakorn.workoutlog.ui.theme.Dimens
+import com.chayakorn.workoutlog.ui.theme.tabular
+import java.util.Locale
 
 /** แก้ไขตารางฝึก: ชื่อ, ลำดับท่า, เป้าหมายรายท่า, เพิ่ม/ลบท่า */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RoutineEditorScreen(
     onBack: () -> Unit,
@@ -71,44 +81,69 @@ fun RoutineEditorScreen(
     var showPicker by rememberSaveable { mutableStateOf(false) }
     var editing by remember { mutableStateOf<RoutineExerciseWithExercise?>(null) }
     var removing by remember { mutableStateOf<RoutineExerciseWithExercise?>(null) }
+    val colors = MaterialTheme.colorScheme
+    val totalSets = remember(state.items) { state.items.sumOf { it.routineExercise.targetSets } }
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                navigationIcon = {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "กลับ") }
-                },
-                title = {
-                    Text(state.routine?.name ?: "", maxLines = 1, modifier = Modifier.clickable { showRename = true })
-                },
-                actions = {
-                    IconButton(onClick = { showRename = true }) { Icon(Icons.Filled.Edit, contentDescription = "แก้ชื่อตาราง") }
-                },
-                colors = workoutTopBarColors(),
-            )
+            SubScreenHeader(
+                overline = "แก้ตาราง",
+                title = state.routine?.name ?: "",
+                onBack = onBack,
+            ) {
+                if (state.routine != null) {
+                    IconButton(onClick = { showRename = true }) {
+                        Icon(
+                            Icons.Filled.Edit,
+                            contentDescription = "แก้ชื่อตาราง",
+                            tint = colors.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
         },
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = { showPicker = true },
+                containerColor = colors.primary,
+                contentColor = colors.onPrimary,
                 icon = { Icon(Icons.Filled.Add, contentDescription = null) },
                 text = { Text("เพิ่มท่า") },
             )
         },
     ) { padding ->
         LazyColumn(
-            modifier = Modifier.padding(padding).fillMaxSize(),
-            contentPadding = PaddingValues(start = Dimens.ScreenPadding, end = Dimens.ScreenPadding, top = 4.dp, bottom = 96.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(top = padding.calculateTopPadding()).fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = Dimens.ScreenPadding,
+                end = Dimens.ScreenPadding,
+                top = 4.dp,
+                bottom = padding.calculateBottomPadding() + 96.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(Dimens.CardSpacing),
         ) {
             state.routine?.description?.takeIf { it.isNotBlank() }?.let { desc ->
-                item { Text(desc, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                item(key = "description") {
+                    Text(
+                        desc,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+            }
+            item(key = "stats") {
+                RoutineStatsRow(
+                    exerciseCount = state.items.size,
+                    totalTargetSets = totalSets,
+                    estimatedMinutes = state.estimatedMinutes,
+                )
             }
             if (!state.isLoading && state.items.isEmpty()) {
-                item {
+                item(key = "empty") {
                     Text(
                         "ยังไม่มีท่าในตารางนี้ กด \"เพิ่มท่า\"",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 24.dp),
+                        color = colors.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 16.dp),
                     )
                 }
             }
@@ -122,6 +157,17 @@ fun RoutineEditorScreen(
                     onEdit = { editing = item },
                     onRemove = { removing = item },
                 )
+            }
+            if (state.items.isNotEmpty()) {
+                item(key = "hint") {
+                    Text(
+                        "แตะการ์ดเพื่อแก้ค่าเป้า",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    )
+                }
             }
         }
     }
@@ -163,6 +209,92 @@ fun RoutineEditorScreen(
 }
 
 @Composable
+private fun RoutineStatsRow(
+    exerciseCount: Int,
+    totalTargetSets: Int,
+    estimatedMinutes: Int,
+) {
+    val colors = MaterialTheme.colorScheme
+    val valueStyle = MaterialTheme.typography.titleMedium.tabular().copy(fontWeight = FontWeight.Bold)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        WorkoutCard(
+            containerColor = colors.surfaceContainer,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.weight(1f).fillMaxHeight(),
+        ) {
+            Column(
+                modifier = Modifier.fillMaxSize().padding(14.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    "$exerciseCount ท่า · $totalTargetSets เซ็ต",
+                    style = valueStyle,
+                    color = colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    "จำนวนท่าและเซ็ตเป้า",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (estimatedMinutes > 0) {
+            WorkoutCard(
+                containerColor = colors.surfaceContainer,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxSize().padding(14.dp),
+                    verticalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text(
+                            "~",
+                            style = valueStyle,
+                            color = colors.onSurface,
+                        )
+                        AnimatedNumberText(
+                            targetValue = estimatedMinutes,
+                            style = valueStyle,
+                            color = colors.onSurface,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                        Text(
+                            " น.",
+                            style = valueStyle,
+                            color = colors.onSurface,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        "เวลาโดยประมาณ",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 private fun RoutineExerciseRow(
     item: RoutineExerciseWithExercise,
     canMoveUp: Boolean,
@@ -173,30 +305,115 @@ private fun RoutineExerciseRow(
     onRemove: () -> Unit,
 ) {
     val re = item.routineExercise
+    val colors = MaterialTheme.colorScheme
     WorkoutCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onEdit),
     ) {
-        Row(Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("${re.position}. ${item.exercise.name}", style = MaterialTheme.typography.titleMedium)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
-                    "${re.targetSets} × ${re.minReps}–${re.maxReps} · RIR ${Format.rir(re.targetRir)} · พัก ${re.restSeconds} วิ · +${Format.kg(item.incrementKg)} kg",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    "${re.position} · ${item.exercise.name}",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                 )
+                IconButton(onClick = onMoveUp, enabled = canMoveUp, modifier = Modifier.size(36.dp)) {
+                    Icon(
+                        Icons.Filled.KeyboardArrowUp,
+                        contentDescription = "เลื่อนขึ้น",
+                        tint = if (canMoveUp) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.35f),
+                    )
+                }
+                IconButton(onClick = onMoveDown, enabled = canMoveDown, modifier = Modifier.size(36.dp)) {
+                    Icon(
+                        Icons.Filled.KeyboardArrowDown,
+                        contentDescription = "เลื่อนลง",
+                        tint = if (canMoveDown) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.35f),
+                    )
+                }
+                IconButton(onClick = onRemove, modifier = Modifier.size(36.dp)) {
+                    Icon(
+                        Icons.Filled.Close,
+                        contentDescription = "เอาออกจากตาราง",
+                        tint = colors.onSurfaceVariant,
+                    )
+                }
             }
-            Column {
-                IconButton(onClick = onMoveUp, enabled = canMoveUp) { Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "เลื่อนขึ้น") }
-                IconButton(onClick = onMoveDown, enabled = canMoveDown) { Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "เลื่อนลง") }
-            }
-            IconButton(onClick = onRemove) {
-                Icon(Icons.Filled.Delete, contentDescription = "เอาออกจากตาราง", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            FlowRow(
+                modifier = Modifier.fillMaxWidth().padding(end = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                TargetChip(
+                    label = "${re.targetSets} × ${re.minReps}–${re.maxReps}",
+                    highlighted = true,
+                    onClick = onEdit,
+                )
+                TargetChip(
+                    label = "RIR ${Format.rir(re.targetRir)}",
+                    highlighted = false,
+                    onClick = onEdit,
+                )
+                TargetChip(
+                    label = "พัก ${formatRestMmSs(re.restSeconds)}",
+                    highlighted = false,
+                    onClick = onEdit,
+                )
+                TargetChip(
+                    label = "+${Format.kg(item.incrementKg)} kg",
+                    highlighted = false,
+                    onClick = onEdit,
+                )
             }
         }
     }
+}
+
+@Composable
+private fun TargetChip(
+    label: String,
+    highlighted: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        color = if (highlighted) colors.primaryContainer else colors.surfaceContainerHighest,
+        contentColor = if (highlighted) colors.onPrimaryContainer else colors.onSurfaceVariant,
+        shape = RoundedCornerShape(999.dp),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (highlighted) colors.primary.copy(alpha = 0.45f) else colors.outlineVariant,
+        ),
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium.tabular(),
+            fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+        )
+    }
+}
+
+private fun formatRestMmSs(seconds: Int): String {
+    val safe = seconds.coerceAtLeast(0)
+    return String.format(Locale.ROOT, "%d:%02d", safe / 60, safe % 60)
 }
 
 /** แก้เป้าหมายของท่าในตารางนี้ */

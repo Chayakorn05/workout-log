@@ -2,49 +2,112 @@ package com.chayakorn.workoutlog.ui.about
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.TrendingUp
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.FitnessCenter
+import androidx.compose.material.icons.outlined.Functions
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Upload
 import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.chayakorn.workoutlog.BuildConfig
 import com.chayakorn.workoutlog.ui.common.ConfirmDialog
+import com.chayakorn.workoutlog.ui.common.SubScreenHeader
 import com.chayakorn.workoutlog.ui.common.WorkoutCard
-import com.chayakorn.workoutlog.ui.common.workoutTopBarColors
 import com.chayakorn.workoutlog.ui.theme.Dimens
+import com.chayakorn.workoutlog.ui.theme.tabular
 import java.time.LocalDate
 
-/** หน้า About (requirement ข้อ 3.7) */
-@OptIn(ExperimentalMaterial3Api::class)
+private data class ConceptItem(
+    val icon: ImageVector,
+    val title: String,
+    val subtitle: String,
+    val body: String,
+)
+
+private val CONCEPT_ITEMS = listOf(
+    ConceptItem(
+        icon = Icons.Outlined.FitnessCenter,
+        title = "RIR (Reps In Reserve)",
+        subtitle = "ประเมินความหนักจากจำนวนครั้งที่เหลือ",
+        body = "จำนวนครั้งที่ยังเหลือแรงทำต่อได้เมื่อจบเซ็ต เช่น RIR 2 = ยังทำได้อีก 2 ครั้ง " +
+            "ใช้คุมความหนักให้ใกล้ขีดจำกัดพอดี เซ็ตที่ RIR ไม่เกิน 3 นับเป็น Effective Set",
+    ),
+    ConceptItem(
+        icon = Icons.AutoMirrored.Outlined.TrendingUp,
+        title = "Double Progression",
+        subtitle = "เพิ่มครั้งก่อน แล้วค่อยเพิ่มน้ำหนัก",
+        body = "เพิ่มจำนวนครั้งก่อน แล้วค่อยเพิ่มน้ำหนัก: เมื่อทุกเซ็ตทำได้ถึงจำนวนครั้งสูงสุดของเป้าที่ RIR ตามเป้า " +
+            "แอปจะแนะนำให้เพิ่มน้ำหนักและกลับไปเริ่มที่จำนวนครั้งต่ำสุด",
+    ),
+    ConceptItem(
+        icon = Icons.Outlined.CloudOff,
+        title = "Offline-First",
+        subtitle = "เก็บข้อมูลในเครื่อง 100% ไม่ง้อเน็ต",
+        body = "ข้อมูลทั้งหมดบันทึกในเครื่องทันที ไม่ต้องใช้อินเทอร์เน็ต ใช้ในยิมที่ไม่มีสัญญาณได้เต็มที่",
+    ),
+    ConceptItem(
+        icon = Icons.Outlined.Functions,
+        title = "สูตรที่ใช้",
+        subtitle = "e1RM (Epley) และ Total Volume",
+        body = "e1RM (Epley) = น้ำหนัก × (1 + ครั้ง ÷ 30) คิดเฉพาะเซ็ตที่ไม่เกิน 12 ครั้ง\n" +
+            "Total Volume = ผลรวม น้ำหนัก × ครั้ง ของ Working Sets\n" +
+            "เซ็ต Warm-up ไม่นับรวมในสถิติ",
+    ),
+)
+
+/** หน้า About / ตั้งค่าและข้อมูล (requirement ข้อ 3.7) */
 @Composable
 fun AboutScreen(onBack: () -> Unit, viewModel: AboutViewModel = viewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
+    val colors = MaterialTheme.colorScheme
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
@@ -62,89 +125,134 @@ fun AboutScreen(onBack: () -> Unit, viewModel: AboutViewModel = viewModel()) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("เกี่ยวกับแอป") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "กลับ")
-                    }
-                },
-                colors = workoutTopBarColors(),
+            SubScreenHeader(
+                overline = "เวอร์ชัน ${BuildConfig.VERSION_NAME}",
+                title = "ตั้งค่าและข้อมูล",
+                onBack = onBack,
             )
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         Column(
             modifier = Modifier
-                .padding(padding)
+                .padding(top = padding.calculateTopPadding())
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(Dimens.ScreenPadding),
+                .padding(
+                    start = Dimens.ScreenPadding,
+                    end = Dimens.ScreenPadding,
+                    top = 4.dp,
+                    bottom = padding.calculateBottomPadding() + Dimens.ScreenPadding,
+                ),
             verticalArrangement = Arrangement.spacedBy(Dimens.CardSpacing),
         ) {
-            Text("Workout Log", style = MaterialTheme.typography.headlineMedium)
-            Text(
-                "Science-Based Workout Tracker · เวอร์ชัน ${BuildConfig.VERSION_NAME}",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
-            WorkoutCard(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("สำรองและกู้คืนข้อมูล", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-                    Text(
-                        "ข้อมูลทั้งหมดเก็บในเครื่อง (Offline-First) สามารถส่งออกเป็นไฟล์ .json เพื่อสำรองหรือย้ายไปยังเครื่องอื่นได้",
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Button(
-                        onClick = { exportLauncher.launch("workout-log-backup-${LocalDate.now()}.json") },
-                        enabled = !state.busy,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) { Text("ส่งออกไฟล์สำรอง (.json)") }
-                    OutlinedButton(
-                        onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
-                        enabled = !state.busy,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) { Text("นำเข้าไฟล์สำรอง (.json)") }
-                }
-            }
-
-            ConceptCard(
-                "RIR (Reps In Reserve)",
-                "จำนวนครั้งที่ยังเหลือแรงทำต่อได้เมื่อจบเซ็ต เช่น RIR 2 = ยังทำได้อีก 2 ครั้ง " +
-                    "ใช้คุมความหนักให้ใกล้ขีดจำกัดพอดี เซ็ตที่ RIR ไม่เกิน 3 นับเป็น Effective Set",
-            )
-            ConceptCard(
-                "Double Progression",
-                "เพิ่มจำนวนครั้งก่อน แล้วค่อยเพิ่มน้ำหนัก: เมื่อทุกเซ็ตทำได้ถึงจำนวนครั้งสูงสุดของเป้าที่ RIR ตามเป้า " +
-                    "แอปจะแนะนำให้เพิ่มน้ำหนักและกลับไปเริ่มที่จำนวนครั้งต่ำสุด",
-            )
-            ConceptCard(
-                "Offline-First",
-                "ข้อมูลทั้งหมดบันทึกในเครื่องทันที ไม่ต้องใช้อินเทอร์เน็ต ใช้ในยิมที่ไม่มีสัญญาณได้เต็มที่",
-            )
-            ConceptCard(
-                "สูตรที่ใช้",
-                "e1RM (Epley) = น้ำหนัก × (1 + ครั้ง ÷ 30) คิดเฉพาะเซ็ตที่ไม่เกิน 12 ครั้ง\n" +
-                    "Total Volume = ผลรวม น้ำหนัก × ครั้ง ของ Working Sets\n" +
-                    "เซ็ต Warm-up ไม่นับรวมในสถิติ",
-            )
-
             WorkoutCard(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                containerColor = colors.primaryContainer,
+                borderColor = colors.primary.copy(alpha = 0.35f),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Column(Modifier.padding(16.dp)) {
-                    Text("ข้อจำกัดความรับผิดชอบ", style = MaterialTheme.typography.titleMedium)
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            "สำรองข้อมูล",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.onPrimaryContainer,
+                        )
+                        Text(
+                            "${state.sessionCount} รอบ · ${state.setCount} เซ็ต",
+                            style = MaterialTheme.typography.bodySmall.tabular(),
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
                     Text(
-                        "แอปนี้มีไว้เพื่อบันทึกการออกกำลังกายเท่านั้น ไม่ใช่คำแนะนำทางการแพทย์ " +
-                            "ควรปรึกษาแพทย์หรือผู้เชี่ยวชาญก่อนเริ่มโปรแกรมออกกำลังกาย " +
-                            "และหยุดทันทีหากรู้สึกเจ็บหรือผิดปกติ",
-                        style = MaterialTheme.typography.bodyMedium,
+                        "ข้อมูลทั้งหมดเก็บในเครื่อง (Offline-First) สามารถส่งออกเป็นไฟล์ .json เพื่อสำรองหรือย้ายไปยังเครื่องอื่นได้",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
                     )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Button(
+                            onClick = { exportLauncher.launch("workout-log-backup-${LocalDate.now()}.json") },
+                            enabled = !state.busy,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Outlined.Upload, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("ส่งออก", maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                            enabled = !state.busy,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.45f)),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.onPrimaryContainer),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("นำเข้า", maxLines = 1)
+                        }
+                    }
                 }
             }
+
+            Text(
+                "แนวคิดที่แอปใช้",
+                style = MaterialTheme.typography.titleSmall,
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            WorkoutCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    CONCEPT_ITEMS.forEachIndexed { index, item ->
+                        if (index > 0) {
+                            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.6f))
+                        }
+                        ExpandableInfoRow(
+                            icon = item.icon,
+                            title = item.title,
+                            subtitle = item.subtitle,
+                            body = item.body,
+                        )
+                    }
+                }
+            }
+
+            Text(
+                "อื่น ๆ",
+                style = MaterialTheme.typography.titleSmall,
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            WorkoutCard(modifier = Modifier.fillMaxWidth()) {
+                ExpandableInfoRow(
+                    icon = Icons.Outlined.Info,
+                    title = "ข้อจำกัดความรับผิดชอบ",
+                    subtitle = "สำหรับบันทึกการฝึก ไม่ใช่คำแนะนำทางการแพทย์",
+                    body = "แอปนี้มีไว้เพื่อบันทึกการออกกำลังกายเท่านั้น ไม่ใช่คำแนะนำทางการแพทย์ " +
+                        "ควรปรึกษาแพทย์หรือผู้เชี่ยวชาญก่อนเริ่มโปรแกรมออกกำลังกาย " +
+                        "และหยุดทันทีหากรู้สึกเจ็บหรือผิดปกติ",
+                )
+            }
+
+            Text(
+                "Workout Log · Science-Based Workout Tracker",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+            )
         }
     }
 
@@ -160,11 +268,69 @@ fun AboutScreen(onBack: () -> Unit, viewModel: AboutViewModel = viewModel()) {
 }
 
 @Composable
-private fun ConceptCard(title: String, body: String) {
-    WorkoutCard(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-            Text(body, style = MaterialTheme.typography.bodyMedium)
+private fun ExpandableInfoRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    body: String,
+) {
+    var expanded by rememberSaveable(title) { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { expanded = !expanded }
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(colors.primaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    icon,
+                    contentDescription = null,
+                    tint = colors.onPrimaryContainer,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Icon(
+                if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                contentDescription = if (expanded) "ย่อ" else "ขยาย",
+                tint = colors.onSurfaceVariant,
+            )
+        }
+        AnimatedVisibility(visible = expanded) {
+            Text(
+                body,
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
+            )
         }
     }
 }

@@ -8,10 +8,13 @@ import androidx.room.withTransaction
 import com.chayakorn.workoutlog.data.AppDatabase
 import com.chayakorn.workoutlog.data.Exercise
 import com.chayakorn.workoutlog.domain.ExerciseForm
+import com.chayakorn.workoutlog.domain.ExerciseLibraryStat
+import com.chayakorn.workoutlog.domain.ExerciseLibraryStats
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -26,6 +29,11 @@ class ExerciseLibraryViewModel(app: Application) : AndroidViewModel(app) {
 
     val archivedExercises: StateFlow<List<Exercise>> = db.exerciseDao().observeArchived()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val statsByExercise: StateFlow<Map<Long, ExerciseLibraryStat>> = db.sessionDao()
+        .observeAllFinishedWorkingSets()
+        .map(ExerciseLibraryStats::compute)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     /**
      * ลบท่า: ถ้ายังไม่เคยบันทึกเซ็ต ลบจริง  ถ้ามีประวัติแล้ว ซ่อน (archive) เพื่อเก็บประวัติไว้

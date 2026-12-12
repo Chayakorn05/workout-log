@@ -9,12 +9,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,12 +28,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -47,7 +48,6 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -59,6 +59,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -71,19 +72,20 @@ import com.chayakorn.workoutlog.domain.Calendar
 import com.chayakorn.workoutlog.domain.Format
 import com.chayakorn.workoutlog.domain.SetEditForm
 import com.chayakorn.workoutlog.domain.SetRows
+import com.chayakorn.workoutlog.ui.common.AnimatedNumberText
 import com.chayakorn.workoutlog.ui.common.ConfirmDialog
 import com.chayakorn.workoutlog.ui.common.NumberField
 import com.chayakorn.workoutlog.ui.common.ScreenHeader
+import com.chayakorn.workoutlog.ui.common.SubScreenHeader
 import com.chayakorn.workoutlog.ui.common.ThaiDates
 import com.chayakorn.workoutlog.ui.common.WorkoutCard
-import com.chayakorn.workoutlog.ui.common.workoutTopBarColors
 import com.chayakorn.workoutlog.ui.theme.Dimens
 import com.chayakorn.workoutlog.ui.theme.tabular
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
-import kotlin.math.roundToLong
+import kotlin.math.roundToInt
 
 private val THAI_WEEKDAYS = listOf("จ", "อ", "พ", "พฤ", "ศ", "ส", "อา")
 
@@ -468,7 +470,6 @@ private fun SessionCard(item: SessionListItem, onClick: () -> Unit) {
 }
 
 /** รายละเอียดรอบซ้อม: ทุกท่า ทุกเซ็ต + โน้ต */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SessionDetailScreen(onBack: () -> Unit, viewModel: SessionDetailViewModel = viewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -476,17 +477,25 @@ fun SessionDetailScreen(onBack: () -> Unit, viewModel: SessionDetailViewModel = 
     var editingSet by remember { mutableStateOf<Pair<String, SetLog>?>(null) }
     var addingToBlock by remember { mutableStateOf<ExerciseHistoryBlock?>(null) }
     val session = state.session
+    val colors = MaterialTheme.colorScheme
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "กลับ") } },
-                title = { Text(session?.let { ThaiDates.fullDate(it.startedAt) } ?: "", maxLines = 1) },
-                actions = {
-                    IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Filled.Delete, contentDescription = "ลบรอบนี้") }
-                },
-                colors = workoutTopBarColors(),
-            )
+            SubScreenHeader(
+                overline = session?.let { "${ThaiDates.dayAndShortDate(it.startedAt)} · ${ThaiDates.time(it.startedAt)}" },
+                title = state.routineName ?: if (state.isLoading) "" else "ตารางที่ถูกลบไปแล้ว",
+                onBack = onBack,
+            ) {
+                if (session != null) {
+                    IconButton(onClick = { confirmDelete = true }) {
+                        Icon(
+                            Icons.Filled.Delete,
+                            contentDescription = "ลบรอบนี้",
+                            tint = colors.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
         },
     ) { padding ->
         if (session == null) {
@@ -495,51 +504,89 @@ fun SessionDetailScreen(onBack: () -> Unit, viewModel: SessionDetailViewModel = 
             }
             return@Scaffold
         }
+        val durationMinutes = (((session.endedAt ?: session.startedAt) - session.startedAt)
+            .coerceAtLeast(0L) / 60_000.0)
+            .roundToInt()
+
         LazyColumn(
-            Modifier.padding(padding).fillMaxSize(),
-            contentPadding = PaddingValues(Dimens.ScreenPadding),
+            modifier = Modifier
+                .padding(top = padding.calculateTopPadding())
+                .fillMaxSize()
+                .imePadding(),
+            contentPadding = PaddingValues(
+                start = Dimens.ScreenPadding,
+                end = Dimens.ScreenPadding,
+                top = 4.dp,
+                bottom = padding.calculateBottomPadding() + Dimens.ScreenPadding,
+            ),
             verticalArrangement = Arrangement.spacedBy(Dimens.CardSpacing),
         ) {
-            item {
-                Column {
+            if (session.isDeload) {
+                item {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text(
-                            state.routineName ?: "ตารางที่ถูกลบไปแล้ว",
-                            style = MaterialTheme.typography.titleMedium,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        if (session.isDeload) {
-                            DeloadChip("deload")
-                        }
+                        DeloadChip("deload")
                     }
-                    Text(
-                        "${ThaiDates.time(session.startedAt)}–${session.endedAt?.let(ThaiDates::time) ?: ""} · " +
-                            "${Format.duration((session.endedAt ?: session.startedAt) - session.startedAt)} · " +
-                            "${state.workingSets} Working Sets · ${state.effectiveSets} Effective · ${Format.volume(state.totalVolume)} kg",
-                        style = MaterialTheme.typography.bodySmall.tabular(),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
             }
-            item { NotesEditor(session.notes, viewModel::saveNotes) }
+            item {
+                SessionStatsRow(
+                    durationMinutes = durationMinutes,
+                    totalVolumeKg = state.totalVolume,
+                    workingSets = state.workingSets,
+                    prCount = state.prCount,
+                )
+            }
             items(state.blocks, key = { it.exerciseId }) { block ->
                 WorkoutCard(modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(14.dp)) {
-                        Text(block.name, style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            "Volume ${Format.volume(block.volumeKg)} kg" + (block.bestE1rm?.let { " · e1RM ${Format.kg(it.roundToLong().toDouble())} kg" } ?: ""),
-                            style = MaterialTheme.typography.bodySmall.tabular(),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                block.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            block.bestE1rm?.let { e1rm ->
+                                Text(
+                                    "e1RM ${Format.kg(Math.round(e1rm * 10) / 10.0)} kg",
+                                    style = MaterialTheme.typography.bodySmall.tabular(),
+                                    color = colors.onSurfaceVariant,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                        HorizontalDivider(
+                            color = colors.outlineVariant,
+                            modifier = Modifier.padding(top = 10.dp),
                         )
-                        HorizontalDivider(Modifier.padding(vertical = 6.dp))
                         val labels = SetRows.labels(block.sets.map { it.isWarmup })
                         block.sets.forEachIndexed { i, set ->
-                            SetLine(labels[i], set, onClick = { editingSet = block.name to set })
+                            if (i > 0) {
+                                HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))
+                            }
+                            SetLine(
+                                label = labels[i],
+                                set = set,
+                                isPr = set.id in state.prSetIds,
+                                onClick = { editingSet = block.name to set },
+                            )
                         }
-                        TextButton(onClick = { addingToBlock = block }) {
+                        TextButton(
+                            onClick = { addingToBlock = block },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            modifier = Modifier.padding(top = 4.dp),
+                        ) {
                             Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("เพิ่มเซ็ต")
@@ -547,6 +594,7 @@ fun SessionDetailScreen(onBack: () -> Unit, viewModel: SessionDetailViewModel = 
                     }
                 }
             }
+            item { NotesEditor(session.notes, viewModel::saveNotes) }
         }
     }
 
@@ -589,6 +637,122 @@ fun SessionDetailScreen(onBack: () -> Unit, viewModel: SessionDetailViewModel = 
 }
 
 @Composable
+private fun SessionStatsRow(
+    durationMinutes: Int,
+    totalVolumeKg: Double,
+    workingSets: Int,
+    prCount: Int,
+) {
+    val colors = MaterialTheme.colorScheme
+    val valueStyle = MaterialTheme.typography.titleMedium.tabular().copy(fontWeight = FontWeight.Bold)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        SessionStatTile(
+            label = "เวลา",
+            modifier = Modifier.weight(1f).fillMaxHeight(),
+        ) {
+            Row(verticalAlignment = Alignment.Bottom) {
+                AnimatedNumberText(
+                    targetValue = durationMinutes,
+                    style = valueStyle,
+                    color = colors.onSurface,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                Text(
+                    " น.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.padding(bottom = 2.dp),
+                )
+            }
+        }
+        SessionStatTile(
+            label = "Volume",
+            modifier = Modifier.weight(1f).fillMaxHeight(),
+        ) {
+            Row(verticalAlignment = Alignment.Bottom) {
+                AnimatedNumberText(
+                    targetValue = totalVolumeKg,
+                    formatter = Format::compact,
+                    style = valueStyle,
+                    color = colors.onSurface,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                Text(
+                    " kg",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.padding(bottom = 2.dp),
+                )
+            }
+        }
+        SessionStatTile(
+            label = "เซ็ต",
+            modifier = Modifier.weight(1f).fillMaxHeight(),
+        ) {
+            AnimatedNumberText(
+                targetValue = workingSets,
+                style = valueStyle,
+                color = colors.onSurface,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+        SessionStatTile(
+            label = "PR",
+            modifier = Modifier.weight(1f).fillMaxHeight(),
+        ) {
+            AnimatedNumberText(
+                targetValue = prCount,
+                style = valueStyle,
+                color = if (prCount > 0) colors.primary else colors.onSurface,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SessionStatTile(
+    label: String,
+    modifier: Modifier = Modifier,
+    valueContent: @Composable () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    WorkoutCard(
+        modifier = modifier,
+        containerColor = colors.surfaceContainer,
+        shape = RoundedCornerShape(16.dp),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                label,
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(4.dp))
+            valueContent()
+        }
+    }
+}
+
+@Composable
 private fun DeloadChip(label: String) {
     val colors = MaterialTheme.colorScheme
     Surface(
@@ -607,28 +771,68 @@ private fun DeloadChip(label: String) {
 }
 
 @Composable
-private fun SetLine(label: String, set: SetLog, onClick: () -> Unit) {
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 4.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+private fun SetLine(
+    label: String,
+    set: SetLog,
+    isPr: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val muted = colors.onSurfaceVariant
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             Text(
                 label,
-                style = MaterialTheme.typography.titleMedium.tabular(),
-                color = if (set.isWarmup) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurface,
+                style = MaterialTheme.typography.titleSmall.tabular(),
+                fontWeight = FontWeight.Bold,
+                color = if (set.isWarmup) colors.secondary else muted,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.width(36.dp),
+                modifier = Modifier.width(28.dp),
             )
-            Text("${Format.kg(set.weightKg)} kg × ${set.reps}", style = MaterialTheme.typography.bodyLarge.tabular(), modifier = Modifier.weight(1f))
+            Text(
+                "${Format.kg(set.weightKg)} kg × ${set.reps}",
+                style = MaterialTheme.typography.bodyMedium.tabular(),
+                fontWeight = FontWeight.Medium,
+                color = colors.onSurface,
+                modifier = Modifier.weight(1f),
+            )
             Text(
                 set.rir?.let { "RIR ${Format.rir(it)}" } ?: "RIR –",
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodySmall.tabular(),
                 color = muted,
             )
-            Spacer(Modifier.width(8.dp))
-            Icon(Icons.Filled.Edit, contentDescription = "แก้ไขเซ็ต", tint = muted, modifier = Modifier.size(16.dp))
+            if (isPr) {
+                Surface(
+                    color = colors.primaryContainer,
+                    contentColor = colors.primary,
+                    shape = RoundedCornerShape(999.dp),
+                    border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.45f)),
+                ) {
+                    Text(
+                        "PR",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                    )
+                }
+            }
         }
         if (set.note.isNotBlank()) {
-            Text(set.note, style = MaterialTheme.typography.bodySmall, color = muted, modifier = Modifier.padding(start = 36.dp))
+            Text(
+                set.note,
+                style = MaterialTheme.typography.bodySmall,
+                color = muted,
+                modifier = Modifier.padding(start = 36.dp, top = 2.dp),
+            )
         }
     }
 }
@@ -742,19 +946,28 @@ private fun SetEditDialog(
 private fun NotesEditor(saved: String, onSave: (String) -> Unit) {
     var text by remember { mutableStateOf(saved) }
     LaunchedEffect(saved) { text = saved }
-    Column {
-        OutlinedTextField(
-            value = text,
-            onValueChange = { text = it },
-            label = { Text("บันทึกเพิ่มเติม") },
-            placeholder = { Text("เช่น นอนน้อย, เจ็บไหล่ซ้าย") },
-            minLines = 2,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        if (text.trim() != saved) {
-            Row {
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = { onSave(text) }) { Text("บันทึกโน้ต") }
+    val colors = MaterialTheme.colorScheme
+    WorkoutCard(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                "โน้ต",
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.onSurfaceVariant,
+            )
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                placeholder = { Text("เช่น นอนน้อย, เจ็บไหล่ซ้าย") },
+                minLines = 2,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (text.trim() != saved) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = { onSave(text) }) { Text("บันทึกโน้ต") }
+                }
             }
         }
     }
