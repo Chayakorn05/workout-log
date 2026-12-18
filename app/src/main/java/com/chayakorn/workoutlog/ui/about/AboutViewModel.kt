@@ -68,7 +68,10 @@ class AboutViewModel(app: Application) : AndroidViewModel(app) {
                     val exported = BackupManager.export(
                         db,
                         BuildConfig.VERSION_NAME,
-                        settings = BackupSettings(goalWeightKg = prefs.goalWeightKg),
+                        settings = BackupSettings(
+                            goalWeightKg = prefs.goalWeightKg,
+                            weeklyGoal = prefs.weeklyGoal,
+                        ),
                     )
                     val json = BackupCodec.encode(exported)
                     resolver.openOutputStream(uri)?.use { out ->
@@ -113,7 +116,10 @@ class AboutViewModel(app: Application) : AndroidViewModel(app) {
             val msg = try {
                 withContext(Dispatchers.IO) { BackupManager.restore(db, data) }
                 // ไฟล์เวอร์ชันเก่าไม่มี settings ให้คงเป้าหมายเดิมในเครื่องไว้
-                data.settings?.let { prefs.goalWeightKg = it.goalWeightKg }
+                data.settings?.let { settings ->
+                    prefs.goalWeightKg = settings.goalWeightKg
+                    settings.weeklyGoal?.let { prefs.weeklyGoal = it }
+                }
                 "กู้คืนข้อมูลสำเร็จ (${data.sessions.size} รอบ · ${data.setLogs.size} เซ็ต)"
             } catch (e: Exception) {
                 "กู้คืนไม่สำเร็จ: ${e.message ?: "เกิดข้อผิดพลาด"}"

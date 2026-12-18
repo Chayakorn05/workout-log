@@ -1,5 +1,6 @@
 package com.chayakorn.workoutlog.domain
 
+import com.chayakorn.workoutlog.data.AppPrefs
 import com.chayakorn.workoutlog.data.BodyWeightLog
 import com.chayakorn.workoutlog.data.Exercise
 import com.chayakorn.workoutlog.data.MuscleGroup
@@ -12,6 +13,8 @@ import com.chayakorn.workoutlog.data.WorkoutSession
 data class BackupSettings(
     /** น้ำหนักตัวเป้าหมาย (null = ไม่ได้ตั้งเป้า) */
     val goalWeightKg: Double?,
+    /** เป้าหมายจำนวนครั้งต่อสัปดาห์ (null = ไม่มีในไฟล์ ให้คงค่าเดิมในเครื่องไว้) */
+    val weeklyGoal: Int? = null,
 )
 
 /** ข้อมูลสำรองทั้งระบบสำหรับส่งออก / นำเข้าไฟล์ JSON */
@@ -117,6 +120,7 @@ object BackupCodec {
             data.settings?.let { settings ->
                 w.objField("settings") {
                     w.nullableDoubleField("goalWeightKg", settings.goalWeightKg)
+                    w.nullableIntField("weeklyGoal", settings.weeklyGoal)
                 }
             }
         }
@@ -285,7 +289,13 @@ object BackupCodec {
                 ) {
                     "น้ำหนักเป้าหมายในไฟล์สำรองไม่ถูกต้อง"
                 }
-                BackupSettings(goalWeightKg = goalWeightKg)
+                val weeklyGoal = o.optInt("weeklyGoal")
+                requireRule(
+                    weeklyGoal == null || weeklyGoal in AppPrefs.MIN_WEEKLY_GOAL..AppPrefs.MAX_WEEKLY_GOAL
+                ) {
+                    "เป้าหมายจำนวนครั้งต่อสัปดาห์ในไฟล์สำรองไม่ถูกต้อง"
+                }
+                BackupSettings(goalWeightKg = goalWeightKg, weeklyGoal = weeklyGoal)
             }
 
             // ตรวจ ID ไม่ซ้ำในแต่ละตาราง และชื่อท่าไม่ซ้ำ (case-insensitive)

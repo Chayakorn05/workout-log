@@ -275,4 +275,31 @@ class BackupCodecTest {
             assertTrue(err!!.contains("น้ำหนักเป้าหมาย"))
         }
     }
+
+    @Test
+    fun `round-trips weekly goal and treats missing field as null`() {
+        listOf(1, 5, 7).forEach { goal ->
+            val original = sampleBackup().copy(settings = BackupSettings(goalWeightKg = 68.5, weeklyGoal = goal))
+            val (decoded, err) = BackupCodec.decode(BackupCodec.encode(original))
+            assertNull(err)
+            assertEquals(original, decoded)
+        }
+
+        val json = BackupCodec.encode(sampleBackup().copy(settings = BackupSettings(goalWeightKg = 68.5, weeklyGoal = 5)))
+        val withoutField = json.replace(Regex(",\\s*\"weeklyGoal\":\\s*5"), "")
+        assertTrue(!withoutField.contains("weeklyGoal"))
+        val (decoded, err) = BackupCodec.decode(withoutField)
+        assertNull(err)
+        assertEquals(BackupSettings(goalWeightKg = 68.5, weeklyGoal = null), decoded!!.settings)
+    }
+
+    @Test
+    fun `rejects out of range weekly goal`() {
+        listOf(0, 8).forEach { goal ->
+            val bad = sampleBackup().copy(settings = BackupSettings(goalWeightKg = null, weeklyGoal = goal))
+            val (decoded, err) = BackupCodec.decode(BackupCodec.encode(bad))
+            assertNull(decoded)
+            assertTrue(err!!.contains("ครั้งต่อสัปดาห์"))
+        }
+    }
 }
