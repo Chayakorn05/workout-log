@@ -2,6 +2,7 @@ package com.chayakorn.workoutlog.data
 
 import androidx.room.withTransaction
 import com.chayakorn.workoutlog.domain.BackupData
+import com.chayakorn.workoutlog.domain.BackupSettings
 
 /** อ่านและกู้คืนข้อมูลทั้ง 6 ตารางภายใต้ transaction เดียว */
 object BackupManager {
@@ -10,6 +11,7 @@ object BackupManager {
         db: AppDatabase,
         appVersion: String,
         nowMillis: Long = System.currentTimeMillis(),
+        settings: BackupSettings? = null,
     ): BackupData = db.withTransaction {
         val dao = db.backupDao()
         val bwDao = db.bodyWeightDao()
@@ -23,6 +25,7 @@ object BackupManager {
             sessions = dao.getAllSessions(),
             setLogs = dao.getAllSetLogs(),
             bodyWeights = bwDao.getAll(),
+            settings = settings,
         )
     }
 

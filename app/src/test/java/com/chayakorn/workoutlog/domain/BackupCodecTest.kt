@@ -245,4 +245,34 @@ class BackupCodecTest {
         assertNull(err)
         assertEquals(listOf(false, false), decoded!!.sessions.map { it.isDeload })
     }
+
+    @Test
+    fun `round-trips goal weight including not set`() {
+        listOf(68.5, 70.0, null).forEach { goal ->
+            val original = sampleBackup().copy(settings = BackupSettings(goalWeightKg = goal))
+            val (decoded, err) = BackupCodec.decode(BackupCodec.encode(original))
+            assertNull(err)
+            assertEquals(original, decoded)
+        }
+    }
+
+    @Test
+    fun `old json without settings decodes to null settings`() {
+        val legacyJson = BackupCodec.encode(sampleBackup())
+        assertTrue(!legacyJson.contains("settings"))
+
+        val (decoded, err) = BackupCodec.decode(legacyJson)
+        assertNull(err)
+        assertNull(decoded!!.settings)
+    }
+
+    @Test
+    fun `rejects out of range goal weight`() {
+        listOf(19.9, 400.1).forEach { goal ->
+            val bad = sampleBackup().copy(settings = BackupSettings(goalWeightKg = goal))
+            val (decoded, err) = BackupCodec.decode(BackupCodec.encode(bad))
+            assertNull(decoded)
+            assertTrue(err!!.contains("น้ำหนักเป้าหมาย"))
+        }
+    }
 }

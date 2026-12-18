@@ -6,9 +6,11 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.chayakorn.workoutlog.BuildConfig
 import com.chayakorn.workoutlog.data.AppDatabase
+import com.chayakorn.workoutlog.data.AppPrefs
 import com.chayakorn.workoutlog.data.BackupManager
 import com.chayakorn.workoutlog.domain.BackupCodec
 import com.chayakorn.workoutlog.domain.BackupData
+import com.chayakorn.workoutlog.domain.BackupSettings
 import com.chayakorn.workoutlog.timer.RestTimerController
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,6 +35,7 @@ class AboutViewModel(app: Application) : AndroidViewModel(app) {
 
     private val db = AppDatabase.get(app)
     private val resolver = app.contentResolver
+    private val prefs = AppPrefs(app)
 
     private data class ActionState(
         val busy: Boolean = false,
@@ -62,7 +65,11 @@ class AboutViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val resultMessage = try {
                 val data = withContext(Dispatchers.IO) {
-                    val exported = BackupManager.export(db, BuildConfig.VERSION_NAME)
+                    val exported = BackupManager.export(
+                        db,
+                        BuildConfig.VERSION_NAME,
+                        settings = BackupSettings(goalWeightKg = prefs.goalWeightKg),
+                    )
                     val json = BackupCodec.encode(exported)
                     resolver.openOutputStream(uri)?.use { out ->
                         out.write(json.toByteArray(Charsets.UTF_8))
@@ -105,6 +112,8 @@ class AboutViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val msg = try {
                 withContext(Dispatchers.IO) { BackupManager.restore(db, data) }
+                // ไฟล์เวอร์ชันเก่าไม่มี settings ให้คงเป้าหมายเดิมในเครื่องไว้
+                data.settings?.let { prefs.goalWeightKg = it.goalWeightKg }
                 "กู้คืนข้อมูลสำเร็จ (${data.sessions.size} รอบ · ${data.setLogs.size} เซ็ต)"
             } catch (e: Exception) {
                 "กู้คืนไม่สำเร็จ: ${e.message ?: "เกิดข้อผิดพลาด"}"

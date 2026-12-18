@@ -8,6 +8,12 @@ import com.chayakorn.workoutlog.data.RoutineExercise
 import com.chayakorn.workoutlog.data.SetLog
 import com.chayakorn.workoutlog.data.WorkoutSession
 
+/** การตั้งค่าที่ไม่ได้อยู่ในฐานข้อมูลแต่ต้องย้ายไปพร้อมไฟล์สำรอง */
+data class BackupSettings(
+    /** น้ำหนักตัวเป้าหมาย (null = ไม่ได้ตั้งเป้า) */
+    val goalWeightKg: Double?,
+)
+
 /** ข้อมูลสำรองทั้งระบบสำหรับส่งออก / นำเข้าไฟล์ JSON */
 data class BackupData(
     val formatVersion: Int = CURRENT_VERSION,
@@ -19,6 +25,8 @@ data class BackupData(
     val sessions: List<WorkoutSession>,
     val setLogs: List<SetLog>,
     val bodyWeights: List<BodyWeightLog> = emptyList(),
+    /** null = ไฟล์จากเวอร์ชันเก่าที่ไม่มีส่วนนี้ ต้องคงค่าเดิมในเครื่องไว้ */
+    val settings: BackupSettings? = null,
 ) {
     companion object {
         const val CURRENT_VERSION = 1
@@ -104,6 +112,11 @@ object BackupCodec {
                     w.field("epochDay", bw.epochDay)
                     w.field("weightKg", bw.weightKg)
                     w.field("loggedAt", bw.loggedAt)
+                }
+            }
+            data.settings?.let { settings ->
+                w.objField("settings") {
+                    w.nullableDoubleField("goalWeightKg", settings.goalWeightKg)
                 }
             }
         }
@@ -264,6 +277,17 @@ object BackupCodec {
                 )
             }.orEmpty()
 
+            val settings = root["settings"]?.asObj("settings")?.let { o ->
+                val goalWeightKg = o.optDouble("goalWeightKg")
+                requireRule(
+                    goalWeightKg == null ||
+                        goalWeightKg in BodyWeightInput.MIN_WEIGHT_KG..BodyWeightInput.MAX_WEIGHT_KG
+                ) {
+                    "น้ำหนักเป้าหมายในไฟล์สำรองไม่ถูกต้อง"
+                }
+                BackupSettings(goalWeightKg = goalWeightKg)
+            }
+
             // ตรวจ ID ไม่ซ้ำในแต่ละตาราง และชื่อท่าไม่ซ้ำ (case-insensitive)
             val exerciseIds = exercises.map { it.id }.toSet()
             requireRule(exerciseIds.size == exercises.size) { "พบรหัสท่าซ้ำกันในไฟล์สำรอง" }
@@ -309,6 +333,7 @@ object BackupCodec {
                 sessions = sessions,
                 setLogs = setLogs,
                 bodyWeights = bodyWeights,
+                settings = settings,
             ) to null
         } catch (e: BackupParseException) {
             null to e.message
@@ -413,6 +438,11 @@ private class JsonWriter(private val out: StringBuilder) {
         if (value != null) require(value.isFinite()) { "Non-finite number in backup" }
         key(name)
         out.append(value?.toString() ?: "null")
+    }
+
+    fun objField(name: String, block: () -> Unit) {
+        key(name)
+        obj(block)
     }
 
     fun <T> arrayField(name: String, items: List<T>, itemBlock: (T) -> Unit) {
