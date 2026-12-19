@@ -10,6 +10,7 @@ import com.chayakorn.workoutlog.data.AppPrefs
 import com.chayakorn.workoutlog.data.BackupManager
 import com.chayakorn.workoutlog.domain.BackupCodec
 import com.chayakorn.workoutlog.domain.BackupData
+import com.chayakorn.workoutlog.domain.BackupDeload
 import com.chayakorn.workoutlog.domain.BackupSettings
 import com.chayakorn.workoutlog.timer.RestTimerController
 import kotlinx.coroutines.Dispatchers
@@ -71,6 +72,10 @@ class AboutViewModel(app: Application) : AndroidViewModel(app) {
                         settings = BackupSettings(
                             goalWeightKg = prefs.goalWeightKg,
                             weeklyGoal = prefs.weeklyGoal,
+                            deload = BackupDeload(
+                                startEpochDay = prefs.deloadStartEpochDay,
+                                snoozeUntilEpochDay = prefs.deloadSnoozeUntilEpochDay,
+                            ),
                         ),
                     )
                     val json = BackupCodec.encode(exported)
@@ -115,10 +120,14 @@ class AboutViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val msg = try {
                 withContext(Dispatchers.IO) { BackupManager.restore(db, data) }
-                // ไฟล์เวอร์ชันเก่าไม่มี settings ให้คงเป้าหมายเดิมในเครื่องไว้
+                // ไฟล์เวอร์ชันเก่าไม่มี settings หรือ deload ให้คงค่าเดิมในเครื่องไว้
                 data.settings?.let { settings ->
                     prefs.goalWeightKg = settings.goalWeightKg
                     settings.weeklyGoal?.let { prefs.weeklyGoal = it }
+                    settings.deload?.let { deload ->
+                        prefs.deloadStartEpochDay = deload.startEpochDay
+                        prefs.deloadSnoozeUntilEpochDay = deload.snoozeUntilEpochDay
+                    }
                 }
                 "กู้คืนข้อมูลสำเร็จ (${data.sessions.size} รอบ · ${data.setLogs.size} เซ็ต)"
             } catch (e: Exception) {

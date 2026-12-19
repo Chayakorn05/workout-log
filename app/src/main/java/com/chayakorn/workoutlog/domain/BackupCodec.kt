@@ -15,6 +15,16 @@ data class BackupSettings(
     val goalWeightKg: Double?,
     /** เป้าหมายจำนวนครั้งต่อสัปดาห์ (null = ไม่มีในไฟล์ ให้คงค่าเดิมในเครื่องไว้) */
     val weeklyGoal: Int? = null,
+    /** สถานะ deload (null = ไม่มีในไฟล์ ให้คงสถานะเดิมในเครื่องไว้) */
+    val deload: BackupDeload? = null,
+)
+
+/** สถานะ deload ตอนส่งออก (ค่า null = ไม่ได้ตั้งไว้ ตอนนำเข้าจะล้างค่าในเครื่อง) */
+data class BackupDeload(
+    /** วันที่เริ่มสัปดาห์ deload */
+    val startEpochDay: Long?,
+    /** ซ่อนคำแนะนำ deload จนถึงวันที่ */
+    val snoozeUntilEpochDay: Long?,
 )
 
 /** ข้อมูลสำรองทั้งระบบสำหรับส่งออก / นำเข้าไฟล์ JSON */
@@ -41,6 +51,8 @@ data class BackupData(
  * ใช้งานได้ทั้งบน Android, R8 minify และ JVM unit test
  */
 object BackupCodec {
+
+    private const val MILLIS_PER_DAY = 86_400_000L
 
     fun encode(data: BackupData): String = buildString {
         val w = JsonWriter(this)
@@ -121,6 +133,12 @@ object BackupCodec {
                 w.objField("settings") {
                     w.nullableDoubleField("goalWeightKg", settings.goalWeightKg)
                     w.nullableIntField("weeklyGoal", settings.weeklyGoal)
+                    settings.deload?.let { deload ->
+                        w.objField("deload") {
+                            w.nullableLongField("startEpochDay", deload.startEpochDay)
+                            w.nullableLongField("snoozeUntilEpochDay", deload.snoozeUntilEpochDay)
+                        }
+                    }
                 }
             }
         }
@@ -295,7 +313,17 @@ object BackupCodec {
                 ) {
                     "เป้าหมายจำนวนครั้งต่อสัปดาห์ในไฟล์สำรองไม่ถูกต้อง"
                 }
-                BackupSettings(goalWeightKg = goalWeightKg, weeklyGoal = weeklyGoal)
+                val deload = o["deload"]?.asObj("deload")?.let { d ->
+                    // วันที่เกินจริง (เช่น เคยตั้งนาฬิกาเครื่องผิด) ให้ทิ้งเฉพาะค่านั้น ไม่ปฏิเสธประวัติซ้อมทั้งไฟล์
+                    // +1 วันเผื่อเขตเวลา เพราะ exportedAt คิดวันแบบ UTC
+                    val latestStart = Math.floorDiv(exportedAt, MILLIS_PER_DAY) + 1
+                    BackupDeload(
+                        startEpochDay = d.optLong("startEpochDay")?.takeIf { it in 0..latestStart },
+                        snoozeUntilEpochDay = d.optLong("snoozeUntilEpochDay")
+                            ?.takeIf { it in 0..(latestStart + DeloadAdvisor.SNOOZE_DAYS) },
+                    )
+                }
+                BackupSettings(goalWeightKg = goalWeightKg, weeklyGoal = weeklyGoal, deload = deload)
             }
 
             // ตรวจ ID ไม่ซ้ำในแต่ละตาราง และชื่อท่าไม่ซ้ำ (case-insensitive)

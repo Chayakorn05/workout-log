@@ -302,4 +302,52 @@ class BackupCodecTest {
             assertTrue(err!!.contains("ครั้งต่อสัปดาห์"))
         }
     }
+
+    /** ส่งออกวันที่ 20_000 (epochDay) */
+    private fun backupWithDeload(deload: BackupDeload?) = sampleBackup().copy(
+        exportedAt = 20_000L * 86_400_000L,
+        settings = BackupSettings(goalWeightKg = null, weeklyGoal = 3, deload = deload),
+    )
+
+    @Test
+    fun `round-trips deload state including not set`() {
+        listOf(
+            BackupDeload(startEpochDay = 19_998, snoozeUntilEpochDay = null),
+            BackupDeload(startEpochDay = null, snoozeUntilEpochDay = 20_007),
+            BackupDeload(startEpochDay = 19_900, snoozeUntilEpochDay = 20_003),
+            BackupDeload(startEpochDay = null, snoozeUntilEpochDay = null),
+        ).forEach { deload ->
+            val original = backupWithDeload(deload)
+            val (decoded, err) = BackupCodec.decode(BackupCodec.encode(original))
+            assertNull(err)
+            assertEquals(original, decoded)
+        }
+    }
+
+    @Test
+    fun `settings without deload decodes to null deload`() {
+        val json = BackupCodec.encode(backupWithDeload(null))
+        assertTrue(!json.contains("\"deload\""))
+        val (decoded, err) = BackupCodec.decode(json)
+        assertNull(err)
+        assertNull(decoded!!.settings!!.deload)
+        assertEquals(3, decoded.settings!!.weeklyGoal)
+    }
+
+    @Test
+    fun `drops impossible deload dates but keeps the rest of the backup`() {
+        val edge = BackupDeload(startEpochDay = 20_001, snoozeUntilEpochDay = 20_008)
+        assertEquals(edge, BackupCodec.decode(BackupCodec.encode(backupWithDeload(edge))).first!!.settings!!.deload)
+
+        listOf(
+            BackupDeload(startEpochDay = 20_002, snoozeUntilEpochDay = 20_009),
+            BackupDeload(startEpochDay = -1, snoozeUntilEpochDay = -1),
+        ).forEach { bad ->
+            val original = backupWithDeload(bad)
+            val (decoded, err) = BackupCodec.decode(BackupCodec.encode(original))
+            assertNull(err)
+            assertEquals(BackupDeload(null, null), decoded!!.settings!!.deload)
+            assertEquals(original.setLogs, decoded.setLogs)
+        }
+    }
 }
