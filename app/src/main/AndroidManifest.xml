@@ -33,6 +33,21 @@
         <receiver
             android:name=".timer.RestTimerReceiver"
             android:exported="false" />
+
+        <!-- widget "รอบซ้อมถัดไป" บนหน้าจอหลัก -->
+        <receiver
+            android:name=".widget.WorkoutWidget"
+            android:exported="false"
+            android:label="@string/widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/workout_widget_info" />
+        </receiver>
     </application>
 
 </manifest>

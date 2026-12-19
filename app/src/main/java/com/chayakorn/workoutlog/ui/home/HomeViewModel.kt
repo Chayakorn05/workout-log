@@ -10,6 +10,7 @@ import com.chayakorn.workoutlog.data.MuscleGroup
 import com.chayakorn.workoutlog.data.Routine
 import com.chayakorn.workoutlog.data.RoutineExerciseWithExercise
 import com.chayakorn.workoutlog.data.WorkoutSession
+import com.chayakorn.workoutlog.data.WorkoutStarter
 import com.chayakorn.workoutlog.domain.Analytics
 import com.chayakorn.workoutlog.domain.BodyWeightStats
 import com.chayakorn.workoutlog.domain.Calendar
@@ -173,10 +174,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         rotation,
         lastFinishedRoutineId,
         activeRoutine,
-    ) { rot, lastId, active ->
-        val effectiveRotation = if (rot.size >= 2) rot else emptyList()
-        RoutineRotation.next(effectiveRotation, lastId, active)
-    }
+    ) { rot, lastId, active -> RoutineRotation.scheduled(rot, lastId, active) }
 
     private val selectionState = combine(
         scheduledRoutine,
@@ -449,21 +447,13 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         starting = true
         viewModelScope.launch {
             try {
-                val existing = sessionDao.getUnfinishedSession()
-                if (existing != null) {
-                    onReady(existing.id)
-                    return@launch
-                }
-                val routine = uiState.value.routine ?: return@launch
-                val today = Instant.ofEpochMilli(System.currentTimeMillis())
-                    .atZone(ZoneId.systemDefault()).toLocalDate().toEpochDay()
-                val sessionId = sessionDao.insertSession(
-                    WorkoutSession(
-                        routineId = routine.id,
-                        isDeload = DeloadAdvisor.isDeloadActive(prefs.deloadStartEpochDay, today),
-                    )
-                )
-                overrideRoutineId.value = null
+                var isNew = false
+                val sessionId = WorkoutStarter.resumeOrStart(getApplication()) {
+                    isNew = true
+                    uiState.value.routine
+                } ?: return@launch
+                // ตารางที่เปลี่ยนชั่วคราวใช้ได้ครั้งเดียว
+                if (isNew) overrideRoutineId.value = null
                 onReady(sessionId)
             } finally {
                 starting = false

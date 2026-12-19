@@ -17,12 +17,14 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -33,6 +35,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.chayakorn.workoutlog.data.WorkoutStarter
 import com.chayakorn.workoutlog.ui.about.AboutScreen
 import com.chayakorn.workoutlog.ui.analytics.AnalyticsScreen
 import com.chayakorn.workoutlog.ui.analytics.AnalyticsTab
@@ -50,6 +53,7 @@ import com.chayakorn.workoutlog.ui.summary.SummaryScreen
 import com.chayakorn.workoutlog.ui.summary.SummaryViewModel
 import com.chayakorn.workoutlog.ui.workout.ActiveWorkoutScreen
 import com.chayakorn.workoutlog.ui.workout.ActiveWorkoutViewModel
+import kotlinx.coroutines.flow.first
 
 /** ชื่อเส้นทาง (route) ของทุกหน้า */
 object Routes {
@@ -83,7 +87,23 @@ private enum class TopLevelTab(val route: String, val label: String, val icon: I
 }
 
 @Composable
-fun AppNavigation(navController: NavHostController = rememberNavController()) {
+fun AppNavigation(
+    navController: NavHostController = rememberNavController(),
+    /** true = กดปุ่มเริ่มซ้อมมาจาก widget */
+    startWorkoutRequested: Boolean = false,
+    onStartWorkoutHandled: () -> Unit = {},
+) {
+    val context = LocalContext.current
+    LaunchedEffect(startWorkoutRequested) {
+        if (!startWorkoutRequested) return@LaunchedEffect
+        // รอให้ NavHost พร้อมก่อน (กรณีเพิ่งเปิดแอป)
+        val current = navController.currentBackStackEntryFlow.first()
+        val sessionId = WorkoutStarter.resumeOrStart(context) { WorkoutStarter.scheduledRoutine(context) }
+        val alreadyOpen = current.destination.route == Routes.ACTIVE_WORKOUT &&
+            current.arguments?.getLong(ActiveWorkoutViewModel.ARG_SESSION_ID) == sessionId
+        if (sessionId != null && !alreadyOpen) navController.navigate(Routes.activeWorkout(sessionId))
+        onStartWorkoutHandled()
+    }
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
     var pendingAnalyticsTab by remember { mutableStateOf<AnalyticsTab?>(null) }
