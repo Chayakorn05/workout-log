@@ -16,6 +16,9 @@ import com.chayakorn.workoutlog.R
 import com.chayakorn.workoutlog.data.AppDatabase
 import com.chayakorn.workoutlog.data.AppPrefs
 import com.chayakorn.workoutlog.data.WorkoutStarter
+import com.chayakorn.workoutlog.domain.Calendar
+import com.chayakorn.workoutlog.domain.HomeStats
+import com.chayakorn.workoutlog.domain.WeekDayStatus
 import com.chayakorn.workoutlog.domain.Weeks
 import com.chayakorn.workoutlog.domain.WidgetContent
 import kotlinx.coroutines.CoroutineScope
@@ -28,16 +31,41 @@ import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** อ่านข้อมูลล่าสุดแล้ววาด widget ใหม่ */
 object WidgetUpdater {
-    const val ACTION_WEEK_CHANGED = "com.chayakorn.workoutlog.widget.WEEK_CHANGED"
+    const val ACTION_DAY_CHANGED = "com.chayakorn.workoutlog.widget.DAY_CHANGED"
 
-    /** ความสูง (dp) ที่พอสำหรับแบบเต็ม ต่ำกว่านี้ใช้แบบแถวเดียว */
-    private const val FULL_MIN_HEIGHT_DP = 150f
-    /** ความกว้าง (dp) ที่แบบแถวเดียวพอใส่ข้อความในปุ่ม แคบกว่านี้ปุ่มเหลือแค่ไอคอน */
-    private const val BUTTON_TEXT_MIN_WIDTH_DP = 230f
+    /** ความกว้าง (dp) ตั้งแต่นี้ไปใส่แถบวัน จ–อา หรือหัวข้อแบบยาวได้ */
+    private const val WIDE_DP = 230f
+    /** ความสูง (dp) ที่พอสำหรับแบบแถบวัน ต่ำกว่านี้ใช้แบบแถวเดียว */
+    private const val WEEK_MIN_HEIGHT_DP = 150f
+    /** ความสูง (dp) ที่พอสำหรับแบบแคบแต่สูง (ชื่อตารางอาจยาว 2 บรรทัด) */
+    private const val TALL_MIN_HEIGHT_DP = 180f
+
+    /** รูปแบบของ widget ตามพื้นที่ */
+    private enum class Style(val layout: Int) {
+        /** กว้างและสูง (4×2): แถบวัน จ–อา */
+        WEEK(R.layout.widget_week),
+        /** แคบแต่สูง (2×2): แถบความคืบหน้า + ปุ่มเต็มความกว้าง */
+        TALL(R.layout.widget_tall),
+        /** แถวเดียว (4×1) */
+        COMPACT(R.layout.widget_compact),
+        /** แถวเดียวและแคบ (2×1) */
+        NARROW(R.layout.widget_compact),
+    }
+
+    private val dayIcons = listOf(
+        R.id.widget_day_1, R.id.widget_day_2, R.id.widget_day_3, R.id.widget_day_4,
+        R.id.widget_day_5, R.id.widget_day_6, R.id.widget_day_7,
+    )
+    private val dayLabels = listOf(
+        R.id.widget_day_label_1, R.id.widget_day_label_2, R.id.widget_day_label_3, R.id.widget_day_label_4,
+        R.id.widget_day_label_5, R.id.widget_day_label_6, R.id.widget_day_label_7,
+    )
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val observing = AtomicBoolean(false)
@@ -70,19 +98,30 @@ object WidgetUpdater {
         val content = load(app)
         val manager = AppWidgetManager.getInstance(app)
         ids.forEach { id -> manager.updateAppWidget(id, responsiveViews(app, manager, id, content)) }
-        scheduleWeekAlarm(app)
+        scheduleDayAlarm(app)
     }
 
     private suspend fun load(context: Context): WidgetContent {
         val db = AppDatabase.get(context)
-        val week = Weeks.weekOf(System.currentTimeMillis())
+        val now = System.currentTimeMillis()
+        val week = Weeks.weekOf(now)
+        val finished = db.sessionDao().observeFinishedSessions().first()
+        val scheduled = WorkoutStarter.scheduledRoutine(context)
         val unfinished = db.sessionDao().getUnfinishedSession()
+        // ตารางที่แสดงบน widget: ของรอบที่ค้างอยู่ก่อน ถ้าไม่มีจึงเป็นตารางถัดไป
+        val shownRoutineId = if (unfinished != null) unfinished.routineId else scheduled?.id
+        val exercises = shownRoutineId?.let { db.routineDao().getRoutineExercises(it) }.orEmpty()
+            .map { it.routineExercise }
         return WidgetContent.build(
-            scheduled = WorkoutStarter.scheduledRoutine(context),
+            scheduled = scheduled,
             rotation = db.routineDao().observeRotation().first(),
             unfinished = unfinished,
             unfinishedRoutineName = unfinished?.routineId?.let { db.routineDao().getRoutine(it)?.name },
-            sessionsThisWeek = db.sessionDao().observeFinishedSessionCount(week.startMillis, week.endMillis).first(),
+            exerciseCount = exercises.size,
+            estimatedMinutes = shownRoutineId
+                ?.let { HomeStats.estimateDurationMinutes(it, finished, exercises) } ?: 0,
+            days = Calendar.weekStrip(finished.map { it.startedAt }, now),
+            sessionsThisWeek = finished.count { it.startedAt >= week.startMillis && it.startedAt < week.endMillis },
             weeklyGoal = AppPrefs(context).weeklyGoal,
         )
     }
@@ -97,11 +136,10 @@ object WidgetUpdater {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             return RemoteViews(
                 mapOf(
-                    SizeF(100f, 40f) to views(context, content, full = false, showButtonText = false),
-                    SizeF(BUTTON_TEXT_MIN_WIDTH_DP, 40f) to views(context, content, full = false),
-                    SizeF(100f, FULL_MIN_HEIGHT_DP) to views(context, content, full = true),
-                    // launcher เลือกขนาดที่ใกล้เคียงที่สุด จึงต้องมีแบบเต็มที่กว้างด้วย ไม่งั้น 4×2 จะได้แบบแถวเดียว
-                    SizeF(BUTTON_TEXT_MIN_WIDTH_DP, FULL_MIN_HEIGHT_DP) to views(context, content, full = true),
+                    SizeF(100f, 40f) to views(context, content, Style.NARROW),
+                    SizeF(WIDE_DP, 40f) to views(context, content, Style.COMPACT),
+                    SizeF(100f, TALL_MIN_HEIGHT_DP) to views(context, content, Style.TALL),
+                    SizeF(WIDE_DP, WEEK_MIN_HEIGHT_DP) to views(context, content, Style.WEEK),
                 )
             )
         }
@@ -113,18 +151,34 @@ object WidgetUpdater {
         val height = options.getInt(
             if (portrait) AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT else AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT
         )
-        val full = height >= FULL_MIN_HEIGHT_DP
-        return views(context, content, full, showButtonText = full || width >= BUTTON_TEXT_MIN_WIDTH_DP)
+        val style = when {
+            width >= WIDE_DP -> if (height >= WEEK_MIN_HEIGHT_DP) Style.WEEK else Style.COMPACT
+            else -> if (height >= TALL_MIN_HEIGHT_DP) Style.TALL else Style.NARROW
+        }
+        return views(context, content, style)
     }
 
-    private fun views(context: Context, content: WidgetContent, full: Boolean, showButtonText: Boolean = true) =
-        RemoteViews(context.packageName, if (full) R.layout.widget_full else R.layout.widget_compact).apply {
-            setTextViewText(R.id.widget_header, content.header)
+    private fun views(context: Context, content: WidgetContent, style: Style) =
+        RemoteViews(context.packageName, style.layout).apply {
             setTextViewText(R.id.widget_title, content.title)
-            setTextViewText(R.id.widget_progress_text, content.progressText)
-            setProgressBar(R.id.widget_progress, content.goal, content.progress, false)
-            setTextViewText(R.id.widget_button_text, content.buttonText)
-            setViewVisibility(R.id.widget_button_text, if (showButtonText) View.VISIBLE else View.GONE)
+            when (style) {
+                Style.WEEK -> {
+                    setHeaderAndMeta(content)
+                    setTextViewText(R.id.widget_progress_text, content.progressText)
+                    setDays(context, content.days)
+                }
+                Style.TALL -> {
+                    setHeaderAndMeta(content)
+                    setTextViewText(R.id.widget_progress_text, content.progressText)
+                    setProgressBar(R.id.widget_progress, content.goal, content.progress, false)
+                    setTextViewText(R.id.widget_button_text, content.buttonText)
+                }
+                Style.COMPACT -> setTextViewText(R.id.widget_header, content.compactHeader)
+                Style.NARROW -> setTextViewText(R.id.widget_header, content.narrowHeader)
+            }
+            // ปุ่มที่มีแต่ไอคอน play ต้องเริ่มซ้อมได้จริง ไม่งั้นซ่อน (แตะ widget เพื่อเปิดแอปแทน)
+            val showButton = content.canStart || style == Style.TALL
+            setViewVisibility(R.id.widget_button, if (showButton) View.VISIBLE else View.GONE)
             setContentDescription(R.id.widget_button, content.buttonText)
             setOnClickPendingIntent(android.R.id.background, openAppIntent(context))
             setOnClickPendingIntent(
@@ -132,6 +186,32 @@ object WidgetUpdater {
                 if (content.canStart) startWorkoutIntent(context) else openAppIntent(context),
             )
         }
+
+    private fun RemoteViews.setHeaderAndMeta(content: WidgetContent) {
+        setTextViewText(R.id.widget_header, content.header)
+        setTextViewText(R.id.widget_meta, content.meta)
+        setViewVisibility(R.id.widget_meta, if (content.meta.isEmpty()) View.GONE else View.VISIBLE)
+    }
+
+    private fun RemoteViews.setDays(context: Context, days: List<WeekDayStatus>) {
+        days.forEachIndexed { i, day ->
+            setImageViewResource(
+                dayIcons[i],
+                when {
+                    day.isTrained -> R.drawable.widget_day_done
+                    day.isToday -> R.drawable.widget_day_today
+                    else -> R.drawable.widget_day_empty
+                },
+            )
+            setTextViewText(dayLabels[i], day.shortLabel)
+            setTextColor(
+                dayLabels[i],
+                context.getColor(if (day.isToday) R.color.widget_primary else R.color.widget_on_surface_muted),
+            )
+        }
+        val trained = days.filter { it.isTrained }.joinToString(" ") { it.shortLabel }
+        setContentDescription(R.id.widget_days, if (trained.isEmpty()) "ยังไม่ได้ซ้อมสัปดาห์นี้" else "ซ้อมแล้ว $trained")
+    }
 
     /** เหมือนแตะไอคอนแอป: กลับไปหน้าที่เปิดค้างไว้ */
     private fun openAppIntent(context: Context): PendingIntent = PendingIntent.getActivity(
@@ -150,19 +230,20 @@ object WidgetUpdater {
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 
-    private fun weekAlarmIntent(context: Context): PendingIntent = PendingIntent.getBroadcast(
+    private fun dayAlarmIntent(context: Context): PendingIntent = PendingIntent.getBroadcast(
         context, 0,
-        Intent(context, WorkoutWidget::class.java).setAction(ACTION_WEEK_CHANGED),
+        Intent(context, WorkoutWidget::class.java).setAction(ACTION_DAY_CHANGED),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 
-    /** วาดใหม่ตอนขึ้นสัปดาห์ใหม่ (จันทร์ 00:00) · RTC ไม่ปลุกเครื่อง จะทำงานเมื่อเครื่องตื่นครั้งถัดไป */
-    private fun scheduleWeekAlarm(context: Context) {
-        val nextWeek = Weeks.weekOf(System.currentTimeMillis()).endMillis
-        context.getSystemService(AlarmManager::class.java).set(AlarmManager.RTC, nextWeek, weekAlarmIntent(context))
+    /** วาดใหม่ตอนขึ้นวันใหม่ (เที่ยงคืน) · RTC ไม่ปลุกเครื่อง จะทำงานเมื่อเครื่องตื่นครั้งถัดไป */
+    private fun scheduleDayAlarm(context: Context) {
+        val zone = ZoneId.systemDefault()
+        val midnight = LocalDate.now(zone).plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        context.getSystemService(AlarmManager::class.java).set(AlarmManager.RTC, midnight, dayAlarmIntent(context))
     }
 
-    fun cancelWeekAlarm(context: Context) {
-        context.getSystemService(AlarmManager::class.java).cancel(weekAlarmIntent(context))
+    fun cancelDayAlarm(context: Context) {
+        context.getSystemService(AlarmManager::class.java).cancel(dayAlarmIntent(context))
     }
 }

@@ -107,4 +107,23 @@ class CalendarTest {
         )
         assertEquals(0, Calendar.weeklyStreak(missedBoth, now, bangkok))
     }
+
+    @Test fun `weekStrip marks trained days and today from Monday to Sunday`() {
+        // เสาร์ 19 ธ.ค. 2026 · ซ้อม จ 14 (2 รอบ), พ 16, และอาทิตย์ที่แล้ว 13
+        val strip = Calendar.weekStrip(
+            listOf(millis(2026, 12, 14, 7), millis(2026, 12, 14, 19), millis(2026, 12, 16), millis(2026, 12, 13)),
+            nowMillis = millis(2026, 12, 19, 0, 1),
+            zone = bangkok,
+        )
+        assertEquals(listOf("จ", "อ", "พ", "พฤ", "ศ", "ส", "อา"), strip.map { it.shortLabel })
+        assertEquals(LocalDate.of(2026, 12, 14), strip.first().date)
+        assertEquals(listOf("จ", "พ"), strip.filter { it.isTrained }.map { it.shortLabel })
+        assertEquals(listOf("ส"), strip.filter { it.isToday }.map { it.shortLabel })
+    }
+
+    @Test fun `weekStrip on Sunday still shows the same week`() {
+        val strip = Calendar.weekStrip(emptyList(), millis(2026, 12, 20, 23, 59), bangkok)
+        assertEquals(LocalDate.of(2026, 12, 14), strip.first().date)
+        assertTrue(strip.last().isToday)
+    }
 }

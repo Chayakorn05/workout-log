@@ -87,6 +87,7 @@ import com.chayakorn.workoutlog.domain.MovingAveragePoint
 import com.chayakorn.workoutlog.domain.ProgressionAlert
 import com.chayakorn.workoutlog.domain.RoutineRotation
 import com.chayakorn.workoutlog.domain.WeekVolume
+import com.chayakorn.workoutlog.domain.WeekDayStatus
 import com.chayakorn.workoutlog.ui.common.AnimatedNumberText
 import com.chayakorn.workoutlog.ui.common.ConfirmDialog
 import com.chayakorn.workoutlog.ui.common.ScreenHeader

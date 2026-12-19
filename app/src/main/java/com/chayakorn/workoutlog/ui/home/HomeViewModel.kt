@@ -22,6 +22,7 @@ import com.chayakorn.workoutlog.domain.MovingAveragePoint
 import com.chayakorn.workoutlog.domain.ProgressionAlert
 import com.chayakorn.workoutlog.domain.ProgressionAlerts
 import com.chayakorn.workoutlog.domain.RoutineRotation
+import com.chayakorn.workoutlog.domain.WeekDayStatus
 import com.chayakorn.workoutlog.domain.WeekVolume
 import com.chayakorn.workoutlog.domain.Weeks
 import com.chayakorn.workoutlog.domain.WorkoutMath
@@ -40,16 +41,7 @@ import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.Instant
-import java.time.LocalDate
 import java.time.ZoneId
-
-/** สถานะรายวันในแถบสัปดาห์ จ–อา */
-data class WeekDayStatus(
-    val date: LocalDate,
-    val shortLabel: String,
-    val isTrained: Boolean,
-    val isToday: Boolean,
-)
 
 data class HomeUiState(
     val isLoading: Boolean = true,
@@ -102,7 +94,6 @@ data class HomeUiState(
 }
 
 private const val HOME_VOLUME_WEEKS = 8
-private val THAI_SHORT_DAYS = listOf("จ", "อ", "พ", "พฤ", "ศ", "ส", "อา")
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class HomeViewModel(app: Application) : AndroidViewModel(app) {
@@ -225,20 +216,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** แถบสถานะรายวัน จ–อา ของสัปดาห์นี้จากรอบที่ซ้อมจบแล้ว */
-    private val weekDays = combine(finishedSessions, currentWeek, todayMillis) { sessions, week, now ->
-        val zone = ZoneId.systemDefault()
-        val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
-        val monday = Instant.ofEpochMilli(week.startMillis).atZone(zone).toLocalDate()
-        val counts = Calendar.sessionsByDay(sessions.map { it.startedAt }, zone)
-        (0..6).map { offset ->
-            val date = monday.plusDays(offset.toLong())
-            WeekDayStatus(
-                date = date,
-                shortLabel = THAI_SHORT_DAYS[offset],
-                isTrained = (counts[date] ?: 0) > 0,
-                isToday = date == today,
-            )
-        }
+    private val weekDays = combine(finishedSessions, todayMillis) { sessions, now ->
+        Calendar.weekStrip(sessions.map { it.startedAt }, now)
     }
 
     /** คำนวณใหม่ทุกครั้งที่ตารางถัดไปเปลี่ยน หรือมีรอบซ้อมจบเพิ่ม */

@@ -6,8 +6,18 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
 
+/** สถานะรายวันในแถบสัปดาห์ จ–อา */
+data class WeekDayStatus(
+    val date: LocalDate,
+    val shortLabel: String,
+    val isTrained: Boolean,
+    val isToday: Boolean,
+)
+
 /** ตรรกะปฏิทินประวัติการซ้อมและการนับสัปดาห์ซ้อมต่อเนื่อง (ฟังก์ชันล้วน ทดสอบได้) */
 object Calendar {
+
+    private val THAI_SHORT_DAYS = listOf("จ", "อ", "พ", "พฤ", "ศ", "ส", "อา")
 
     /**
      * สร้างช่องตารางรายเดือนเริ่มจากวัน [firstDay] (ค่าเริ่มต้นวันจันทร์)
@@ -28,6 +38,21 @@ object Calendar {
     /** นับจำนวนรอบซ้อมต่อวันตามโซนเวลาที่กำหนด */
     fun sessionsByDay(startTimes: List<Long>, zone: ZoneId = ZoneId.systemDefault()): Map<LocalDate, Int> =
         startTimes.groupingBy { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }.eachCount()
+
+    /** แถบ 7 วัน จ–อา ของสัปดาห์ที่มี [nowMillis] (ใช้ทั้ง Home และ widget) */
+    fun weekStrip(
+        startTimes: List<Long>,
+        nowMillis: Long,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): List<WeekDayStatus> {
+        val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+        val monday = today.minusDays((today.dayOfWeek.value - 1).toLong())
+        val trained = sessionsByDay(startTimes, zone).keys
+        return THAI_SHORT_DAYS.mapIndexed { offset, label ->
+            val date = monday.plusDays(offset.toLong())
+            WeekDayStatus(date, label, isTrained = date in trained, isToday = date == today)
+        }
+    }
 
     /**
      * จำนวนสัปดาห์ (เริ่มวันจันทร์ตาม [Weeks.weekOf]) ที่ซ้อมติดต่อกันอย่างน้อยสัปดาห์ละ 1 ครั้ง

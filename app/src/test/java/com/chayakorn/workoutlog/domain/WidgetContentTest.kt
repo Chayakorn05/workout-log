@@ -19,13 +19,20 @@ class WidgetContentTest {
         unfinishedRoutineName: String? = null,
         done: Int = 0,
         goal: Int = 3,
-    ) = WidgetContent.build(scheduled, rotation, unfinished, unfinishedRoutineName, done, goal)
+        exercises: Int = 14,
+        minutes: Int = 62,
+    ) = WidgetContent.build(
+        scheduled, rotation, unfinished, unfinishedRoutineName, exercises, minutes, emptyList(), done, goal,
+    )
 
     @Test
     fun `shows next routine with rotation letter`() {
         val c = build(scheduled = b, rotation = listOf(a, b), done = 2, goal = 4)
         assertEquals("รอบถัดไป · B", c.header)
+        assertEquals("รอบถัดไป · B · 2/4 ครั้ง", c.compactHeader)
+        assertEquals("B · 2/4 ครั้ง", c.narrowHeader)
         assertEquals("Full Body B", c.title)
+        assertEquals("14 ท่า · ~62 นาที", c.meta)
         assertEquals("สัปดาห์นี้ 2/4 ครั้ง", c.progressText)
         assertEquals(2 to 4, c.progress to c.goal)
         assertEquals("เริ่มซ้อม", c.buttonText)
@@ -36,6 +43,13 @@ class WidgetContentTest {
     fun `no letter when rotation has fewer than two routines`() {
         assertEquals("รอบถัดไป", build(rotation = listOf(a)).header)
         assertEquals("รอบถัดไป", build().header)
+        assertEquals("0/3 ครั้ง", build().narrowHeader)
+    }
+
+    @Test
+    fun `meta skips unknown parts`() {
+        assertEquals("14 ท่า", build(minutes = 0).meta)
+        assertEquals("", build(scheduled = null, exercises = 0, minutes = 0).meta)
     }
 
     @Test
@@ -45,6 +59,7 @@ class WidgetContentTest {
             unfinished = WorkoutSession(id = 9, routineId = a.id), unfinishedRoutineName = a.name,
         )
         assertEquals("ซ้อมค้างอยู่", c.header)
+        assertEquals("ซ้อมค้างอยู่", c.narrowHeader)
         assertEquals("Full Body A", c.title)
         assertEquals("ซ้อมต่อ", c.buttonText)
     }

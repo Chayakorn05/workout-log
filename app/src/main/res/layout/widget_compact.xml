@@ -13,7 +13,6 @@
     <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginEnd="12dp"
         android:layout_weight="1"
         android:orientation="vertical">
 
@@ -36,54 +35,16 @@
             android:maxLines="1"
             android:text="@string/widget_sample_title"
             android:textColor="@color/widget_on_surface"
-            android:textSize="16sp" />
-
-        <TextView
-            android:id="@+id/widget_progress_text"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:text="@string/widget_sample_progress"
-            android:textColor="@color/widget_on_surface_muted"
-            android:textSize="12sp" />
-
-        <ProgressBar
-            android:id="@+id/widget_progress"
-            style="@android:style/Widget.Material.ProgressBar.Horizontal"
-            android:layout_width="match_parent"
-            android:layout_height="4dp"
-            android:layout_marginTop="2dp"
-            android:importantForAccessibility="no"
-            android:max="3"
-            android:progress="2"
-            android:progressDrawable="@drawable/widget_progress" />
+            android:textSize="17sp" />
     </LinearLayout>
 
-    <LinearLayout
+    <ImageView
         android:id="@+id/widget_button"
-        android:layout_width="wrap_content"
+        android:layout_width="48dp"
         android:layout_height="48dp"
-        android:background="@drawable/widget_button"
-        android:gravity="center"
-        android:orientation="horizontal"
-        android:paddingHorizontal="12dp">
-
-        <ImageView
-            android:layout_width="24dp"
-            android:layout_height="24dp"
-            android:importantForAccessibility="no"
-            android:src="@drawable/ic_widget_play" />
-
-        <TextView
-            android:id="@+id/widget_button_text"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="4dp"
-            android:fontFamily="sans-serif-medium"
-            android:maxLines="1"
-            android:text="@string/widget_sample_button"
-            android:textColor="@color/widget_on_primary"
-            android:textSize="16sp" />
-    </LinearLayout>
+        android:layout_marginStart="12dp"
+        android:background="@drawable/widget_button_round"
+        android:contentDescription="@string/widget_sample_button"
+        android:scaleType="center"
+        android:src="@drawable/ic_widget_play" />
 </LinearLayout>

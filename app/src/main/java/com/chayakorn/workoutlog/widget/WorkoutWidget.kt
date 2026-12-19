@@ -12,8 +12,8 @@ class WorkoutWidget : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
-            // ขึ้นสัปดาห์ใหม่ หรือเวลา/โซนเวลาของเครื่องเปลี่ยน: จำนวนครั้งของ "สัปดาห์นี้" อาจเปลี่ยน
-            WidgetUpdater.ACTION_WEEK_CHANGED, Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED ->
+            // ขึ้นวันใหม่ หรือเวลา/โซนเวลาของเครื่องเปลี่ยน: "วันนี้" และ "สัปดาห์นี้" อาจเปลี่ยน
+            WidgetUpdater.ACTION_DAY_CHANGED, Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED ->
                 refresh(context)
             else -> super.onReceive(context, intent)
         }
@@ -28,7 +28,7 @@ class WorkoutWidget : AppWidgetProvider() {
     override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) =
         refresh(context)
 
-    override fun onDisabled(context: Context) = WidgetUpdater.cancelWeekAlarm(context)
+    override fun onDisabled(context: Context) = WidgetUpdater.cancelDayAlarm(context)
 
     private fun refresh(context: Context) {
         val pending = goAsync()

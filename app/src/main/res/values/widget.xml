@@ -4,7 +4,15 @@
     <string name="widget_description">ดูตารางถัดไปและจำนวนครั้งที่ซ้อมสัปดาห์นี้ แตะปุ่มเพื่อเริ่มซ้อม</string>
     <string name="widget_sample_header">รอบถัดไป · A</string>
     <string name="widget_sample_title">Full Body A</string>
+    <string name="widget_sample_meta">14 ท่า · ~60 นาที</string>
     <string name="widget_sample_progress">สัปดาห์นี้ 2/3 ครั้ง</string>
+    <string name="widget_sample_day_1">จ</string>
+    <string name="widget_sample_day_2">อ</string>
+    <string name="widget_sample_day_3">พ</string>
+    <string name="widget_sample_day_4">พฤ</string>
+    <string name="widget_sample_day_5">ศ</string>
+    <string name="widget_sample_day_6">ส</string>
+    <string name="widget_sample_day_7">อา</string>
     <string name="widget_sample_button">เริ่มซ้อม</string>
 
     <!-- สีชุดเดียวกับ WorkoutTheme -->
