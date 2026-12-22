@@ -141,6 +141,73 @@ interface SessionDao {
     @Query("DELETE FROM set_drafts WHERE sessionId = :sessionId")
     suspend fun clearDrafts(sessionId: Long)
 
+    // ---------- ท่าที่สลับ / เพิ่มเฉพาะรอบนี้ (session_exercises) ----------
+
+    @Query("SELECT * FROM session_exercises WHERE sessionId = :sessionId ORDER BY addedAt, exerciseId")
+    suspend fun getSessionExercises(sessionId: Long): List<SessionExercise>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSessionExercise(item: SessionExercise)
+
+    @Query("DELETE FROM session_exercises WHERE sessionId = :sessionId AND exerciseId = :exerciseId")
+    suspend fun deleteSessionExercise(sessionId: Long, exerciseId: Long)
+
+    @Query("DELETE FROM session_exercises WHERE sessionId = :sessionId")
+    suspend fun clearSessionExercises(sessionId: Long)
+
+    /** สลับท่าเดิมเป็นท่าใหม่ในรอบซ้อมนี้ภายใต้ transaction เดียว */
+    @Transaction
+    suspend fun swapSessionExercise(
+        sessionId: Long,
+        oldExerciseId: Long,
+        deleteOldSessionExercise: Boolean,
+        replacementDraftsForOld: List<SetDraft>?,
+        newSessionExercise: SessionExercise,
+    ) {
+        if (replacementDraftsForOld != null) {
+            replaceDrafts(sessionId, oldExerciseId, replacementDraftsForOld)
+        } else {
+            deleteDrafts(sessionId, oldExerciseId)
+        }
+        if (deleteOldSessionExercise) {
+            deleteSessionExercise(sessionId, oldExerciseId)
+        }
+        upsertSessionExercise(newSessionExercise)
+    }
+
+    /** เปลี่ยนกลับจากท่าใหม่ไปใช้ท่าเดิมภายใต้ transaction เดียว */
+    @Transaction
+    suspend fun revertSessionExercise(
+        sessionId: Long,
+        yExerciseId: Long,
+        xExerciseId: Long,
+        updatedYIfKept: SessionExercise?,
+        keptDraftsForY: List<SetDraft>?,
+    ) {
+        if (updatedYIfKept == null) {
+            deleteSessionExercise(sessionId, yExerciseId)
+            deleteDrafts(sessionId, yExerciseId)
+        } else {
+            upsertSessionExercise(updatedYIfKept)
+            replaceDrafts(sessionId, yExerciseId, keptDraftsForY.orEmpty())
+        }
+        deleteDrafts(sessionId, xExerciseId)
+    }
+
+    /** ลบท่าที่เพิ่มเข้ามา (เฉพาะที่ยังไม่ติ๊กเซ็ต) พร้อม draft */
+    @Transaction
+    suspend fun removeAddedSessionExercise(sessionId: Long, exerciseId: Long) {
+        deleteSessionExercise(sessionId, exerciseId)
+        deleteDrafts(sessionId, exerciseId)
+    }
+
+    /** จบรอบและล้างรายการปรับท่าของรอบนี้พร้อมกัน */
+    @Transaction
+    suspend fun finishSessionAndClearChanges(id: Long, endedAt: Long) {
+        finishSession(id, endedAt)
+        clearSessionExercises(id)
+    }
+
     // ---------- เซ็ต ----------
 
     /** บันทึกทันทีเมื่อกดติ๊กจบเซ็ต */

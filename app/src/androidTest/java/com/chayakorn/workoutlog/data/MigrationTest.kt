@@ -413,6 +413,88 @@ class MigrationTest {
     }
 
     @Test
+    fun migrate9To10_addsSessionExercisesTableAndKeepsData() {
+        helper.createDatabase(dbName, 9).apply {
+            execSQL("INSERT INTO routines (id, name, description, isActive, createdAt, rotationOrder) VALUES (1, 'Full Body', '', 1, 100, NULL)")
+            execSQL(
+                "INSERT INTO exercises (id, name, targetMuscle, primaryGroup, secondaryGroup, equipment, " +
+                    "defaultIncrementKg, defaultRestSeconds, formNotes, isArchived) " +
+                    "VALUES (1, 'RDL', 'Hamstrings', 'HAMSTRINGS', 'GLUTES', 'Barbell', 5.0, 150, '', 0)"
+            )
+            execSQL(
+                "INSERT INTO exercises (id, name, targetMuscle, primaryGroup, secondaryGroup, equipment, " +
+                    "defaultIncrementKg, defaultRestSeconds, formNotes, isArchived) " +
+                    "VALUES (2, 'Leg Curl', 'Hamstrings', 'HAMSTRINGS', NULL, 'Machine', 2.5, 90, '', 0)"
+            )
+            execSQL(
+                "INSERT INTO routine_exercises (id, routineId, exerciseId, position, targetSets, minReps, maxReps, " +
+                    "targetRir, restSeconds, incrementKgOverride) VALUES (1, 1, 1, 1, 2, 6, 8, 2.0, 150, NULL)"
+            )
+            execSQL("INSERT INTO workout_sessions (id, routineId, startedAt, endedAt, notes, isDeload) VALUES (1, 1, 1000, NULL, 'ok', 0)")
+            execSQL(
+                "INSERT INTO set_logs (id, sessionId, exerciseId, setOrder, isWarmup, weightKg, reps, rir, note, loggedAt) " +
+                    "VALUES (1, 1, 1, 1, 0, 80.0, 8, 2.0, '', 1500)"
+            )
+            execSQL("INSERT INTO body_weight_logs (epochDay, weightKg, loggedAt) VALUES (20000, 72.4, 5000)")
+            execSQL(
+                "INSERT INTO cardio_logs (type, startedAt, durationSeconds, intensity, distanceKm, avgHeartRate, machineKcal, note, loggedAt) " +
+                    "VALUES ('TREADMILL', 10000, 1800, 'MODERATE', 4.5, 145, 290, 'zone 2', 12000)"
+            )
+            close()
+        }
+
+        val db = helper.runMigrationsAndValidate(
+            dbName,
+            10,
+            true,
+            AppDatabase.MIGRATION_4_5,
+            AppDatabase.MIGRATION_5_6,
+        )
+        db.query("SELECT notes, isDeload FROM workout_sessions WHERE id = 1").use {
+            assertTrue(it.moveToFirst())
+            assertEquals("ok", it.getString(0))
+            assertEquals(0, it.getInt(1))
+        }
+        db.query("SELECT weightKg, reps FROM set_logs WHERE id = 1").use {
+            assertTrue(it.moveToFirst())
+            assertEquals(80.0, it.getDouble(0), 0.0)
+            assertEquals(8, it.getInt(1))
+        }
+        db.query("SELECT epochDay, weightKg FROM body_weight_logs WHERE epochDay = 20000").use {
+            assertTrue(it.moveToFirst())
+            assertEquals(20000L, it.getLong(0))
+            assertEquals(72.4, it.getDouble(1), 0.0)
+        }
+        db.query("SELECT type, durationSeconds FROM cardio_logs").use {
+            assertTrue(it.moveToFirst())
+            assertEquals("TREADMILL", it.getString(0))
+            assertEquals(1800, it.getInt(1))
+        }
+
+        // ทดสอบตารางใหม่ session_exercises และ composite primary key (sessionId, exerciseId)
+        db.execSQL(
+            "INSERT INTO session_exercises (sessionId, exerciseId, replacesExerciseId, targetSets, minReps, maxReps, targetRir, restSeconds, addedAt) " +
+                "VALUES (1, 2, 1, 3, 8, 12, 2.0, 90, 5000)"
+        )
+        db.query(
+            "SELECT sessionId, exerciseId, replacesExerciseId, targetSets, minReps, maxReps, targetRir, restSeconds, addedAt " +
+                "FROM session_exercises WHERE sessionId = 1 AND exerciseId = 2"
+        ).use {
+            assertTrue(it.moveToFirst())
+            assertEquals(1L, it.getLong(0))
+            assertEquals(2L, it.getLong(1))
+            assertEquals(1L, it.getLong(2))
+            assertEquals(3, it.getInt(3))
+            assertEquals(8, it.getInt(4))
+            assertEquals(12, it.getInt(5))
+            assertEquals(2.0, it.getDouble(6), 0.0)
+            assertEquals(90, it.getInt(7))
+            assertEquals(5000L, it.getLong(8))
+        }
+        db.close()
+    }
+
+    @Test
     fun roomOpensMigratedDatabase_andDraftsWork() = runBlocking {
         helper.createDatabase(dbName, 2).apply {
             execSQL("INSERT INTO routines (id, name, description, isActive, createdAt) VALUES (1, 'Full Body', '', 1, 0)")

@@ -16,6 +16,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -69,6 +70,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -137,6 +140,11 @@ fun FocusWorkoutView(
     onAddSet: (exerciseId: Long) -> Unit,
     onRemoveRow: (exerciseId: Long, key: Long) -> Unit,
     onOpenWarmup: (exerciseId: Long) -> Unit,
+    onOpenSwap: (exerciseId: Long) -> Unit,
+    onRevertSwap: (block: ExerciseBlockUi) -> Unit,
+    onRemoveAdded: (exerciseId: Long) -> Unit,
+    focusTargetExerciseId: Long? = null,
+    onConsumeFocusTarget: () -> Unit = {},
     onPageChanged: (Int) -> Unit,
     onSetCompleted: (exerciseId: Long) -> Unit,
     modifier: Modifier = Modifier,
@@ -157,6 +165,25 @@ fun FocusWorkoutView(
 
     LaunchedEffect(pagerState.currentPage) {
         onPageChanged(pagerState.currentPage)
+    }
+
+    // กันหน้าปัจจุบันเกินขอบเมื่อจำนวนท่าลดลง (เช่น เอาท่าที่เพิ่มออก หรือสลับโดยไม่มีเซ็ต)
+    LaunchedEffect(blocks.size) {
+        if (blocks.isNotEmpty() && pagerState.currentPage > blocks.lastIndex) {
+            pagerState.scrollToPage(blocks.lastIndex)
+        }
+    }
+
+    // พาไปยังหน้าของท่าใหม่ทันทีหลังสลับท่า (หรือกลับไปท่าเดิมหลังเปลี่ยนกลับ)
+    LaunchedEffect(focusTargetExerciseId, blocks) {
+        val targetId = focusTargetExerciseId ?: return@LaunchedEffect
+        val targetIdx = blocks.indexOfFirst { it.exerciseId == targetId }
+        if (targetIdx >= 0) {
+            if (pagerState.currentPage != targetIdx) {
+                pagerState.animateScrollToPage(targetIdx)
+            }
+            onConsumeFocusTarget()
+        }
     }
 
     // โหมดโฟกัสไม่มีแถบพักลอย จึงเฝ้าเวลาพักที่นี่ (ครั้งเดียว ไม่ใช่ทุกหน้าของ pager)
@@ -183,8 +210,10 @@ fun FocusWorkoutView(
         if (previous == null) return@LaunchedEffect
 
         val currentIdx = pagerState.currentPage.coerceIn(0, blocks.lastIndex)
-        val currentBlock = blocks[currentIdx]
-        val justCompletedCurrent = currentCompleteById[currentBlock.exerciseId] == true &&
+        val currentBlock = blocks.getOrNull(currentIdx) ?: return@LaunchedEffect
+        val justCompletedCurrent = !currentBlock.isSuperseded &&
+            focusTargetExerciseId == null &&
+            currentCompleteById[currentBlock.exerciseId] == true &&
             previous[currentBlock.exerciseId] == false
         if (justCompletedCurrent) {
             val nextIncomplete = WorkoutFocus.nextIncompleteExerciseIndex(focusInputs, afterIndex = currentIdx)
@@ -205,10 +234,10 @@ fun FocusWorkoutView(
 
         HorizontalPager(
             state = pagerState,
-            key = { blocks[it].exerciseId },
+            key = { index -> blocks.getOrNull(index)?.exerciseId ?: "missing-$index" },
             modifier = Modifier.weight(1f).fillMaxWidth(),
         ) { pageIndex ->
-            val block = blocks[pageIndex]
+            val block = blocks.getOrNull(pageIndex) ?: return@HorizontalPager
             FocusExercisePage(
                 block = block,
                 restTimer = restTimer,
@@ -225,6 +254,9 @@ fun FocusWorkoutView(
                 onAddSet = { onAddSet(block.exerciseId) },
                 onRemoveRow = { key -> onRemoveRow(block.exerciseId, key) },
                 onOpenWarmup = { onOpenWarmup(block.exerciseId) },
+                onOpenSwap = { onOpenSwap(block.exerciseId) },
+                onRevertSwap = { onRevertSwap(block) },
+                onRemoveAdded = { onRemoveAdded(block.exerciseId) },
             )
         }
     }
@@ -318,6 +350,9 @@ private fun FocusExercisePage(
     onAddSet: () -> Unit,
     onRemoveRow: (key: Long) -> Unit,
     onOpenWarmup: () -> Unit,
+    onOpenSwap: () -> Unit,
+    onRevertSwap: () -> Unit,
+    onRemoveAdded: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val view = LocalView.current
@@ -399,6 +434,12 @@ private fun FocusExercisePage(
                 }
             }
 
+            ExerciseChangeBadges(
+                block = block,
+                onRevertSwap = onRevertSwap,
+                onRemoveAdded = onRemoveAdded,
+            )
+
             // ป้ายแนะนำเพิ่มน้ำหนัก (Double Progression)
             block.adviceMessage?.let { message ->
                 AdviceBadge(message, highlight = block.canIncrease)
@@ -424,21 +465,23 @@ private fun FocusExercisePage(
                         },
                     )
                 }
-                item(key = "add_set_chip") {
-                    Surface(
-                        onClick = onAddSet,
-                        color = colors.surfaceContainerHigh,
-                        contentColor = colors.primary,
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, colors.outlineVariant),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                if (!block.isSuperseded) {
+                    item(key = "add_set_chip") {
+                        Surface(
+                            onClick = onAddSet,
+                            color = colors.surfaceContainerHigh,
+                            contentColor = colors.primary,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, colors.outlineVariant),
                         ) {
-                            Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("เพิ่มเซ็ต", style = MaterialTheme.typography.labelMedium)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            ) {
+                                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("เพิ่มเซ็ต", style = MaterialTheme.typography.labelMedium)
+                            }
                         }
                     }
                 }
@@ -543,51 +586,65 @@ private fun FocusExercisePage(
                 }
             }
 
-            // ปุ่มเสริม: คำแนะนำฟอร์ม, Warm-up และลบเซ็ตที่ยังไม่ติ๊ก
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (block.formNotes.isNotBlank()) {
-                    TextButton(
-                        onClick = { showFormNotes = !showFormNotes },
-                        colors = ButtonDefaults.textButtonColors(contentColor = colors.secondary),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                        modifier = Modifier.height(36.dp),
-                    ) {
-                        Text("คำแนะนำฟอร์ม", style = MaterialTheme.typography.labelLarge)
-                        Icon(
-                            if (showFormNotes) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                            contentDescription = if (showFormNotes) "ซ่อนคำแนะนำฟอร์ม" else "แสดงคำแนะนำฟอร์ม",
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
-                TextButton(
-                    onClick = onOpenWarmup,
-                    colors = ButtonDefaults.textButtonColors(contentColor = colors.primary),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                    modifier = Modifier.height(36.dp),
+            // ปุ่มเสริม: ฟอร์ม, Warm-up, สลับท่า และลบเซ็ตที่ยังไม่ติ๊ก
+            val hasForm = block.formNotes.isNotBlank()
+            val hasDelete = currentRow != null && !currentRow.isDone && block.rows.size > 1
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val compactSwap = (hasForm && hasDelete && maxWidth < 380.dp) || maxWidth < 300.dp
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Icon(Icons.Filled.Whatshot, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Warm-up", style = MaterialTheme.typography.labelLarge)
-                }
-                Spacer(Modifier.weight(1f))
-                if (currentRow != null && !currentRow.isDone && block.rows.size > 1) {
+                    if (hasForm) {
+                        TextButton(
+                            onClick = { showFormNotes = !showFormNotes },
+                            colors = ButtonDefaults.textButtonColors(contentColor = colors.secondary),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                            modifier = Modifier.height(34.dp),
+                        ) {
+                            Text(
+                                "ฟอร์ม",
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.semantics { contentDescription = "คำแนะนำฟอร์ม" },
+                            )
+                            Icon(
+                                if (showFormNotes) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                contentDescription = if (showFormNotes) "ซ่อนคำแนะนำฟอร์ม" else "แสดงคำแนะนำฟอร์ม",
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
                     TextButton(
-                        onClick = {
-                            selectedKey = null
-                            onRemoveRow(currentRow.key)
-                        },
-                        colors = ButtonDefaults.textButtonColors(contentColor = colors.error),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                        modifier = Modifier.height(36.dp),
+                        onClick = onOpenWarmup,
+                        colors = ButtonDefaults.textButtonColors(contentColor = colors.primary),
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                        modifier = Modifier.height(34.dp),
                     ) {
-                        Icon(Icons.Outlined.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Filled.Whatshot, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("ลบเซ็ต", style = MaterialTheme.typography.labelMedium)
+                        Text("Warm-up", style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
+                    }
+                    if (block.canSwap) {
+                        SwapExerciseActionButton(onClick = onOpenSwap, iconOnly = compactSwap)
+                    }
+                    Spacer(Modifier.weight(1f))
+                    if (hasDelete && currentRow != null) {
+                        TextButton(
+                            onClick = {
+                                selectedKey = null
+                                onRemoveRow(currentRow.key)
+                            },
+                            colors = ButtonDefaults.textButtonColors(contentColor = colors.error),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                            modifier = Modifier.height(34.dp),
+                        ) {
+                            Icon(Icons.Outlined.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("ลบเซ็ต", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
+                        }
                     }
                 }
             }

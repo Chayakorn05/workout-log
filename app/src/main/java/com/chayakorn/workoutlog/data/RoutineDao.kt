@@ -122,6 +122,9 @@ interface RoutineDao {
     @Query("DELETE FROM routine_exercises WHERE exerciseId = :exerciseId")
     suspend fun removeExerciseFromAllRoutines(exerciseId: Long)
 
+    @Query("SELECT * FROM routine_exercises WHERE exerciseId = :exerciseId ORDER BY id DESC LIMIT 1")
+    suspend fun getLatestTemplateForExercise(exerciseId: Long): RoutineExercise?
+
     @Delete
     suspend fun deleteRoutineExercise(item: RoutineExercise)
 }

@@ -77,6 +77,7 @@ import com.chayakorn.workoutlog.domain.Format
 import com.chayakorn.workoutlog.domain.RestTimerState
 import com.chayakorn.workoutlog.domain.WorkoutFocus
 import com.chayakorn.workoutlog.timer.RestTimerController
+import com.chayakorn.workoutlog.ui.common.ConfirmDialog
 import com.chayakorn.workoutlog.ui.theme.tabular
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -91,15 +92,29 @@ fun ActiveWorkoutScreen(
     viewModel: ActiveWorkoutViewModel = viewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val pickerItems by viewModel.pickerItems.collectAsStateWithLifecycle()
+    val libraryNames by viewModel.libraryNames.collectAsStateWithLifecycle()
     val restTimer by RestTimerController.state.collectAsStateWithLifecycle()
     val view = LocalView.current
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var showFinishDialog by rememberSaveable { mutableStateOf(false) }
     var warmupExerciseId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var swapSheetOpen by rememberSaveable { mutableStateOf(false) }
+    var swapTargetExerciseId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var pendingRevertExerciseId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var focusTargetExerciseId by rememberSaveable { mutableStateOf<Long?>(null) }
     var restOverlayExpanded by rememberSaveable { mutableStateOf(false) }
     var focusPageIndex by rememberSaveable { mutableIntStateOf(0) }
     var lastCompletedExerciseId by rememberSaveable { mutableStateOf<Long?>(null) }
+
+    val handleRevertRequest: (ExerciseBlockUi) -> Unit = { block ->
+        if (block.rows.any { it.isDone }) {
+            pendingRevertExerciseId = block.exerciseId
+        } else {
+            viewModel.revertSwap(block.exerciseId)
+        }
+    }
 
     LaunchedEffect(restTimer) {
         if (restTimer == null) restOverlayExpanded = false
@@ -117,7 +132,9 @@ fun ActiveWorkoutScreen(
         if (previous == null || state.focusMode) return@LaunchedEffect // เปิดหน้าครั้งแรก หรืออยู่ในโหมดโฟกัส
 
         val newlyCompletedIndex = state.blocks.indexOfFirst { block ->
-            currentCompleteById[block.exerciseId] == true && previous[block.exerciseId] == false
+            !block.isSuperseded &&
+                currentCompleteById[block.exerciseId] == true &&
+                previous[block.exerciseId] == false
         }
         if (newlyCompletedIndex >= 0) {
             val nextIncomplete = ((newlyCompletedIndex + 1)..state.blocks.lastIndex)
@@ -304,6 +321,14 @@ fun ActiveWorkoutScreen(
                             onAddSet = viewModel::onAddSet,
                             onRemoveRow = viewModel::onRemoveRow,
                             onOpenWarmup = { warmupExerciseId = it },
+                            onOpenSwap = { id ->
+                                swapTargetExerciseId = id
+                                swapSheetOpen = true
+                            },
+                            onRevertSwap = handleRevertRequest,
+                            onRemoveAdded = viewModel::removeAdded,
+                            focusTargetExerciseId = focusTargetExerciseId,
+                            onConsumeFocusTarget = { focusTargetExerciseId = null },
                             onPageChanged = { focusPageIndex = it },
                             onSetCompleted = { exId ->
                                 lastCompletedExerciseId = exId
@@ -346,7 +371,26 @@ fun ActiveWorkoutScreen(
                                     onRemoveRow = { key -> viewModel.onRemoveRow(id, key) },
                                     onAddSet = { viewModel.onAddSet(id) },
                                     onOpenWarmup = { warmupExerciseId = id },
+                                    onOpenSwap = {
+                                        swapTargetExerciseId = id
+                                        swapSheetOpen = true
+                                    },
+                                    onRevertSwap = { handleRevertRequest(block) },
+                                    onRemoveAdded = { viewModel.removeAdded(id) },
                                 )
+                            }
+                            item(key = "add_session_exercise") {
+                                Box(
+                                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    TextButton(onClick = {
+                                        swapTargetExerciseId = null
+                                        swapSheetOpen = true
+                                    }) {
+                                        Text("+ เพิ่มท่าเฉพาะรอบนี้", style = MaterialTheme.typography.labelLarge)
+                                    }
+                                }
                             }
                         }
                     }
@@ -441,6 +485,67 @@ fun ActiveWorkoutScreen(
                     warmupExerciseId = null
                 },
                 onDismiss = { warmupExerciseId = null },
+            )
+        }
+    }
+
+    pendingRevertExerciseId?.let { exId ->
+        val block = state.blocks.firstOrNull { it.exerciseId == exId }
+        val replacesName = block?.replacesName
+        if (block != null && block.canRevert && replacesName != null) {
+            ConfirmDialog(
+                title = "เปลี่ยนกลับเป็น $replacesName?",
+                message = "เซ็ตที่ติ๊กแล้วของ ${block.name} ยังอยู่ และ $replacesName จะกลับมา",
+                confirmLabel = "เปลี่ยนกลับ",
+                destructive = false,
+                onConfirm = { viewModel.revertSwap(block.exerciseId) },
+                onDismiss = { pendingRevertExerciseId = null },
+            )
+        } else if (!state.isLoading) {
+            LaunchedEffect(exId, block) { pendingRevertExerciseId = null }
+        }
+    }
+
+    if (swapSheetOpen) {
+        val replacingBlock = swapTargetExerciseId?.let { targetId ->
+            state.blocks.firstOrNull { it.exerciseId == targetId }
+        }
+        if (swapTargetExerciseId != null && replacingBlock == null) {
+            if (!state.isLoading) {
+                LaunchedEffect(swapTargetExerciseId, state.blocks) {
+                    swapSheetOpen = false
+                    swapTargetExerciseId = null
+                }
+            }
+        } else {
+            SwapExerciseSheet(
+                replacingBlock = replacingBlock,
+                candidates = pickerItems,
+                libraryNames = libraryNames,
+                onSelectCandidate = { candidateId ->
+                    if (replacingBlock != null) {
+                        if (state.focusMode) focusTargetExerciseId = candidateId
+                        viewModel.swapExercise(replacingBlock.exerciseId, candidateId)
+                    } else {
+                        viewModel.addExercise(candidateId)
+                    }
+                },
+                onCreateAndUse = { name, group, equipment, onResult ->
+                    val knownIds = viewModel.uiState.value.blocks.mapTo(mutableSetOf()) { it.exerciseId }
+                    viewModel.createAndUse(name, group, replacingBlock?.exerciseId, equipment) { error ->
+                        if (error == null && replacingBlock != null && viewModel.uiState.value.focusMode) {
+                            val newId = viewModel.uiState.value.blocks
+                                .firstOrNull { it.exerciseId !in knownIds }
+                                ?.exerciseId
+                            if (newId != null) focusTargetExerciseId = newId
+                        }
+                        onResult(error)
+                    }
+                },
+                onDismiss = {
+                    swapSheetOpen = false
+                    swapTargetExerciseId = null
+                },
             )
         }
     }

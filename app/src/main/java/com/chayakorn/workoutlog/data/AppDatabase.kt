@@ -23,6 +23,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  *  7 = เพิ่มตาราง body_weight_logs (น้ำหนักตัว) -> AutoMigration 6→7 ข้อมูลเดิมอยู่ครบ
  *  8 = เพิ่มคอลัมน์ isDeload ใน workout_sessions (ค่าเริ่มต้น 0) -> AutoMigration 7→8 ข้อมูลเดิมอยู่ครบ
  *  9 = เพิ่มตาราง cardio_logs (คาร์ดิโอ) -> AutoMigration 8→9 ข้อมูลเดิมอยู่ครบ
+ * 10 = เพิ่มตาราง session_exercises (สลับท่า/เพิ่มท่าเฉพาะรอบซ้อม) -> AutoMigration 9→10 ข้อมูลเดิมอยู่ครบ
  *
  * กฎเมื่อแก้ Entity ในอนาคต: เพิ่ม version + เพิ่ม AutoMigration (หรือ Migration ที่เขียนเอง)
  * + เพิ่มเทสต์ใน androidTest/MigrationTest ห้ามใช้ fallbackToDestructiveMigration กับ version ที่มีผู้ใช้แล้ว
@@ -35,10 +36,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         WorkoutSession::class,
         SetLog::class,
         SetDraft::class,
+        SessionExercise::class,
         BodyWeightLog::class,
         CardioLog::class,
     ],
-    version = 9,
+    version = 10,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 2, to = 3),
@@ -46,6 +48,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AutoMigration(from = 6, to = 7),
         AutoMigration(from = 7, to = 8),
         AutoMigration(from = 8, to = 9),
+        AutoMigration(from = 9, to = 10),
     ],
 )
 @TypeConverters(Converters::class)

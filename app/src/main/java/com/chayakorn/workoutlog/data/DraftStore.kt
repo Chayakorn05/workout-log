@@ -34,4 +34,8 @@ object DraftStore {
     /** อ่านหลังงานเขียนที่ค้างอยู่ทั้งหมดเสร็จแล้ว (คิวเดียวกัน จึงได้ค่าล่าสุดเสมอ) */
     suspend fun load(dao: SessionDao, sessionId: Long): List<SetDraft> =
         withContext(queue) { dao.getDrafts(sessionId) }
+
+    /** รันงานบนคิวเดียวกับ draft เพื่อไม่ให้ชนกับคำสั่ง save/clear ที่ค้างอยู่ */
+    suspend fun <T> runInQueue(block: suspend () -> T): T =
+        withContext(queue) { block() }
 }

@@ -7,6 +7,7 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -37,6 +38,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Whatshot
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.Button
@@ -68,6 +70,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -131,6 +135,9 @@ fun ExerciseCard(
     onRemoveRow: (Long) -> Unit,
     onAddSet: () -> Unit,
     onOpenWarmup: () -> Unit,
+    onOpenSwap: () -> Unit,
+    onRevertSwap: () -> Unit,
+    onRemoveAdded: () -> Unit,
 ) {
     val isComplete = block.isAllComplete()
     var expanded by rememberSaveable(block.exerciseId) { mutableStateOf(!isComplete) }
@@ -231,6 +238,12 @@ fun ExerciseCard(
             // เนื้อหาเต็มของท่าเมื่อกางออก
             AnimatedVisibility(visible = expanded) {
                 Column {
+                    ExerciseChangeBadges(
+                        block = block,
+                        onRevertSwap = onRevertSwap,
+                        onRemoveAdded = onRemoveAdded,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
                     val summaryLine = buildList {
                         if (block.targetMuscle.isNotBlank()) add(block.targetMuscle)
                         add("${block.targetSets} × ${block.minReps}–${block.maxReps}")
@@ -250,11 +263,11 @@ fun ExerciseCard(
                         AdviceBadge(message, highlight = block.canIncrease)
                     }
 
-                    // แถวปุ่มเสริมของท่า: คำแนะนำฟอร์ม (ถ้ามี) + ตัวช่วย Warm-up
+                    // แถวปุ่มเสริมของท่า: ฟอร์ม + Warm-up + สลับท่า (อยู่บรรทัดเดียวบนจอ 360dp)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                     ) {
                         if (block.formNotes.isNotBlank()) {
                             TextButton(
@@ -263,7 +276,13 @@ fun ExerciseCard(
                                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                                 modifier = Modifier.height(34.dp),
                             ) {
-                                Text("คำแนะนำฟอร์ม", style = MaterialTheme.typography.labelLarge)
+                                Text(
+                                    "ฟอร์ม",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.semantics { contentDescription = "คำแนะนำฟอร์ม" },
+                                )
                                 Icon(
                                     if (showNotes) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
                                     contentDescription = if (showNotes) "ซ่อนคำแนะนำฟอร์ม" else "แสดงคำแนะนำฟอร์ม",
@@ -283,7 +302,16 @@ fun ExerciseCard(
                                 modifier = Modifier.size(16.dp),
                             )
                             Spacer(Modifier.width(4.dp))
-                            Text("Warm-up", style = MaterialTheme.typography.labelLarge)
+                            Text(
+                                "Warm-up",
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                        if (block.canSwap) {
+                            Spacer(Modifier.weight(1f))
+                            SwapExerciseActionButton(onClick = onOpenSwap)
                         }
                     }
                     if (block.formNotes.isNotBlank()) {
@@ -313,16 +341,177 @@ fun ExerciseCard(
                             )
                         }
                     }
-                    TextButton(
-                        onClick = onAddSet,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                        modifier = Modifier.padding(top = 4.dp).height(36.dp),
-                    ) {
-                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("เพิ่มเซ็ต", style = MaterialTheme.typography.labelLarge)
+                    if (!block.isSuperseded) {
+                        TextButton(
+                            onClick = onAddSet,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            modifier = Modifier.padding(top = 4.dp).height(36.dp),
+                        ) {
+                            Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("เพิ่มเซ็ต", style = MaterialTheme.typography.labelLarge)
+                        }
                     }
                 }
+            }
+        }
+    }
+}
+
+/** ป้ายสถานะการสลับ/เพิ่มท่าเฉพาะรอบนี้ และปุ่มเปลี่ยนกลับหรือเอาออก */
+@Composable
+internal fun ExerciseChangeBadges(
+    block: ExerciseBlockUi,
+    onRevertSwap: () -> Unit,
+    onRemoveAdded: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (block.replacesName == null && !block.isAdded && !block.isSuperseded) return
+    val colors = MaterialTheme.colorScheme
+
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (block.replacesName != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(Modifier.weight(1f)) {
+                    Surface(
+                        color = colors.primaryContainer,
+                        contentColor = colors.primary,
+                        shape = RoundedCornerShape(8.dp),
+                                        ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        ) {
+                            Icon(
+                                Icons.Filled.SwapHoriz,
+                                contentDescription = null,
+                                tint = colors.primary,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                text = "แทน ${block.replacesName}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+                if (block.canRevert) {
+                    TextButton(
+                        onClick = onRevertSwap,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        modifier = Modifier.height(34.dp),
+                    ) {
+                        Text("เปลี่ยนกลับ", style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
+                    }
+                }
+            }
+        }
+        if (block.isAdded) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(Modifier.weight(1f)) {
+                    Surface(
+                        color = colors.primaryContainer,
+                        contentColor = colors.primary,
+                        shape = RoundedCornerShape(8.dp),
+                                        ) {
+                        Text(
+                            text = "+ เพิ่มเฉพาะรอบนี้",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+                if (block.canRemove) {
+                    TextButton(
+                        onClick = onRemoveAdded,
+                        colors = ButtonDefaults.textButtonColors(contentColor = colors.onSurfaceVariant),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        modifier = Modifier.height(34.dp),
+                    ) {
+                        Text("เอาออก", style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
+                    }
+                }
+            }
+        }
+        if (block.isSuperseded) {
+            Surface(
+                color = colors.surfaceContainerHighest,
+                contentColor = colors.onSurfaceVariant,
+                shape = RoundedCornerShape(8.dp),
+            ) {
+                Text(
+                    text = "สลับไปท่าอื่นแล้ว",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
+        }
+    }
+}
+
+/** ปุ่ม "สลับท่า" พื้นโปร่ง ขอบ primary บางๆ มุม 8dp สูง 34dp (ย่อเหลือไอคอนได้เมื่อพื้นที่แคบ) */
+@Composable
+internal fun SwapExerciseActionButton(
+    onClick: () -> Unit,
+    iconOnly: Boolean = false,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        color = Color.Transparent,
+        contentColor = colors.primary,
+        border = BorderStroke(1.dp, colors.primary),
+        shape = RoundedCornerShape(8.dp),
+        modifier = Modifier
+            .height(34.dp)
+            .then(if (iconOnly) Modifier.width(34.dp) else Modifier),
+    ) {
+        if (iconOnly) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    Icons.Filled.SwapHoriz,
+                    contentDescription = "สลับท่า",
+                    tint = colors.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        } else {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.padding(horizontal = 10.dp),
+            ) {
+                Icon(
+                    Icons.Filled.SwapHoriz,
+                    contentDescription = null,
+                    tint = colors.primary,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = "สลับท่า",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.primary,
+                    maxLines = 1,
+                    softWrap = false,
+                )
             }
         }
     }

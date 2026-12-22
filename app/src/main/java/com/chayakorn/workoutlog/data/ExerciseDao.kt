@@ -46,4 +46,7 @@ interface ExerciseDao {
 
     @Query("SELECT COUNT(*) FROM exercises WHERE name = :name COLLATE NOCASE AND id != :excludeId")
     suspend fun countByName(name: String, excludeId: Long = 0): Int
+
+    @Query("SELECT * FROM exercises WHERE name = :name COLLATE NOCASE LIMIT 1")
+    suspend fun getByName(name: String): Exercise?
 }

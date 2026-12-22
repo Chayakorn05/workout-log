@@ -318,4 +318,178 @@ class DaoAndDraftStoreTest {
         BackupManager.restore(db, legacyBackup.copy(cardioLogs = listOf(replacement)))
         assertEquals(listOf(replacement), cDao.getAll())
     }
+
+    @Test
+    fun sessionDao_swapAndRevertTransactionsPreserveRoutineAndSetLogs() = runBlocking {
+        val rDao = db.routineDao()
+        val eDao = db.exerciseDao()
+        val sDao = db.sessionDao()
+
+        val exA = eDao.insert(exercise("Bench Press", MuscleGroup.CHEST))
+        val exB = eDao.insert(exercise("Machine Press", MuscleGroup.CHEST))
+        val exC = eDao.insert(exercise("Dumbbell Press", MuscleGroup.CHEST))
+        val r1 = rDao.insertRoutine(Routine(name = "Push", isActive = true))
+        val reAId = rDao.insertRoutineExercise(
+            RoutineExercise(
+                routineId = r1,
+                exerciseId = exA,
+                position = 1,
+                targetSets = 3,
+                minReps = 8,
+                maxReps = 10,
+                targetRir = 2.0,
+                restSeconds = 120,
+            )
+        )
+
+        val sessionId = sDao.insertSession(WorkoutSession(routineId = r1, startedAt = 1_000L))
+        val setA1 = sDao.insertSet(
+            SetLog(sessionId = sessionId, exerciseId = exA, setOrder = 1, isWarmup = false, weightKg = 60.0, reps = 8, rir = 2.0)
+        )
+        sDao.replaceDrafts(
+            sessionId,
+            exA,
+            listOf(
+                SetDraft(sessionId, exA, position = 0, isWarmup = false, weightText = "60", repsText = "8", rir = 2.0, loggedSetId = setA1),
+                SetDraft(sessionId, exA, position = 1, isWarmup = false, weightText = "60", repsText = "", rir = null, loggedSetId = null),
+            ),
+        )
+
+        // 1) สลับ A (มีเซ็ตติ๊กแล้ว) -> B: เก็บ A ไว้, draft ของ A เหลือเฉพาะแถวที่ติ๊ก, B replaces A
+        val itemB = SessionExercise(
+            sessionId = sessionId,
+            exerciseId = exB,
+            replacesExerciseId = exA,
+            targetSets = 2,
+            minReps = 8,
+            maxReps = 10,
+            targetRir = 2.0,
+            restSeconds = 120,
+            addedAt = 2_000L,
+        )
+        sDao.swapSessionExercise(
+            sessionId = sessionId,
+            oldExerciseId = exA,
+            deleteOldSessionExercise = false,
+            replacementDraftsForOld = listOf(
+                SetDraft(sessionId, exA, position = 0, isWarmup = false, weightText = "60", repsText = "8", rir = 2.0, loggedSetId = setA1),
+            ),
+            newSessionExercise = itemB,
+        )
+        sDao.replaceDrafts(
+            sessionId,
+            exB,
+            listOf(SetDraft(sessionId, exB, position = 0, isWarmup = false, weightText = "", repsText = "", rir = null, loggedSetId = null)),
+        )
+
+        assertEquals(listOf(itemB), sDao.getSessionExercises(sessionId))
+        assertEquals(listOf(setA1), sDao.getDrafts(sessionId).filter { it.exerciseId == exA }.map { it.loggedSetId })
+        assertEquals(listOf(setA1), sDao.getSetsForSession(sessionId).map { it.id })
+        assertEquals(listOf(reAId to exA), rDao.getRoutineExercises(r1).map { it.routineExercise.id to it.exercise.id })
+
+        // 2) สลับ B (ยังไม่มีเซ็ตติ๊ก) -> C: ลบ row + draft ของ B และ C ใช้ replaces เดิมของ B (exA)
+        val itemC = itemB.copy(exerciseId = exC, replacesExerciseId = exA)
+        sDao.swapSessionExercise(
+            sessionId = sessionId,
+            oldExerciseId = exB,
+            deleteOldSessionExercise = true,
+            replacementDraftsForOld = null,
+            newSessionExercise = itemC,
+        )
+        assertEquals(listOf(itemC), sDao.getSessionExercises(sessionId))
+        assertTrue(sDao.getDrafts(sessionId).none { it.exerciseId == exB })
+
+        // 3) เปลี่ยนกลับจาก C (ยังไม่มีเซ็ตติ๊ก) -> A: ลบ C + draft ของ C และลบ draft ของ A
+        sDao.revertSessionExercise(
+            sessionId = sessionId,
+            yExerciseId = exC,
+            xExerciseId = exA,
+            updatedYIfKept = null,
+            keptDraftsForY = null,
+        )
+        assertTrue(sDao.getSessionExercises(sessionId).isEmpty())
+        assertTrue(sDao.getDrafts(sessionId).isEmpty())
+        assertEquals(listOf(setA1), sDao.getSetsForSession(sessionId).map { it.id })
+        assertEquals(listOf(reAId to exA), rDao.getRoutineExercises(r1).map { it.routineExercise.id to it.exercise.id })
+
+        // 4) เปลี่ยนกลับเมื่อ B มีเซ็ตติ๊กแล้ว: B กลายเป็นท่าที่เพิ่ม (replaces=null) พร้อม draft ที่ติ๊ก, draft ของ A ถูกลบ
+        sDao.upsertSessionExercise(itemB)
+        val setB1 = sDao.insertSet(
+            SetLog(sessionId = sessionId, exerciseId = exB, setOrder = 1, isWarmup = false, weightKg = 50.0, reps = 10, rir = 2.0)
+        )
+        sDao.replaceDrafts(
+            sessionId,
+            exA,
+            listOf(SetDraft(sessionId, exA, position = 0, isWarmup = false, weightText = "60", repsText = "8", rir = 2.0, loggedSetId = setA1)),
+        )
+        sDao.replaceDrafts(
+            sessionId,
+            exB,
+            listOf(
+                SetDraft(sessionId, exB, position = 0, isWarmup = false, weightText = "50", repsText = "10", rir = 2.0, loggedSetId = setB1),
+                SetDraft(sessionId, exB, position = 1, isWarmup = false, weightText = "", repsText = "", rir = null, loggedSetId = null),
+            ),
+        )
+        sDao.revertSessionExercise(
+            sessionId = sessionId,
+            yExerciseId = exB,
+            xExerciseId = exA,
+            updatedYIfKept = itemB.copy(replacesExerciseId = null, targetSets = 1),
+            keptDraftsForY = listOf(
+                SetDraft(sessionId, exB, position = 0, isWarmup = false, weightText = "50", repsText = "10", rir = 2.0, loggedSetId = setB1),
+            ),
+        )
+        val afterRevert = sDao.getSessionExercises(sessionId).single()
+        assertEquals(exB, afterRevert.exerciseId)
+        assertNull(afterRevert.replacesExerciseId)
+        assertEquals(1, afterRevert.targetSets)
+        assertTrue(sDao.getDrafts(sessionId).none { it.exerciseId == exA })
+        assertEquals(listOf(setB1), sDao.getDrafts(sessionId).filter { it.exerciseId == exB }.map { it.loggedSetId })
+        assertEquals(listOf(setA1, setB1), sDao.getSetsForSession(sessionId).map { it.id })
+        assertEquals(listOf(reAId to exA), rDao.getRoutineExercises(r1).map { it.routineExercise.id to it.exercise.id })
+    }
+
+    @Test
+    fun sessionDao_sessionExercisesCascadeAndLatestRoutineTemplate() = runBlocking {
+        val rDao = db.routineDao()
+        val eDao = db.exerciseDao()
+        val sDao = db.sessionDao()
+
+        val exId = eDao.insert(exercise("Lat Pulldown", MuscleGroup.BACK))
+        val r1 = rDao.insertRoutine(Routine(name = "Routine 1"))
+        val r2 = rDao.insertRoutine(Routine(name = "Routine 2"))
+        rDao.insertRoutineExercise(
+            RoutineExercise(routineId = r1, exerciseId = exId, position = 1, targetSets = 2, minReps = 8, maxReps = 10, targetRir = 2.0, restSeconds = 90)
+        )
+        val latestReId = rDao.insertRoutineExercise(
+            RoutineExercise(routineId = r2, exerciseId = exId, position = 1, targetSets = 4, minReps = 10, maxReps = 12, targetRir = 1.5, restSeconds = 120)
+        )
+        val latestTemplate = rDao.getLatestTemplateForExercise(exId)
+        assertNotNull(latestTemplate)
+        assertEquals(latestReId, latestTemplate!!.id)
+        assertEquals(4, latestTemplate.targetSets)
+
+        val sessionId = sDao.insertSession(WorkoutSession(routineId = r1, startedAt = 1_000L))
+        sDao.upsertSessionExercise(
+            SessionExercise(
+                sessionId = sessionId,
+                exerciseId = exId,
+                replacesExerciseId = null,
+                targetSets = 4,
+                minReps = 10,
+                maxReps = 12,
+                targetRir = 1.5,
+                restSeconds = 120,
+                addedAt = 2_000L,
+            )
+        )
+        assertEquals(1, sDao.getSessionExercises(sessionId).size)
+
+        // ลบรอบซ้อม -> session_exercises ถูกลบตาม (CASCADE) โดย routine_exercises ยังอยู่ครบ
+        val session = sDao.getSession(sessionId)!!
+        sDao.deleteSession(session)
+        assertTrue(sDao.getSessionExercises(sessionId).isEmpty())
+        assertEquals(1, rDao.getRoutineExercises(r1).size)
+        assertEquals(1, rDao.getRoutineExercises(r2).size)
+    }
 }

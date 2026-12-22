@@ -143,6 +143,32 @@ data class SetDraft(
 )
 
 /**
+ * การสลับท่าหรือเพิ่มท่าเฉพาะรอบซ้อมนี้ (ไม่แก้ตารางหลัก routine_exercises)
+ * ถูกลบเมื่อจบรอบ (และลบตามอัตโนมัติเมื่อรอบหรือท่าถูกลบ)
+ */
+@Entity(
+    tableName = "session_exercises",
+    primaryKeys = ["sessionId", "exerciseId"],
+    foreignKeys = [
+        ForeignKey(WorkoutSession::class, ["id"], ["sessionId"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(Exercise::class, ["id"], ["exerciseId"], onDelete = ForeignKey.CASCADE),
+    ],
+    indices = [Index("sessionId"), Index("exerciseId")],
+)
+data class SessionExercise(
+    val sessionId: Long,
+    val exerciseId: Long,
+    /** id ของท่าเดิมที่ถูกสลับออก (null = ท่าที่เพิ่มเข้ามาใหม่ในรอบนี้) */
+    val replacesExerciseId: Long? = null,
+    val targetSets: Int,
+    val minReps: Int,
+    val maxReps: Int,
+    val targetRir: Double,
+    val restSeconds: Int,
+    val addedAt: Long,
+)
+
+/**
  * บันทึกน้ำหนักตัวรายวัน (1 วันมีได้ 1 ค่า ตามดัชนี unique บน epochDay)
  */
 @Entity(
