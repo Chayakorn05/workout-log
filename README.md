@@ -20,7 +20,7 @@
 | – | Patch v1.1.1 (ความเสถียร + แก้บั๊ก UX + คุณภาพโค้ด) | ✅ |
 | – | Feature v1.2.0 (Backup/Restore JSON, แก้ไขเซ็ตย้อนหลัง, กู้คืนท่า, กลุ่มกล้ามเนื้อรอง) | ✅ |
 
-รายละเอียดแต่ละเฟส: [docs/PROGRESS.md](docs/PROGRESS.md) · แผนปรับปรุง: [docs/IMPROVEMENT_PLAN.md](docs/IMPROVEMENT_PLAN.md)
+รายละเอียดแต่ละเฟส: [docs/PROGRESS.md](docs/PROGRESS.md) · แผนพัฒนาต่อ: [docs/ROADMAP.md](docs/ROADMAP.md) · แผนปรับปรุง: [docs/IMPROVEMENT_PLAN.md](docs/IMPROVEMENT_PLAN.md)
 
 v1.3.0:
 
