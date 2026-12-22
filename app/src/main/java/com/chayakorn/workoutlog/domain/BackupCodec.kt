@@ -2,6 +2,9 @@ package com.chayakorn.workoutlog.domain
 
 import com.chayakorn.workoutlog.data.AppPrefs
 import com.chayakorn.workoutlog.data.BodyWeightLog
+import com.chayakorn.workoutlog.data.CardioIntensity
+import com.chayakorn.workoutlog.data.CardioLog
+import com.chayakorn.workoutlog.data.CardioType
 import com.chayakorn.workoutlog.data.Exercise
 import com.chayakorn.workoutlog.data.MuscleGroup
 import com.chayakorn.workoutlog.data.Routine
@@ -17,6 +20,10 @@ data class BackupSettings(
     val weeklyGoal: Int? = null,
     /** สถานะ deload (null = ไม่มีในไฟล์ ให้คงสถานะเดิมในเครื่องไว้) */
     val deload: BackupDeload? = null,
+    /** เป้าหมายคาร์ดิโอรายสัปดาห์เป็นนาที (null = ไม่มีในไฟล์ ให้คงค่าเดิมในเครื่องไว้) */
+    val weeklyCardioGoalMinutes: Int? = null,
+    /** ข้อมูลโปรไฟล์ร่างกายสำหรับ BMR (null = ไม่มีในไฟล์ ให้คงค่าเดิมในเครื่องไว้) */
+    val profile: BackupProfile? = null,
 )
 
 /** สถานะ deload ตอนส่งออก (ค่า null = ไม่ได้ตั้งไว้ ตอนนำเข้าจะล้างค่าในเครื่อง) */
@@ -25,6 +32,13 @@ data class BackupDeload(
     val startEpochDay: Long?,
     /** ซ่อนคำแนะนำ deload จนถึงวันที่ */
     val snoozeUntilEpochDay: Long?,
+)
+
+/** ข้อมูลโปรไฟล์สำหรับคำนวณ BMR ตอนส่งออก (ค่า null = ไม่ได้ตั้งไว้ ตอนนำเข้าจะล้างค่าในเครื่อง) */
+data class BackupProfile(
+    val heightCm: Int?,
+    val birthYear: Int?,
+    val sex: String?,
 )
 
 /** ข้อมูลสำรองทั้งระบบสำหรับส่งออก / นำเข้าไฟล์ JSON */
@@ -40,6 +54,8 @@ data class BackupData(
     val bodyWeights: List<BodyWeightLog> = emptyList(),
     /** null = ไฟล์จากเวอร์ชันเก่าที่ไม่มีส่วนนี้ ต้องคงค่าเดิมในเครื่องไว้ */
     val settings: BackupSettings? = null,
+    /** null = ไฟล์จากเวอร์ชันเก่าที่ไม่มีส่วนนี้ ตอนกู้คืนต้องคงคาร์ดิโอเดิมในเครื่องไว้ */
+    val cardioLogs: List<CardioLog>? = null,
 ) {
     companion object {
         const val CURRENT_VERSION = 1
@@ -129,6 +145,22 @@ object BackupCodec {
                     w.field("loggedAt", bw.loggedAt)
                 }
             }
+            data.cardioLogs?.let { logs ->
+                w.arrayField("cardioLogs", logs) { c ->
+                    w.obj {
+                        w.field("id", c.id)
+                        w.field("type", c.type.name)
+                        w.field("startedAt", c.startedAt)
+                        w.field("durationSeconds", c.durationSeconds)
+                        w.field("intensity", c.intensity.name)
+                        w.nullableDoubleField("distanceKm", c.distanceKm)
+                        w.nullableIntField("avgHeartRate", c.avgHeartRate)
+                        w.nullableIntField("machineKcal", c.machineKcal)
+                        w.field("note", c.note)
+                        w.field("loggedAt", c.loggedAt)
+                    }
+                }
+            }
             data.settings?.let { settings ->
                 w.objField("settings") {
                     w.nullableDoubleField("goalWeightKg", settings.goalWeightKg)
@@ -137,6 +169,16 @@ object BackupCodec {
                         w.objField("deload") {
                             w.nullableLongField("startEpochDay", deload.startEpochDay)
                             w.nullableLongField("snoozeUntilEpochDay", deload.snoozeUntilEpochDay)
+                        }
+                    }
+                    settings.weeklyCardioGoalMinutes?.let {
+                        w.field("weeklyCardioGoalMinutes", it)
+                    }
+                    settings.profile?.let { profile ->
+                        w.objField("profile") {
+                            w.nullableIntField("heightCm", profile.heightCm)
+                            w.nullableIntField("birthYear", profile.birthYear)
+                            w.nullableStringField("sex", profile.sex)
                         }
                     }
                 }
@@ -299,6 +341,42 @@ object BackupCodec {
                 )
             }.orEmpty()
 
+            val cardioLogs = root.optArray("cardioLogs")?.mapIndexed { i, item ->
+                val o = item.asObj("cardioLogs[$i]")
+                val id = o.reqLong("id")
+                val startedAt = o.reqLong("startedAt")
+                val durationSeconds = o.reqInt("durationSeconds")
+                val distanceKm = o.optDouble("distanceKm")
+                val avgHeartRate = o.optInt("avgHeartRate")
+                val machineKcal = o.optInt("machineKcal")
+                val loggedAt = o.reqLong("loggedAt")
+                requireRule(id > 0 && startedAt >= 0 && loggedAt >= 0) {
+                    "ข้อมูลคาร์ดิโอ cardioLogs[$i] ไม่ถูกต้อง"
+                }
+                requireRule(durationSeconds > 0) { "ระยะเวลาของ cardioLogs[$i] ไม่ถูกต้อง" }
+                requireRule(distanceKm == null || (distanceKm.isFinite() && distanceKm >= 0.0)) {
+                    "ระยะทางของ cardioLogs[$i] ไม่ถูกต้อง"
+                }
+                requireRule(avgHeartRate == null || avgHeartRate > 0) {
+                    "อัตราการเต้นหัวใจของ cardioLogs[$i] ไม่ถูกต้อง"
+                }
+                requireRule(machineKcal == null || machineKcal >= 0) {
+                    "แคลอรีจากเครื่องของ cardioLogs[$i] ไม่ถูกต้อง"
+                }
+                CardioLog(
+                    id = id,
+                    type = parseCardioType(o.reqString("type")),
+                    startedAt = startedAt,
+                    durationSeconds = durationSeconds,
+                    intensity = parseCardioIntensity(o.reqString("intensity")),
+                    distanceKm = distanceKm,
+                    avgHeartRate = avgHeartRate,
+                    machineKcal = machineKcal,
+                    note = o.optString("note") ?: "",
+                    loggedAt = loggedAt,
+                )
+            }
+
             val settings = root["settings"]?.asObj("settings")?.let { o ->
                 val goalWeightKg = o.optDouble("goalWeightKg")
                 requireRule(
@@ -323,7 +401,24 @@ object BackupCodec {
                             ?.takeIf { it in 0..(latestStart + DeloadAdvisor.SNOOZE_DAYS) },
                     )
                 }
-                BackupSettings(goalWeightKg = goalWeightKg, weeklyGoal = weeklyGoal, deload = deload)
+                // ค่าเกินช่วงให้ทิ้งเงียบๆ แบบเดียวกับ deload เพื่อไม่ปฏิเสธประวัติซ้อมทั้งไฟล์
+                val weeklyCardioGoalMinutes = o.optInt("weeklyCardioGoalMinutes")
+                    ?.takeIf { it in AppPrefs.MIN_WEEKLY_CARDIO_GOAL_MINUTES..AppPrefs.MAX_WEEKLY_CARDIO_GOAL_MINUTES }
+                val profile = o["profile"]?.asObj("profile")?.let { p ->
+                    val validSex = p.optString("sex")?.takeIf { raw -> Sex.entries.any { it.name == raw } }
+                    BackupProfile(
+                        heightCm = p.optInt("heightCm")?.takeIf { it in AppPrefs.MIN_HEIGHT_CM..AppPrefs.MAX_HEIGHT_CM },
+                        birthYear = p.optInt("birthYear")?.takeIf { it in AppPrefs.MIN_BIRTH_YEAR..AppPrefs.MAX_BIRTH_YEAR },
+                        sex = validSex,
+                    )
+                }
+                BackupSettings(
+                    goalWeightKg = goalWeightKg,
+                    weeklyGoal = weeklyGoal,
+                    deload = deload,
+                    weeklyCardioGoalMinutes = weeklyCardioGoalMinutes,
+                    profile = profile,
+                )
             }
 
             // ตรวจ ID ไม่ซ้ำในแต่ละตาราง และชื่อท่าไม่ซ้ำ (case-insensitive)
@@ -341,6 +436,11 @@ object BackupCodec {
             requireRule(setLogs.map { it.id }.toSet().size == setLogs.size) { "พบรหัสเซ็ตซ้ำกันในไฟล์สำรอง" }
             requireRule(bodyWeights.map { it.epochDay }.toSet().size == bodyWeights.size) {
                 "พบวันที่บันทึกน้ำหนักตัวซ้ำกันในไฟล์สำรอง"
+            }
+            if (cardioLogs != null) {
+                requireRule(cardioLogs.map { it.id }.toSet().size == cardioLogs.size) {
+                    "พบรหัสคาร์ดิโอซ้ำกันในไฟล์สำรอง"
+                }
             }
 
             // ตรวจความเชื่อมโยง Foreign Key ข้ามตาราง
@@ -372,6 +472,7 @@ object BackupCodec {
                 setLogs = setLogs,
                 bodyWeights = bodyWeights,
                 settings = settings,
+                cardioLogs = cardioLogs,
             ) to null
         } catch (e: BackupParseException) {
             null to e.message
@@ -400,6 +501,12 @@ object BackupCodec {
     } catch (_: IllegalArgumentException) {
         throw BackupParseException("ไม่รู้จักกลุ่มกล้ามเนื้อ \"$raw\" ที่ $field")
     }
+
+    private fun parseCardioType(raw: String): CardioType =
+        runCatching { CardioType.valueOf(raw) }.getOrDefault(CardioType.OTHER)
+
+    private fun parseCardioIntensity(raw: String): CardioIntensity =
+        runCatching { CardioIntensity.valueOf(raw) }.getOrDefault(CardioIntensity.MODERATE)
 
     private inline fun requireRule(condition: Boolean, message: () -> String) {
         if (!condition) throw BackupParseException(message())

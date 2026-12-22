@@ -202,4 +202,120 @@ class DaoAndDraftStoreTest {
         assertEquals(exported, reExported)
         assertEquals(listOf(ex1, ex2), db.backupDao().getAllExercises().map { it.id })
     }
+
+    @Test
+    fun cardioDao_insertObserveUpdateAndDelete() = runBlocking {
+        val cDao = db.cardioDao()
+
+        val id1 = cDao.insert(
+            CardioLog(
+                type = CardioType.WALK,
+                startedAt = 1_000L,
+                durationSeconds = 1_200,
+                intensity = CardioIntensity.LIGHT,
+                note = "เช้า",
+                loggedAt = 2_000L,
+            )
+        )
+        val id2 = cDao.insert(
+            CardioLog(
+                type = CardioType.RUN,
+                startedAt = 5_000L,
+                durationSeconds = 1_800,
+                intensity = CardioIntensity.HARD,
+                distanceKm = 5.0,
+                avgHeartRate = 165,
+                machineKcal = 420,
+                note = "เย็น",
+                loggedAt = 6_000L,
+            )
+        )
+
+        // observeAll เรียง startedAt DESC, getAll เรียง id ASC
+        assertEquals(listOf(id2, id1), cDao.observeAll().first().map { it.id })
+        assertEquals(listOf(id1, id2), cDao.getAll().map { it.id })
+
+        val updated = cDao.getAll().first { it.id == id1 }.copy(
+            durationSeconds = 1_500,
+            intensity = CardioIntensity.MODERATE,
+            note = "แก้แล้ว",
+        )
+        cDao.update(updated)
+        val reloaded = cDao.getAll().first { it.id == id1 }
+        assertEquals(1_500, reloaded.durationSeconds)
+        assertEquals(CardioIntensity.MODERATE, reloaded.intensity)
+        assertEquals("แก้แล้ว", reloaded.note)
+
+        cDao.deleteById(id2)
+        assertEquals(listOf(id1), cDao.observeAll().first().map { it.id })
+    }
+
+    @Test
+    fun sessionDao_observeSessionSpans() = runBlocking {
+        val eDao = db.exerciseDao()
+        val sDao = db.sessionDao()
+        val exId = eDao.insert(exercise("Squat", MuscleGroup.QUADS))
+
+        // รอบที่จบแล้ว มี 2 เซ็ต -> lastSetAt = MAX(loggedAt)
+        val s1 = sDao.insertSession(WorkoutSession(routineId = null, startedAt = 1_000L, endedAt = 5_000L))
+        sDao.insertSet(SetLog(sessionId = s1, exerciseId = exId, setOrder = 1, weightKg = 80.0, reps = 8, loggedAt = 2_000L))
+        sDao.insertSet(SetLog(sessionId = s1, exerciseId = exId, setOrder = 2, weightKg = 80.0, reps = 8, loggedAt = 3_500L))
+
+        // รอบที่จบแล้ว ไม่มีเซ็ต -> lastSetAt = null
+        val s2 = sDao.insertSession(WorkoutSession(routineId = null, startedAt = 6_000L, endedAt = 7_000L))
+
+        // รอบที่ยังไม่จบ -> ต้องไม่รวมในผลลัพธ์
+        val s3 = sDao.insertSession(WorkoutSession(routineId = null, startedAt = 8_000L, endedAt = null))
+        sDao.insertSet(SetLog(sessionId = s3, exerciseId = exId, setOrder = 1, weightKg = 90.0, reps = 5, loggedAt = 8_500L))
+
+        val spans = sDao.observeSessionSpans().first()
+        assertEquals(
+            listOf(
+                SessionSpan(sessionId = s1, startedAt = 1_000L, endedAt = 5_000L, lastSetAt = 3_500L),
+                SessionSpan(sessionId = s2, startedAt = 6_000L, endedAt = 7_000L, lastSetAt = null),
+            ),
+            spans,
+        )
+    }
+
+    @Test
+    fun backupManager_restoreWithoutCardioPreservesExistingCardioAndNonNullReplacesWithIds() = runBlocking {
+        val eDao = db.exerciseDao()
+        val cDao = db.cardioDao()
+        eDao.insert(exercise("Bench Press"))
+
+        // ไฟล์สำรองเวอร์ชันเก่า (cardioLogs = null)
+        val legacyBackup = BackupManager.export(db, appVersion = "1.14.0", nowMillis = 1_000L)
+            .copy(cardioLogs = null)
+
+        val existingId = cDao.insert(
+            CardioLog(
+                type = CardioType.BIKE,
+                startedAt = 10_000L,
+                durationSeconds = 1_800,
+                intensity = CardioIntensity.MODERATE,
+                note = "ของเดิม",
+                loggedAt = 11_000L,
+            )
+        )
+
+        // กู้คืนไฟล์เก่า -> คาร์ดิโอเดิมในเครื่องต้องยังอยู่
+        BackupManager.restore(db, legacyBackup)
+        val preserved = cDao.getAll()
+        assertEquals(1, preserved.size)
+        assertEquals(existingId, preserved.single().id)
+        assertEquals("ของเดิม", preserved.single().note)
+
+        // กู้คืนไฟล์ใหม่ที่มี cardioLogs -> แทนที่ของเดิมพร้อมเก็บ id เดิมไว้
+        val replacement = CardioLog(
+            id = 42L,
+            type = CardioType.ROWING,
+            startedAt = 20_000L,
+            durationSeconds = 1_200,
+            intensity = CardioIntensity.HARD,
+            loggedAt = 21_000L,
+        )
+        BackupManager.restore(db, legacyBackup.copy(cardioLogs = listOf(replacement)))
+        assertEquals(listOf(replacement), cDao.getAll())
+    }
 }

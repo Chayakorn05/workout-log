@@ -49,6 +49,13 @@ private val WorkoutDarkColors = darkColorScheme(
     error = Color(0xFFFF8A80),
 )
 
+/** สีประจำคาร์ดิโอ (ฟ้า) แยกจากเวท (เขียว) และ deload (teal) */
+object CardioColors {
+    val Main = Color(0xFF6CB8FF)
+    val OnMain = Color(0xFF04213A)
+    val Container = Color(0xFF17344E)
+}
+
 private val base = Typography()
 
 /** ขยายตัวอักษรขึ้นจากค่าปกติประมาณ 10–15% และใช้ tabular figures กับสไตล์หัวข้อ/ตัวเลขเด่น */

@@ -9,4 +9,16 @@ class Converters {
 
     @TypeConverter
     fun stringToMuscleGroup(value: String?): MuscleGroup? = value?.let { MuscleGroup.valueOf(it) }
+
+    @TypeConverter
+    fun cardioTypeToString(type: CardioType?): String? = type?.name
+
+    @TypeConverter
+    fun stringToCardioType(value: String?): CardioType? = value?.let { CardioType.valueOf(it) }
+
+    @TypeConverter
+    fun cardioIntensityToString(intensity: CardioIntensity?): String? = intensity?.name
+
+    @TypeConverter
+    fun stringToCardioIntensity(value: String?): CardioIntensity? = value?.let { CardioIntensity.valueOf(it) }
 }

@@ -156,3 +156,21 @@ data class BodyWeightLog(
     val weightKg: Double,
     val loggedAt: Long = System.currentTimeMillis(),
 )
+
+/** บันทึกกิจกรรมคาร์ดิโอ 1 ครั้ง */
+@Entity(
+    tableName = "cardio_logs",
+    indices = [Index("startedAt")],
+)
+data class CardioLog(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val type: CardioType,
+    val startedAt: Long,
+    val durationSeconds: Int,
+    val intensity: CardioIntensity,
+    val distanceKm: Double? = null,
+    val avgHeartRate: Int? = null,
+    val machineKcal: Int? = null,
+    val note: String = "",
+    val loggedAt: Long = System.currentTimeMillis(),
+)

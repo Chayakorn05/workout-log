@@ -350,6 +350,69 @@ class MigrationTest {
     }
 
     @Test
+    fun migrate8To9_addsCardioTableAndKeepsData() {
+        helper.createDatabase(dbName, 8).apply {
+            execSQL("INSERT INTO routines (id, name, description, isActive, createdAt, rotationOrder) VALUES (1, 'Full Body', '', 1, 100, NULL)")
+            execSQL(
+                "INSERT INTO exercises (id, name, targetMuscle, primaryGroup, secondaryGroup, equipment, " +
+                    "defaultIncrementKg, defaultRestSeconds, formNotes, isArchived) " +
+                    "VALUES (1, 'RDL', 'Hamstrings', 'HAMSTRINGS', 'GLUTES', 'Barbell', 5.0, 150, '', 0)"
+            )
+            execSQL(
+                "INSERT INTO routine_exercises (id, routineId, exerciseId, position, targetSets, minReps, maxReps, " +
+                    "targetRir, restSeconds, incrementKgOverride) VALUES (1, 1, 1, 1, 2, 6, 8, 2.0, 150, NULL)"
+            )
+            execSQL("INSERT INTO workout_sessions (id, routineId, startedAt, endedAt, notes, isDeload) VALUES (1, 1, 1000, 2000, 'ok', 1)")
+            execSQL(
+                "INSERT INTO set_logs (id, sessionId, exerciseId, setOrder, isWarmup, weightKg, reps, rir, note, loggedAt) " +
+                    "VALUES (1, 1, 1, 1, 0, 80.0, 8, 2.0, '', 1500)"
+            )
+            execSQL("INSERT INTO body_weight_logs (epochDay, weightKg, loggedAt) VALUES (20000, 72.4, 5000)")
+            close()
+        }
+
+        val db = helper.runMigrationsAndValidate(
+            dbName,
+            9,
+            true,
+            AppDatabase.MIGRATION_4_5,
+            AppDatabase.MIGRATION_5_6,
+        )
+        db.query("SELECT notes, isDeload FROM workout_sessions WHERE id = 1").use {
+            assertTrue(it.moveToFirst())
+            assertEquals("ok", it.getString(0))
+            assertEquals(1, it.getInt(1))
+        }
+        db.query("SELECT weightKg, reps FROM set_logs WHERE id = 1").use {
+            assertTrue(it.moveToFirst())
+            assertEquals(80.0, it.getDouble(0), 0.0)
+            assertEquals(8, it.getInt(1))
+        }
+        db.query("SELECT epochDay, weightKg FROM body_weight_logs WHERE epochDay = 20000").use {
+            assertTrue(it.moveToFirst())
+            assertEquals(20000L, it.getLong(0))
+            assertEquals(72.4, it.getDouble(1), 0.0)
+        }
+
+        // ทดสอบตารางใหม่ cardio_logs
+        db.execSQL(
+            "INSERT INTO cardio_logs (type, startedAt, durationSeconds, intensity, distanceKm, avgHeartRate, machineKcal, note, loggedAt) " +
+                "VALUES ('TREADMILL', 10000, 1800, 'MODERATE', 4.5, 145, 290, 'zone 2', 12000)"
+        )
+        db.query("SELECT type, durationSeconds, intensity, distanceKm, avgHeartRate, machineKcal, note FROM cardio_logs").use {
+            assertTrue(it.moveToFirst())
+            assertEquals("TREADMILL", it.getString(0))
+            assertEquals(1800, it.getInt(1))
+            assertEquals("MODERATE", it.getString(2))
+            assertEquals(4.5, it.getDouble(3), 0.0)
+            assertEquals(145, it.getInt(4))
+            assertEquals(290, it.getInt(5))
+            assertEquals("zone 2", it.getString(6))
+        }
+        db.close()
+    }
+
+    @Test
     fun roomOpensMigratedDatabase_andDraftsWork() = runBlocking {
         helper.createDatabase(dbName, 2).apply {
             execSQL("INSERT INTO routines (id, name, description, isActive, createdAt) VALUES (1, 'Full Body', '', 1, 0)")
@@ -379,6 +442,18 @@ class MigrationTest {
         val weights = bwDao.getAll()
         assertEquals(1, weights.size)
         assertEquals(72.1, weights.single().weightKg, 0.0)
+
+        val cardioDao = room.cardioDao()
+        cardioDao.insert(
+            CardioLog(
+                type = CardioType.WALK,
+                startedAt = 3000L,
+                durationSeconds = 1800,
+                intensity = CardioIntensity.LIGHT,
+                loggedAt = 4000L,
+            )
+        )
+        assertEquals(1, cardioDao.getAll().size)
         room.close()
     }
 }

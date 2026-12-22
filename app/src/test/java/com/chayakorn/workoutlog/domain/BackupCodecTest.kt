@@ -1,6 +1,9 @@
 package com.chayakorn.workoutlog.domain
 
 import com.chayakorn.workoutlog.data.BodyWeightLog
+import com.chayakorn.workoutlog.data.CardioIntensity
+import com.chayakorn.workoutlog.data.CardioLog
+import com.chayakorn.workoutlog.data.CardioType
 import com.chayakorn.workoutlog.data.Exercise
 import com.chayakorn.workoutlog.data.MuscleGroup
 import com.chayakorn.workoutlog.data.Routine
@@ -349,5 +352,133 @@ class BackupCodecTest {
             assertEquals(BackupDeload(null, null), decoded!!.settings!!.deload)
             assertEquals(original.setLogs, decoded.setLogs)
         }
+    }
+
+    @Test
+    fun `round-trips cardioLogs and omits field when null`() {
+        val withoutCardio = sampleBackup()
+        val legacyJson = BackupCodec.encode(withoutCardio)
+        assertTrue(!legacyJson.contains("\"cardioLogs\""))
+        val (legacyDecoded, legacyErr) = BackupCodec.decode(legacyJson)
+        assertNull(legacyErr)
+        assertNull(legacyDecoded!!.cardioLogs)
+
+        val withCardio = sampleBackup().copy(
+            cardioLogs = listOf(
+                CardioLog(
+                    id = 5,
+                    type = CardioType.TREADMILL,
+                    startedAt = 10_000L,
+                    durationSeconds = 1_800,
+                    intensity = CardioIntensity.MODERATE,
+                    distanceKm = 4.2,
+                    avgHeartRate = 142,
+                    machineKcal = 280,
+                    note = "เดินชัน \"8%\"",
+                    loggedAt = 12_000L,
+                ),
+                CardioLog(
+                    id = 9,
+                    type = CardioType.BIKE,
+                    startedAt = 20_000L,
+                    durationSeconds = 900,
+                    intensity = CardioIntensity.LIGHT,
+                    distanceKm = null,
+                    avgHeartRate = null,
+                    machineKcal = null,
+                    note = "",
+                    loggedAt = 21_000L,
+                ),
+            ),
+        )
+        val json = BackupCodec.encode(withCardio)
+        assertTrue(json.contains("\"cardioLogs\""))
+        val (decoded, err) = BackupCodec.decode(json)
+        assertNull(err)
+        assertEquals(withCardio, decoded)
+
+        // รายการว่างยังต้อง decode เป็น emptyList (ไม่ใช่ null) เพื่อแยกจากไฟล์เก่า
+        val emptyCardio = sampleBackup().copy(cardioLogs = emptyList())
+        val (emptyDecoded, emptyErr) = BackupCodec.decode(BackupCodec.encode(emptyCardio))
+        assertNull(emptyErr)
+        assertEquals(emptyList<CardioLog>(), emptyDecoded!!.cardioLogs)
+    }
+
+    @Test
+    fun `maps unknown cardio enums to OTHER and MODERATE and rejects non-positive duration`() {
+        val withCardio = sampleBackup().copy(
+            cardioLogs = listOf(
+                CardioLog(
+                    id = 1,
+                    type = CardioType.RUN,
+                    startedAt = 10_000L,
+                    durationSeconds = 1_200,
+                    intensity = CardioIntensity.HARD,
+                    loggedAt = 11_000L,
+                ),
+            ),
+        )
+        val unknownEnumJson = BackupCodec.encode(withCardio)
+            .replace("\"RUN\"", "\"SWIMMING\"")
+            .replace("\"HARD\"", "\"EXTREME\"")
+        val (decoded, err) = BackupCodec.decode(unknownEnumJson)
+        assertNull(err)
+        val log = decoded!!.cardioLogs!!.single()
+        assertEquals(CardioType.OTHER, log.type)
+        assertEquals(CardioIntensity.MODERATE, log.intensity)
+
+        val zeroDuration = withCardio.copy(
+            cardioLogs = listOf(withCardio.cardioLogs!!.single().copy(durationSeconds = 0)),
+        )
+        assertNull(BackupCodec.decode(BackupCodec.encode(zeroDuration)).first)
+
+        val duplicateIds = withCardio.copy(
+            cardioLogs = listOf(
+                withCardio.cardioLogs!!.single(),
+                withCardio.cardioLogs!!.single().copy(startedAt = 20_000L),
+            ),
+        )
+        assertNull(BackupCodec.decode(BackupCodec.encode(duplicateIds)).first)
+    }
+
+    @Test
+    fun `round-trips cardio goal and profile settings and drops out-of-range values silently`() {
+        val original = sampleBackup().copy(
+            settings = BackupSettings(
+                goalWeightKg = 70.0,
+                weeklyGoal = 4,
+                weeklyCardioGoalMinutes = 180,
+                profile = BackupProfile(heightCm = 175, birthYear = 1995, sex = Sex.MALE.name),
+            ),
+        )
+        val (decoded, err) = BackupCodec.decode(BackupCodec.encode(original))
+        assertNull(err)
+        assertEquals(original, decoded)
+
+        // weeklyCardioGoalMinutes = 0 (ปิดเป้า) และ profile ที่เป็น null ทั้งหมดต้อง round-trip ได้
+        val disabled = sampleBackup().copy(
+            settings = BackupSettings(
+                goalWeightKg = null,
+                weeklyCardioGoalMinutes = 0,
+                profile = BackupProfile(heightCm = null, birthYear = null, sex = null),
+            ),
+        )
+        val (disabledDecoded, disabledErr) = BackupCodec.decode(BackupCodec.encode(disabled))
+        assertNull(disabledErr)
+        assertEquals(disabled, disabledDecoded)
+
+        // ค่าเกินช่วงหรือเพศไม่รู้จักให้ทิ้งเงียบๆ ไม่ปฏิเสธทั้งไฟล์
+        val outOfRange = sampleBackup().copy(
+            settings = BackupSettings(
+                goalWeightKg = 70.0,
+                weeklyCardioGoalMinutes = 1_500,
+                profile = BackupProfile(heightCm = 90, birthYear = 1850, sex = "OTHER"),
+            ),
+        )
+        val (sanitized, sanitizedErr) = BackupCodec.decode(BackupCodec.encode(outOfRange))
+        assertNull(sanitizedErr)
+        assertNull(sanitized!!.settings!!.weeklyCardioGoalMinutes)
+        assertEquals(BackupProfile(null, null, null), sanitized.settings!!.profile)
+        assertEquals(outOfRange.setLogs, sanitized.setLogs)
     }
 }

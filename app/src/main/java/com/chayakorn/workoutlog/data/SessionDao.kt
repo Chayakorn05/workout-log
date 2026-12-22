@@ -9,6 +9,14 @@ import androidx.room.Query
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
+/** ช่วงเวลาของรอบซ้อมที่จบแล้ว พร้อมเวลาเซ็ตสุดท้าย (ใช้ประมาณแคลอรีเวทเทรนนิง) */
+data class SessionSpan(
+    val sessionId: Long,
+    val startedAt: Long,
+    val endedAt: Long,
+    val lastSetAt: Long?,
+)
+
 /** ประวัติการเล่นจริง: รอบการซ้อมและเซ็ต */
 @Dao
 interface SessionDao {
@@ -98,6 +106,19 @@ interface SessionDao {
 
     @Query("SELECT COUNT(*) FROM workout_sessions WHERE endedAt IS NOT NULL AND startedAt >= :from AND startedAt < :to")
     fun observeFinishedSessionCount(from: Long, to: Long): Flow<Int>
+
+    /** ช่วงเวลาของรอบซ้อมที่จบแล้ว พร้อมเวลาเซ็ตสุดท้ายของแต่ละรอบ */
+    @Query(
+        """
+        SELECT ws.id AS sessionId, ws.startedAt AS startedAt, ws.endedAt AS endedAt, MAX(s.loggedAt) AS lastSetAt
+        FROM workout_sessions ws
+        LEFT JOIN set_logs s ON s.sessionId = ws.id
+        WHERE ws.endedAt IS NOT NULL
+        GROUP BY ws.id
+        ORDER BY ws.startedAt ASC
+        """
+    )
+    fun observeSessionSpans(): Flow<List<SessionSpan>>
 
     // ---------- ค่าที่กรอกค้างไว้ (draft) ----------
 

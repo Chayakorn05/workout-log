@@ -2,6 +2,7 @@ package com.chayakorn.workoutlog.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.chayakorn.workoutlog.domain.Sex
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -87,13 +88,100 @@ class AppPrefs(context: Context) {
     fun observeDeloadSnoozeUntilEpochDay(): Flow<Long?> =
         observeNullableLong(KEY_DELOAD_SNOOZE_UNTIL_EPOCH_DAY) { deloadSnoozeUntilEpochDay }
 
+    /** เป้าหมายคาร์ดิโอรายสัปดาห์เป็นนาที (0..1000, ค่าเริ่มต้น: 150, 0 = ปิด) */
+    var weeklyCardioGoalMinutes: Int
+        get() = prefs.getInt(KEY_WEEKLY_CARDIO_GOAL_MINUTES, DEFAULT_WEEKLY_CARDIO_GOAL_MINUTES)
+            .coerceIn(MIN_WEEKLY_CARDIO_GOAL_MINUTES, MAX_WEEKLY_CARDIO_GOAL_MINUTES)
+        set(value) = prefs.edit()
+            .putInt(
+                KEY_WEEKLY_CARDIO_GOAL_MINUTES,
+                value.coerceIn(MIN_WEEKLY_CARDIO_GOAL_MINUTES, MAX_WEEKLY_CARDIO_GOAL_MINUTES),
+            )
+            .apply()
+
+    fun observeWeeklyCardioGoalMinutes(): Flow<Int> =
+        observeKey(KEY_WEEKLY_CARDIO_GOAL_MINUTES) { weeklyCardioGoalMinutes }
+
+    /** ส่วนสูงเป็นเซนติเมตร (100..250, null = ยังไม่ระบุ) */
+    var heightCm: Int?
+        get() = if (prefs.contains(KEY_HEIGHT_CM)) {
+            prefs.getInt(KEY_HEIGHT_CM, 0).takeIf { it in MIN_HEIGHT_CM..MAX_HEIGHT_CM }
+        } else {
+            null
+        }
+        set(value) {
+            val editor = prefs.edit()
+            if (value == null) {
+                editor.remove(KEY_HEIGHT_CM)
+            } else {
+                editor.putInt(KEY_HEIGHT_CM, value.coerceIn(MIN_HEIGHT_CM, MAX_HEIGHT_CM))
+            }
+            editor.apply()
+        }
+
+    fun observeHeightCm(): Flow<Int?> = observeKey(KEY_HEIGHT_CM) { heightCm }
+
+    /** ปีเกิด ค.ศ. (1900..2100, null = ยังไม่ระบุ) */
+    var birthYear: Int?
+        get() = if (prefs.contains(KEY_BIRTH_YEAR)) {
+            prefs.getInt(KEY_BIRTH_YEAR, 0).takeIf { it in MIN_BIRTH_YEAR..MAX_BIRTH_YEAR }
+        } else {
+            null
+        }
+        set(value) {
+            val editor = prefs.edit()
+            if (value == null) {
+                editor.remove(KEY_BIRTH_YEAR)
+            } else {
+                editor.putInt(KEY_BIRTH_YEAR, value.coerceIn(MIN_BIRTH_YEAR, MAX_BIRTH_YEAR))
+            }
+            editor.apply()
+        }
+
+    fun observeBirthYear(): Flow<Int?> = observeKey(KEY_BIRTH_YEAR) { birthYear }
+
+    /** เพศสำหรับคำนวณ BMR (null = ยังไม่ระบุ) */
+    var sex: Sex?
+        get() = prefs.getString(KEY_SEX, null)?.let { runCatching { Sex.valueOf(it) }.getOrNull() }
+        set(value) = putOrRemoveString(KEY_SEX, value?.name)
+
+    fun observeSex(): Flow<Sex?> = observeKey(KEY_SEX) { sex }
+
+    /** เวลาเริ่มจับเวลาคาร์ดิโอ (epoch millis, อยู่รอดเมื่อแอปถูกปิด; ไม่ต้องสำรอง) */
+    var cardioTimerStartedAt: Long?
+        get() = if (prefs.contains(KEY_CARDIO_TIMER_STARTED_AT)) {
+            prefs.getLong(KEY_CARDIO_TIMER_STARTED_AT, 0L)
+        } else {
+            null
+        }
+        set(value) = putOrRemoveLong(KEY_CARDIO_TIMER_STARTED_AT, value)
+
+    fun observeCardioTimerStartedAt(): Flow<Long?> =
+        observeNullableLong(KEY_CARDIO_TIMER_STARTED_AT) { cardioTimerStartedAt }
+
+    /** ประเภทคาร์ดิโอที่กำลังจับเวลาอยู่ */
+    var cardioTimerType: CardioType?
+        get() = prefs.getString(KEY_CARDIO_TIMER_TYPE, null)?.let { runCatching { CardioType.valueOf(it) }.getOrNull() }
+        set(value) = putOrRemoveString(KEY_CARDIO_TIMER_TYPE, value?.name)
+
+    fun observeCardioTimerType(): Flow<CardioType?> = observeKey(KEY_CARDIO_TIMER_TYPE) { cardioTimerType }
+
     private fun putOrRemoveLong(key: String, value: Long?) {
         val editor = prefs.edit()
         if (value == null) editor.remove(key) else editor.putLong(key, value)
         editor.apply()
     }
 
-    private fun observeNullableLong(targetKey: String, read: () -> Long?): Flow<Long?> = callbackFlow {
+    private fun putOrRemoveString(key: String, value: String?) {
+        val editor = prefs.edit()
+        if (value == null) editor.remove(key) else editor.putString(key, value)
+        editor.apply()
+    }
+
+    private fun observeNullableLong(targetKey: String, read: () -> Long?): Flow<Long?> =
+        observeKey(targetKey, read)
+
+    private fun <T> observeKey(targetKey: String, read: () -> T): Flow<T> = callbackFlow {
         trySend(read())
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             if (key == targetKey || key == null) {
@@ -110,10 +198,23 @@ class AppPrefs(context: Context) {
         const val MAX_WEEKLY_GOAL = 7
         const val MIN_GOAL_WEIGHT_KG = 20.0
         const val MAX_GOAL_WEIGHT_KG = 400.0
+        const val DEFAULT_WEEKLY_CARDIO_GOAL_MINUTES = 150
+        const val MIN_WEEKLY_CARDIO_GOAL_MINUTES = 0
+        const val MAX_WEEKLY_CARDIO_GOAL_MINUTES = 1000
+        const val MIN_HEIGHT_CM = 100
+        const val MAX_HEIGHT_CM = 250
+        const val MIN_BIRTH_YEAR = 1900
+        const val MAX_BIRTH_YEAR = 2100
         private const val KEY_WEEKLY_GOAL = "weeklyGoal"
         private const val KEY_FOCUS_WORKOUT_MODE = "focusWorkoutMode"
         private const val KEY_GOAL_WEIGHT_KG = "goalWeightKg"
         private const val KEY_DELOAD_START_EPOCH_DAY = "deloadStartEpochDay"
         private const val KEY_DELOAD_SNOOZE_UNTIL_EPOCH_DAY = "deloadSnoozeUntilEpochDay"
+        private const val KEY_WEEKLY_CARDIO_GOAL_MINUTES = "weeklyCardioGoalMinutes"
+        private const val KEY_HEIGHT_CM = "heightCm"
+        private const val KEY_BIRTH_YEAR = "birthYear"
+        private const val KEY_SEX = "sex"
+        private const val KEY_CARDIO_TIMER_STARTED_AT = "cardioTimerStartedAt"
+        private const val KEY_CARDIO_TIMER_TYPE = "cardioTimerType"
     }
 }
