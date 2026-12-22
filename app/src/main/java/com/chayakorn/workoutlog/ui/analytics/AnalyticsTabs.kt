@@ -88,6 +88,7 @@ enum class AnalyticsTab(val label: String) {
     VOLUME("Volume"),
     MUSCLES("กล้ามเนื้อ"),
     BODY_WEIGHT("น้ำหนักตัว"),
+    ENERGY("แคลอรี"),
 }
 
 /** แถบเลือกแท็บแบบเลื่อนแนวนอนได้ (ไม่ตัดคำบนหน้าจอแคบ) */

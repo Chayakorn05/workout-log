@@ -5,15 +5,18 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import com.chayakorn.workoutlog.data.AppDatabase
+import com.chayakorn.workoutlog.data.CardioLog
 import com.chayakorn.workoutlog.data.SessionListItem
 import com.chayakorn.workoutlog.data.SetLog
 import com.chayakorn.workoutlog.data.WorkoutSession
 import com.chayakorn.workoutlog.domain.Calendar
+import com.chayakorn.workoutlog.domain.Energy
 import com.chayakorn.workoutlog.domain.HistoryGrouping
 import com.chayakorn.workoutlog.domain.MonthGroup
 import com.chayakorn.workoutlog.domain.SessionPrs
 import com.chayakorn.workoutlog.domain.SetEditForm
 import com.chayakorn.workoutlog.domain.WorkoutMath
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -24,25 +27,88 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.ZoneId
+import kotlin.math.roundToInt
 
-/** แท็บ History: รายการรอบซ้อม จัดกลุ่มตามเดือน + ข้อมูลปฏิทินและสัปดาห์ซ้อมต่อเนื่อง */
+/** รายการประวัติ 1 รายการ (ซ้อมเวท หรือ คาร์ดิโอ) */
+sealed interface HistoryEntry {
+    val startedAt: Long
+
+    data class Strength(val item: SessionListItem, val kcal: Int? = null) : HistoryEntry {
+        override val startedAt: Long get() = item.session.startedAt
+    }
+
+    data class Cardio(
+        val log: CardioLog,
+        val kcal: Int?,
+        val bodyWeightKg: Double? = null,
+    ) : HistoryEntry {
+        override val startedAt: Long get() = log.startedAt
+    }
+}
+
+/** แท็บ History: รวมรอบซ้อมเวทและคาร์ดิโอ จัดกลุ่มตามเดือน + ข้อมูลปฏิทินและสัปดาห์ซ้อมต่อเนื่อง */
 class HistoryViewModel(app: Application) : AndroidViewModel(app) {
-    private val sessionDao = AppDatabase.get(app).sessionDao()
+    private val db = AppDatabase.get(app)
+    private val sessionDao = db.sessionDao()
+    private val cardioDao = db.cardioDao()
+    private val bodyWeightDao = db.bodyWeightDao()
     private val nowTrigger = MutableStateFlow(System.currentTimeMillis())
 
-    val sessions: StateFlow<List<SessionListItem>?> = sessionDao.observeHistory()
+    val entries: StateFlow<List<HistoryEntry>?> = combine(
+        sessionDao.observeHistory(),
+        cardioDao.observeAll(),
+        bodyWeightDao.observeAll(),
+        sessionDao.observeSessionSpans(),
+    ) { sessions, cardios, weights, spans ->
+        val zone = ZoneId.systemDefault()
+        val spanById = spans.associateBy { it.sessionId }
+        val strengthEntries = sessions.map { item ->
+            val epochDay = Instant.ofEpochMilli(item.session.startedAt).atZone(zone).toLocalDate().toEpochDay()
+            val kcal = spanById[item.session.id]?.let { span ->
+                Energy.weightOn(epochDay, weights)?.let { weight ->
+                    Energy.netKcal(Energy.WEIGHT_TRAINING_MET, weight, Energy.sessionDurationMillis(span)).roundToInt()
+                }
+            }
+            HistoryEntry.Strength(item, kcal)
+        }
+        val cardioEntries = cardios.map { log ->
+            val epochDay = Instant.ofEpochMilli(log.startedAt).atZone(zone).toLocalDate().toEpochDay()
+            val dayWeight = Energy.weightOn(epochDay, weights)
+            val kcal = Energy.cardioKcal(log, dayWeight)?.roundToInt()
+            HistoryEntry.Cardio(log = log, kcal = kcal, bodyWeightKg = dayWeight)
+        }
+        (strengthEntries + cardioEntries).sortedByDescending { it.startedAt }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val groups: StateFlow<List<MonthGroup<HistoryEntry>>?> = entries
+        .map { list -> list?.let { HistoryGrouping.byMonth(it) { entry -> entry.startedAt } } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    val groups: StateFlow<List<MonthGroup<SessionListItem>>?> = sessions
-        .map { list -> list?.let { HistoryGrouping.byMonth(it) { item -> item.session.startedAt } } }
+    val latestBodyWeightKg: StateFlow<Double?> = bodyWeightDao.observeAll()
+        .map { weights -> weights.maxByOrNull { it.epochDay }?.weightKg }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    /** นับเฉพาะรอบซ้อมเวท */
     val weeklyStreak: StateFlow<Int> = combine(sessionDao.observeFinishedSessions(), nowTrigger) { list, now ->
         Calendar.weeklyStreak(list.map { it.startedAt }, nowMillis = now)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
     fun refreshNow() {
         nowTrigger.value = System.currentTimeMillis()
+    }
+
+    fun updateCardio(log: CardioLog) {
+        viewModelScope.launch(Dispatchers.IO) {
+            cardioDao.update(log)
+        }
+    }
+
+    fun deleteCardio(id: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            cardioDao.deleteById(id)
+        }
     }
 }
 

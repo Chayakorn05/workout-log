@@ -36,16 +36,20 @@ import androidx.compose.material.icons.automirrored.outlined.TrendingUp
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.LocalFireDepartment
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -55,6 +59,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -77,6 +82,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.chayakorn.workoutlog.data.AppPrefs
+import com.chayakorn.workoutlog.data.CardioType
 import com.chayakorn.workoutlog.domain.Analytics
 import com.chayakorn.workoutlog.domain.BodyWeightInput
 import com.chayakorn.workoutlog.domain.BodyWeightStats
@@ -86,19 +92,27 @@ import com.chayakorn.workoutlog.domain.LatestPr
 import com.chayakorn.workoutlog.domain.MovingAveragePoint
 import com.chayakorn.workoutlog.domain.ProgressionAlert
 import com.chayakorn.workoutlog.domain.RoutineRotation
+import com.chayakorn.workoutlog.domain.Sex
 import com.chayakorn.workoutlog.domain.WeekVolume
 import com.chayakorn.workoutlog.domain.WeekDayStatus
+import com.chayakorn.workoutlog.ui.cardio.CardioLogSheet
+import com.chayakorn.workoutlog.ui.cardio.CardioPrefill
 import com.chayakorn.workoutlog.ui.common.AnimatedNumberText
 import com.chayakorn.workoutlog.ui.common.ConfirmDialog
 import com.chayakorn.workoutlog.ui.common.ScreenHeader
 import com.chayakorn.workoutlog.ui.common.ThaiDates
 import com.chayakorn.workoutlog.ui.common.WorkoutCard
 import com.chayakorn.workoutlog.ui.common.rememberReducedMotion
+import com.chayakorn.workoutlog.ui.theme.CardioColors
 import com.chayakorn.workoutlog.ui.theme.Dimens
 import com.chayakorn.workoutlog.ui.theme.tabular
+import kotlinx.coroutines.delay
+import java.time.LocalDate
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 private val FALLBACK_DAY_LABELS = listOf("จ", "อ", "พ", "พฤ", "ศ", "ส", "อา")
+private val CARDIO_GOAL_OPTIONS = listOf(0, 60, 90, 120, 150, 200, 300)
 private val BentoCardMinHeight = 148.dp
 
 /** หน้า Home แบบ Bento Dashboard (requirement ข้อ 3.1) */
@@ -108,12 +122,18 @@ fun HomeScreen(
     onOpenAbout: () -> Unit,
     onOpenAnalytics: () -> Unit,
     onOpenBodyWeightAnalytics: () -> Unit = onOpenAnalytics,
+    onOpenEnergyAnalytics: () -> Unit = onOpenAnalytics,
     viewModel: HomeViewModel = viewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var goalDialogOpen by remember { mutableStateOf(false) }
     var weightDialogOpen by remember { mutableStateOf(false) }
     var endDeloadDialogOpen by remember { mutableStateOf(false) }
+    var cardioSheetOpen by remember { mutableStateOf(false) }
+    var cardioPrefill by remember { mutableStateOf<CardioPrefill?>(null) }
+    var cardioGoalDialogOpen by remember { mutableStateOf(false) }
+    var profileDialogOpen by remember { mutableStateOf(false) }
+    var cancelCardioTimerDialogOpen by remember { mutableStateOf(false) }
 
     LifecycleResumeEffect(Unit) {
         viewModel.refreshWeek()
@@ -145,6 +165,51 @@ fun HomeScreen(
             destructive = false,
             onConfirm = viewModel::endDeload,
             onDismiss = { endDeloadDialogOpen = false },
+        )
+    }
+
+    if (cardioGoalDialogOpen) {
+        CardioGoalDialog(
+            currentGoalMinutes = state.cardioGoalMinutes,
+            onConfirm = viewModel::setCardioGoal,
+            onDismiss = { cardioGoalDialogOpen = false },
+        )
+    }
+
+    if (profileDialogOpen) {
+        ProfileDialog(
+            initialHeightCm = state.heightCm,
+            initialBirthYear = state.birthYear,
+            initialSex = state.sex,
+            onSave = viewModel::saveProfile,
+            onDismiss = { profileDialogOpen = false },
+        )
+    }
+
+    if (cancelCardioTimerDialogOpen) {
+        ConfirmDialog(
+            title = "ทิ้งเวลาที่จับไว้?",
+            message = "เวลาคาร์ดิโอที่กำลังจับอยู่จะไม่ถูกบันทึก",
+            confirmLabel = "ทิ้งเวลา",
+            destructive = true,
+            onConfirm = viewModel::cancelCardioTimer,
+            onDismiss = { cancelCardioTimerDialogOpen = false },
+        )
+    }
+
+    if (cardioSheetOpen) {
+        val activePrefill = cardioPrefill
+        CardioLogSheet(
+            initial = null,
+            bodyWeightKg = state.latestBodyWeight?.weightKg,
+            onSave = { log -> viewModel.saveCardio(log, fromTimer = activePrefill != null) },
+            onDismiss = {
+                cardioSheetOpen = false
+                cardioPrefill = null
+            },
+            defaultType = state.lastCardioType,
+            prefill = activePrefill,
+            onStartTimer = if (activePrefill == null) viewModel::startCardioTimer else null,
         )
     }
 
@@ -197,6 +262,24 @@ fun HomeScreen(
                         onSnooze = viewModel::snoozeDeload,
                     )
                 }
+            }
+            item {
+                TodayEnergyCard(
+                    state = state,
+                    onOpenEnergyAnalytics = onOpenEnergyAnalytics,
+                    onOpenProfileDialog = { profileDialogOpen = true },
+                    onOpenWeightDialog = { weightDialogOpen = true },
+                    onOpenCardioGoalDialog = { cardioGoalDialogOpen = true },
+                    onOpenAddCardio = {
+                        cardioPrefill = null
+                        cardioSheetOpen = true
+                    },
+                    onFinishCardioTimer = { prefill ->
+                        cardioPrefill = prefill
+                        cardioSheetOpen = true
+                    },
+                    onRequestCancelCardioTimer = { cancelCardioTimerDialogOpen = true },
+                )
             }
             item {
                 BentoGrid(
@@ -651,6 +734,594 @@ private fun DeloadActiveCard(
             }
         }
     }
+}
+
+/** การ์ดสรุปพลังงานที่เผาผลาญวันนี้ (เวท + คาร์ดิโอ + BMR) และเป้าหมายคาร์ดิโอรายสัปดาห์ */
+@Composable
+private fun TodayEnergyCard(
+    state: HomeUiState,
+    onOpenEnergyAnalytics: () -> Unit,
+    onOpenProfileDialog: () -> Unit,
+    onOpenWeightDialog: () -> Unit,
+    onOpenCardioGoalDialog: () -> Unit,
+    onOpenAddCardio: () -> Unit,
+    onFinishCardioTimer: (CardioPrefill) -> Unit,
+    onRequestCancelCardioTimer: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val strengthInt = state.todayEnergy?.strengthKcal?.roundToInt() ?: 0
+    val cardioInt = state.todayEnergy?.cardioKcal?.roundToInt() ?: 0
+    val totalInt = strengthInt + cardioInt
+    // ออกกำลังแล้วแต่คำนวณไม่ได้เพราะไม่มีน้ำหนักตัว: แสดง "–" แทน 0 เพื่อไม่ให้เข้าใจผิด
+    val missingWeight = state.todayEnergy?.missingWeight == true
+    val unknownTotal = totalInt == 0 && missingWeight
+    fun part(kcal: Int) = if (kcal == 0 && missingWeight) "–" else Format.grouped(kcal.toLong())
+    val reducedMotion = rememberReducedMotion()
+
+    WorkoutCard(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            // ส่วนหัว + ตัวเลขหลัก + แถบสัดส่วน (แตะเพื่อเปิดกราฟพลังงาน)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    // มุมเล็กและเว้นขอบล่าง เพื่อไม่ให้ตัดจุดสีที่มุมการ์ด
+                    .clip(RoundedCornerShape(4.dp))
+                    .clickable(onClick = onOpenEnergyAnalytics)
+                    .padding(vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.LocalFireDepartment,
+                            contentDescription = null,
+                            tint = colors.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            "เผาผลาญวันนี้",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
+                    Text(
+                        "ดูกราฟ",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.primary,
+                    )
+                }
+
+                Row(verticalAlignment = Alignment.Bottom) {
+                    AnimatedNumberText(
+                        targetValue = totalInt,
+                        formatter = { value ->
+                            when {
+                                unknownTotal -> "–"
+                                value <= 0 -> "0"
+                                else -> "~${Format.grouped(value.toLong())}"
+                            }
+                        },
+                        style = MaterialTheme.typography.displaySmall.tabular(),
+                        color = colors.onSurface,
+                        maxLines = 1,
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        "kcal",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 6.dp),
+                    )
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (totalInt <= 0) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(8.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(colors.surfaceContainerHighest),
+                        )
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(8.dp)
+                                .clip(RoundedCornerShape(4.dp)),
+                        ) {
+                            if (strengthInt > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(strengthInt.toFloat())
+                                        .fillMaxHeight()
+                                        .background(colors.primary),
+                                )
+                            }
+                            if (cardioInt > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(cardioInt.toFloat())
+                                        .fillMaxHeight()
+                                        .background(CardioColors.Main),
+                                )
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.primary),
+                            )
+                            Text(
+                                "เวท ${part(strengthInt)}",
+                                style = MaterialTheme.typography.labelSmall.tabular(),
+                                color = colors.onSurfaceVariant,
+                            )
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                "คาร์ดิโอ ${part(cardioInt)}",
+                                style = MaterialTheme.typography.labelSmall.tabular(),
+                                color = colors.onSurfaceVariant,
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(CardioColors.Main),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // บรรทัดรวมทั้งวัน (BMR) หรือปุ่มตั้งค่าข้อมูลส่วนตัว/น้ำหนักตัว
+            val bmr = state.bmrKcal
+            when {
+                bmr != null -> {
+                    val totalAllDay = totalInt + bmr
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onOpenProfileDialog)
+                            .padding(vertical = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "รวมทั้งวัน ~${Format.grouped(totalAllDay.toLong())} kcal (BMR ~${Format.grouped(bmr.toLong())})",
+                            style = MaterialTheme.typography.bodySmall.tabular(),
+                            color = colors.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Icon(
+                            imageVector = Icons.Outlined.Edit,
+                            contentDescription = "แก้ไขข้อมูลส่วนตัว",
+                            tint = colors.onSurfaceVariant,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
+                }
+                state.latestBodyWeight != null -> {
+                    TextButton(
+                        onClick = onOpenProfileDialog,
+                        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
+                        modifier = Modifier.heightIn(min = 36.dp),
+                    ) {
+                        Text(
+                            "ใส่ส่วนสูงและอายุ เพื่อดูยอดทั้งวัน",
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+                }
+                else -> {
+                    TextButton(
+                        onClick = onOpenWeightDialog,
+                        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
+                        modifier = Modifier.heightIn(min = 36.dp),
+                    ) {
+                        Text(
+                            "บันทึกน้ำหนักตัว เพื่อประมาณแคลอรี",
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+                }
+            }
+
+            HorizontalDivider(color = colors.outlineVariant)
+
+            // คาร์ดิโอสัปดาห์นี้ + แถบความคืบหน้าฟ้า (แตะเพื่อตั้งเป้า)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(4.dp))
+                    .clickable(onClick = onOpenCardioGoalDialog)
+                    .padding(vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "คาร์ดิโอสัปดาห์นี้",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                    val goalReached = state.cardioGoalMinutes > 0 && state.cardioMinutesThisWeek >= state.cardioGoalMinutes
+                    val summaryText = if (state.cardioGoalMinutes > 0) {
+                        "${Format.grouped(state.cardioMinutesThisWeek.toLong())}/${Format.grouped(state.cardioGoalMinutes.toLong())} นาที"
+                    } else {
+                        "${Format.grouped(state.cardioMinutesThisWeek.toLong())} นาที"
+                    }
+                    Text(
+                        summaryText,
+                        style = MaterialTheme.typography.labelMedium.tabular(),
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (goalReached) CardioColors.Main else colors.onSurface,
+                    )
+                }
+
+                if (state.cardioGoalMinutes > 0) {
+                    val targetFraction = (state.cardioMinutesThisWeek.toFloat() / state.cardioGoalMinutes)
+                        .coerceIn(0f, 1f)
+                    val animatedFraction by animateFloatAsState(
+                        targetValue = targetFraction,
+                        animationSpec = if (reducedMotion) snap() else tween(durationMillis = 500, easing = FastOutSlowInEasing),
+                        label = "weeklyCardioProgress",
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(colors.surfaceContainerHighest),
+                    ) {
+                        if (animatedFraction > 0f) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(animatedFraction)
+                                    .fillMaxHeight()
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(CardioColors.Main),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // ปุ่ม "+ คาร์ดิโอ" หรือแถวจับเวลาที่กำลังเดินอยู่
+            val timerStartedAt = state.cardioTimerStartedAt
+            if (timerStartedAt == null) {
+                OutlinedButton(
+                    onClick = onOpenAddCardio,
+                    border = BorderStroke(1.dp, CardioColors.Main),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = CardioColors.Main),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp),
+                ) {
+                    Text("+ คาร์ดิโอ", style = MaterialTheme.typography.labelLarge)
+                }
+            } else {
+                val timerType = state.cardioTimerType ?: CardioType.TREADMILL
+                var nowMillis by remember(timerStartedAt) { mutableLongStateOf(System.currentTimeMillis()) }
+                LaunchedEffect(timerStartedAt) {
+                    while (true) {
+                        nowMillis = System.currentTimeMillis()
+                        delay(1_000L)
+                    }
+                }
+                val elapsedMillis = (nowMillis - timerStartedAt).coerceAtLeast(0L)
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = CardioColors.Container,
+                    border = BorderStroke(1.dp, CardioColors.Main.copy(alpha = 0.5f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "${timerType.displayName} · ${Format.duration(elapsedMillis)}",
+                            style = MaterialTheme.typography.bodyMedium.tabular(),
+                            fontWeight = FontWeight.SemiBold,
+                            color = CardioColors.Main,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Button(
+                            onClick = {
+                                val elapsedSeconds = ((System.currentTimeMillis() - timerStartedAt) / 1_000L)
+                                    .toInt()
+                                    .coerceAtLeast(60)
+                                onFinishCardioTimer(
+                                    CardioPrefill(
+                                        type = timerType,
+                                        startedAt = timerStartedAt,
+                                        durationSeconds = elapsedSeconds,
+                                    )
+                                )
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = CardioColors.Main,
+                                contentColor = CardioColors.OnMain,
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                            modifier = Modifier.heightIn(min = 40.dp),
+                        ) {
+                            Text("จบ", style = MaterialTheme.typography.labelMedium)
+                        }
+                        TextButton(
+                            onClick = onRequestCancelCardioTimer,
+                            colors = ButtonDefaults.textButtonColors(contentColor = colors.onSurfaceVariant),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                            modifier = Modifier.heightIn(min = 40.dp),
+                        ) {
+                            Text("ยกเลิก", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** กล่องโต้ตอบตั้งเป้าหมายนาทีคาร์ดิโอต่อสัปดาห์ (0 = ปิด) */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CardioGoalDialog(
+    currentGoalMinutes: Int,
+    onConfirm: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var selected by remember(currentGoalMinutes) { mutableIntStateOf(currentGoalMinutes) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("เป้าคาร์ดิโอต่อสัปดาห์") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    "เลือกจำนวนนาทีคาร์ดิโอที่ตั้งเป้าในแต่ละสัปดาห์",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    CARDIO_GOAL_OPTIONS.forEach { minutes ->
+                        FilterChip(
+                            selected = selected == minutes,
+                            onClick = { selected = minutes },
+                            label = {
+                                Text(
+                                    if (minutes == 0) "ปิด" else "$minutes นาที",
+                                    style = MaterialTheme.typography.labelLarge.tabular(),
+                                )
+                            },
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(selected); onDismiss() }) {
+                Text("บันทึก")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("ยกเลิก")
+            }
+        },
+    )
+}
+
+/** กล่องโต้ตอบข้อมูลส่วนตัวสำหรับคำนวณ BMR (ส่วนสูง, ปีเกิด ค.ศ./พ.ศ., เพศ) */
+@Composable
+private fun ProfileDialog(
+    initialHeightCm: Int?,
+    initialBirthYear: Int?,
+    initialSex: Sex?,
+    onSave: (heightCm: Int?, birthYear: Int?, sex: Sex?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    var heightText by remember(initialHeightCm) { mutableStateOf(initialHeightCm?.toString() ?: "") }
+    var birthYearText by remember(initialBirthYear) { mutableStateOf(initialBirthYear?.toString() ?: "") }
+    var selectedSex by remember(initialSex) { mutableStateOf(initialSex) }
+    var heightError by remember { mutableStateOf<String?>(null) }
+    var birthYearError by remember { mutableStateOf<String?>(null) }
+    var sexError by remember { mutableStateOf<String?>(null) }
+
+    val parsedBeHint = birthYearText.trim().toIntOrNull()
+        ?.takeIf { it in 2443..2643 }
+        ?.let { "ตรงกับ ค.ศ. ${it - 543}" }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("ข้อมูลส่วนตัว") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    "ใช้คำนวณ BMR เก็บในเครื่องเท่านั้น",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+
+                OutlinedTextField(
+                    value = heightText,
+                    onValueChange = { input ->
+                        if (input.length <= 3 && input.all(Char::isDigit)) {
+                            heightText = input
+                            heightError = null
+                        }
+                    },
+                    label = { Text("ส่วนสูง (cm)") },
+                    placeholder = { Text("เช่น 172") },
+                    suffix = { Text("cm") },
+                    singleLine = true,
+                    isError = heightError != null,
+                    supportingText = heightError?.let { msg -> { Text(msg) } },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Number,
+                        imeAction = ImeAction.Next,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                OutlinedTextField(
+                    value = birthYearText,
+                    onValueChange = { input ->
+                        if (input.length <= 4 && input.all(Char::isDigit)) {
+                            birthYearText = input
+                            birthYearError = null
+                        }
+                    },
+                    label = { Text("ปีเกิด (ค.ศ. หรือ พ.ศ.)") },
+                    placeholder = { Text("เช่น 1995 หรือ 2538") },
+                    singleLine = true,
+                    isError = birthYearError != null,
+                    supportingText = when {
+                        birthYearError != null -> ({ Text(birthYearError!!) })
+                        parsedBeHint != null -> ({ Text(parsedBeHint) })
+                        else -> null
+                    },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Number,
+                        imeAction = ImeAction.Done,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        "เพศ",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.onSurfaceVariant,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = selectedSex == Sex.MALE,
+                            onClick = {
+                                selectedSex = Sex.MALE
+                                sexError = null
+                            },
+                            label = { Text("ชาย") },
+                        )
+                        FilterChip(
+                            selected = selectedSex == Sex.FEMALE,
+                            onClick = {
+                                selectedSex = Sex.FEMALE
+                                sexError = null
+                            },
+                            label = { Text("หญิง") },
+                        )
+                    }
+                    if (sexError != null) {
+                        Text(
+                            sexError!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.error,
+                        )
+                    }
+                }
+
+                if (initialHeightCm != null || initialBirthYear != null || initialSex != null) {
+                    TextButton(
+                        onClick = {
+                            onSave(null, null, null)
+                            onDismiss()
+                        },
+                        colors = ButtonDefaults.textButtonColors(contentColor = colors.error),
+                        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
+                    ) {
+                        Text("ล้างข้อมูล")
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    var valid = true
+                    val height = heightText.trim().toIntOrNull()
+                    if (height == null || height !in AppPrefs.MIN_HEIGHT_CM..AppPrefs.MAX_HEIGHT_CM) {
+                        heightError = "ส่วนสูงต้องอยู่ระหว่าง 100–250 cm"
+                        valid = false
+                    } else {
+                        heightError = null
+                    }
+
+                    val rawYear = birthYearText.trim().toIntOrNull()
+                    val adYear = rawYear?.let { if (it in 2443..2643) it - 543 else it }
+                    val age = adYear?.let { LocalDate.now().year - it }
+                    if (adYear == null || age == null || age !in 10..100) {
+                        birthYearError = "ระบุปีเกิด ค.ศ. หรือ พ.ศ. (อายุ 10–100 ปี)"
+                        valid = false
+                    } else {
+                        birthYearError = null
+                    }
+
+                    if (selectedSex == null) {
+                        sexError = "กรุณาเลือกเพศ"
+                        valid = false
+                    } else {
+                        sexError = null
+                    }
+
+                    if (valid) {
+                        onSave(height, adYear, selectedSex)
+                        onDismiss()
+                    }
+                },
+            ) {
+                Text("บันทึก")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("ยกเลิก")
+            }
+        },
+    )
 }
 
 /** ตาราง Bento 2×2: เป้าหมายรายสัปดาห์, Volume, PR ล่าสุด และความต่อเนื่อง */

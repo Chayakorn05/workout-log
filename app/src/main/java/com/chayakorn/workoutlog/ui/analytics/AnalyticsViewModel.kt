@@ -6,15 +6,23 @@ import androidx.lifecycle.viewModelScope
 import com.chayakorn.workoutlog.data.AppDatabase
 import com.chayakorn.workoutlog.data.AppPrefs
 import com.chayakorn.workoutlog.data.BodyWeightLog
+import com.chayakorn.workoutlog.data.CardioLog
+import com.chayakorn.workoutlog.data.CardioType
 import com.chayakorn.workoutlog.data.Exercise
+import com.chayakorn.workoutlog.data.SessionSpan
 import com.chayakorn.workoutlog.domain.Analytics
 import com.chayakorn.workoutlog.domain.AnalyticsSummary
 import com.chayakorn.workoutlog.domain.BodyWeightChartPoint
 import com.chayakorn.workoutlog.domain.BodyWeightRange
 import com.chayakorn.workoutlog.domain.BodyWeightStats
+import com.chayakorn.workoutlog.domain.CardioStats
+import com.chayakorn.workoutlog.domain.CardioWeek
+import com.chayakorn.workoutlog.domain.DayEnergy
 import com.chayakorn.workoutlog.domain.E1rmPoint
+import com.chayakorn.workoutlog.domain.Energy
 import com.chayakorn.workoutlog.domain.ExerciseRecords
 import com.chayakorn.workoutlog.domain.MuscleVolume
+import com.chayakorn.workoutlog.domain.Sex
 import com.chayakorn.workoutlog.domain.TimeRange
 import com.chayakorn.workoutlog.domain.WeekVolume
 import com.chayakorn.workoutlog.domain.Weeks
@@ -32,6 +40,22 @@ import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlin.math.roundToInt
+
+/** พลังงานสุทธิรวมของ 1 สัปดาห์ (เริ่มวันจันทร์ 00:00) */
+data class WeekEnergy(
+    val weekStartMillis: Long,
+    val strengthKcal: Double,
+    val cardioKcal: Double,
+) {
+    val totalKcal: Double get() = strengthKcal + cardioKcal
+}
+
+/** สถิติเพซของคาร์ดิโอ 1 ชนิด (วินาทีต่อกิโลเมตร) */
+data class CardioPaceRecord(
+    val bestPaceSecPerKm: Int,
+    val latestPaceSecPerKm: Int,
+)
 
 data class AnalyticsUiState(
     val isLoading: Boolean = true,
@@ -51,6 +75,14 @@ data class AnalyticsUiState(
     val bodyWeightWeeklyChangeKg: Double? = null,
     val bodyWeightLatestAvgKg: Double? = null,
     val bodyWeightTodayEpochDay: Long = LocalDate.now().toEpochDay(),
+    val energyDays: List<DayEnergy> = emptyList(),
+    val energyWeekStartMillis: Long? = null,
+    val energyWeekOffset: Int = 0,
+    val energyWeekly: List<WeekEnergy> = emptyList(),
+    val cardioWeeks: List<CardioWeek> = emptyList(),
+    val cardioGoalMinutes: Int = AppPrefs.DEFAULT_WEEKLY_CARDIO_GOAL_MINUTES,
+    val bmrKcal: Int? = null,
+    val bestPace: Map<CardioType, CardioPaceRecord> = emptyMap(),
 ) {
     val selectedExercise: Exercise? get() = exercises.firstOrNull { it.id == selectedExerciseId }
 }
@@ -65,6 +97,7 @@ class AnalyticsViewModel(app: Application) : AndroidViewModel(app) {
     private val sessionDao = db.sessionDao()
     private val routineDao = db.routineDao()
     private val bodyWeightDao = db.bodyWeightDao()
+    private val cardioDao = db.cardioDao()
     private val prefs = AppPrefs(app)
 
     private data class BodyWeightBundle(
@@ -77,10 +110,42 @@ class AnalyticsViewModel(app: Application) : AndroidViewModel(app) {
         val todayEpochDay: Long,
     )
 
+    private data class EnergyRawData(
+        val spans: List<SessionSpan>,
+        val cardios: List<CardioLog>,
+        val weights: List<BodyWeightLog>,
+    )
+
+    private data class EnergyPrefsData(
+        val heightCm: Int?,
+        val birthYear: Int?,
+        val sex: Sex?,
+        val cardioGoalMinutes: Int,
+    )
+
+    private data class EnergyTimingData(
+        val currentWeek: TimeRange,
+        val selectedWeek: TimeRange,
+        val offset: Int,
+        val todayEpochDay: Long,
+    )
+
+    private data class EnergyBundle(
+        val days: List<DayEnergy>,
+        val weekStartMillis: Long,
+        val weekOffset: Int,
+        val weekly: List<WeekEnergy>,
+        val cardioWeeks: List<CardioWeek>,
+        val cardioGoalMinutes: Int,
+        val bmrKcal: Int?,
+        val bestPace: Map<CardioType, CardioPaceRecord>,
+    )
+
     private val selectedId = MutableStateFlow<Long?>(null)
     private val baseWeek = MutableStateFlow(Weeks.weekOf(System.currentTimeMillis()))
     /** 0 = สัปดาห์นี้, -1 = สัปดาห์ที่แล้ว ... */
     private val weekOffset = MutableStateFlow(0)
+    private val energyWeekOffset = MutableStateFlow(0)
     private val bodyWeightRange = MutableStateFlow(BodyWeightRange.DAYS_90)
     private val todayEpochDay = MutableStateFlow(LocalDate.now().toEpochDay())
 
@@ -141,8 +206,10 @@ class AnalyticsViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
+    private val bodyWeightLogs = bodyWeightDao.observeAll()
+
     private val bodyWeightBundle = combine(
-        bodyWeightDao.observeAll(),
+        bodyWeightLogs,
         prefs.observeGoalWeightKg(),
         bodyWeightRange,
         todayEpochDay,
@@ -162,13 +229,129 @@ class AnalyticsViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
+    private val energyWeekRange = combine(baseWeek, energyWeekOffset) { base, offset ->
+        val millis = Instant.ofEpochMilli(base.startMillis).atZone(ZoneId.systemDefault())
+            .plusWeeks(offset.toLong()).toInstant().toEpochMilli()
+        Weeks.weekOf(millis)
+    }
+
+    private val energyRawData = combine(
+        sessionDao.observeSessionSpans(),
+        cardioDao.observeAll(),
+        bodyWeightLogs,
+        ::EnergyRawData,
+    )
+
+    private val energyPrefsData = combine(
+        prefs.observeHeightCm(),
+        prefs.observeBirthYear(),
+        prefs.observeSex(),
+        prefs.observeWeeklyCardioGoalMinutes(),
+        ::EnergyPrefsData,
+    )
+
+    private val energyTimingData = combine(
+        baseWeek,
+        energyWeekRange,
+        energyWeekOffset,
+        todayEpochDay,
+        ::EnergyTimingData,
+    )
+
+    private val energyBundle = combine(
+        energyRawData,
+        energyPrefsData,
+        energyTimingData,
+    ) { raw, ep, timing ->
+        val zone = ZoneId.systemDefault()
+        val selectedMonday = Instant.ofEpochMilli(timing.selectedWeek.startMillis).atZone(zone).toLocalDate()
+        val selectedSunday = selectedMonday.plusDays(6)
+        val energyDays = Energy.daily(
+            spans = raw.spans,
+            cardio = raw.cardios,
+            bodyWeights = raw.weights,
+            fromEpochDay = selectedMonday.toEpochDay(),
+            toEpochDay = selectedSunday.toEpochDay(),
+            zone = zone,
+        )
+
+        val currentMonday = Instant.ofEpochMilli(timing.currentWeek.startMillis).atZone(zone).toLocalDate()
+        val firstMonday = currentMonday.minusWeeks((WEEKLY_VOLUME_WEEKS - 1).toLong())
+        val lastSunday = currentMonday.plusDays(6)
+        val rangeDays = Energy.daily(
+            spans = raw.spans,
+            cardio = raw.cardios,
+            bodyWeights = raw.weights,
+            fromEpochDay = firstMonday.toEpochDay(),
+            toEpochDay = lastSunday.toEpochDay(),
+            zone = zone,
+        )
+        val energyWeekly = rangeDays.chunked(7).mapIndexed { index, weekDays ->
+            val weekStartMillis = firstMonday.plusWeeks(index.toLong())
+                .atStartOfDay(zone)
+                .toInstant()
+                .toEpochMilli()
+            WeekEnergy(
+                weekStartMillis = weekStartMillis,
+                strengthKcal = weekDays.sumOf { it.strengthKcal },
+                cardioKcal = weekDays.sumOf { it.cardioKcal },
+            )
+        }
+
+        val cardioWeeks = CardioStats.weeklyMinutes(
+            logs = raw.cardios,
+            weeks = WEEKLY_VOLUME_WEEKS,
+            nowMillis = timing.currentWeek.startMillis,
+            zone = zone,
+        )
+
+        val latestWeightKg = raw.weights.maxByOrNull { it.epochDay }?.weightKg
+        val currentYear = LocalDate.ofEpochDay(timing.todayEpochDay).year
+        val bmrKcal = Energy.bmr(
+            weightKg = latestWeightKg,
+            heightCm = ep.heightCm,
+            birthYear = ep.birthYear,
+            sex = ep.sex,
+            currentYear = currentYear,
+        )?.roundToInt()
+
+        val byType = raw.cardios.groupBy { it.type }
+        val bestPace = buildMap<CardioType, CardioPaceRecord> {
+            CardioType.entries.forEach { type ->
+                val withPace = byType[type].orEmpty().mapNotNull { log ->
+                    CardioStats.paceSecondsPerKm(log)?.let { pace -> log.startedAt to pace }
+                }
+                if (withPace.isNotEmpty()) {
+                    put(
+                        type,
+                        CardioPaceRecord(
+                            bestPaceSecPerKm = withPace.minOf { it.second },
+                            latestPaceSecPerKm = withPace.maxBy { it.first }.second,
+                        ),
+                    )
+                }
+            }
+        }
+
+        EnergyBundle(
+            days = energyDays,
+            weekStartMillis = timing.selectedWeek.startMillis,
+            weekOffset = timing.offset,
+            weekly = energyWeekly,
+            cardioWeeks = cardioWeeks,
+            cardioGoalMinutes = ep.cardioGoalMinutes,
+            bmrKcal = bmrKcal,
+            bestPace = bestPace,
+        )
+    }
+
     val uiState: StateFlow<AnalyticsUiState> = combine(
         combine(exercises, effectiveSelection, exerciseStats) { list, sel, stats -> Triple(list, sel, stats) },
-        weeklyVolumes,
+        combine(summary, weeklyVolumes, ::Pair),
         combine(weekRange, weekOffset, volumes) { range, offset, v -> Triple(range, offset, v) },
-        summary,
         bodyWeightBundle,
-    ) { (list, sel, stats), weekly, (range, offset, v), sum, bw ->
+        energyBundle,
+    ) { (list, sel, stats), (sum, weekly), (range, offset, v), bw, energy ->
         AnalyticsUiState(
             isLoading = false,
             summary = sum,
@@ -183,6 +366,14 @@ class AnalyticsViewModel(app: Application) : AndroidViewModel(app) {
             bodyWeightWeeklyChangeKg = bw.weeklyChangeKg,
             bodyWeightLatestAvgKg = bw.latestAvgKg,
             bodyWeightTodayEpochDay = bw.todayEpochDay,
+            energyDays = energy.days,
+            energyWeekStartMillis = energy.weekStartMillis,
+            energyWeekOffset = energy.weekOffset,
+            energyWeekly = energy.weekly,
+            cardioWeeks = energy.cardioWeeks,
+            cardioGoalMinutes = energy.cardioGoalMinutes,
+            bmrKcal = energy.bmrKcal,
+            bestPace = energy.bestPace,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AnalyticsUiState())
 
@@ -198,6 +389,11 @@ class AnalyticsViewModel(app: Application) : AndroidViewModel(app) {
     /** เลื่อนสัปดาห์ (ไม่เลยสัปดาห์ปัจจุบัน) */
     fun shiftWeek(delta: Int) {
         weekOffset.value = (weekOffset.value + delta).coerceAtMost(0)
+    }
+
+    /** เลื่อนสัปดาห์ของแท็บแคลอรี (ไม่เลยสัปดาห์ปัจจุบัน) */
+    fun shiftEnergyWeek(delta: Int) {
+        energyWeekOffset.value = (energyWeekOffset.value + delta).coerceAtMost(0)
     }
 
     fun selectBodyWeightRange(range: BodyWeightRange) {

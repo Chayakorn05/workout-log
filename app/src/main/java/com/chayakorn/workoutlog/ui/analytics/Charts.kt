@@ -40,13 +40,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.chayakorn.workoutlog.domain.Analytics
 import com.chayakorn.workoutlog.domain.BodyWeightChartPoint
+import com.chayakorn.workoutlog.domain.CardioWeek
 import com.chayakorn.workoutlog.domain.ChartScale
+import com.chayakorn.workoutlog.domain.DayEnergy
 import com.chayakorn.workoutlog.domain.E1rmPoint
 import com.chayakorn.workoutlog.domain.Format
 import com.chayakorn.workoutlog.domain.MuscleVolume
 import com.chayakorn.workoutlog.domain.VolumeStatus
 import com.chayakorn.workoutlog.domain.WeekVolume
 import com.chayakorn.workoutlog.ui.common.ThaiDates
+import com.chayakorn.workoutlog.ui.theme.CardioColors
 import com.chayakorn.workoutlog.ui.theme.tabular
 import java.time.LocalDate
 import java.time.ZoneId
@@ -598,4 +601,274 @@ fun BodyWeightLineChart(
             }
         }
     }
+}
+
+private val ENERGY_WEEKDAY_LABELS = listOf("จ", "อ", "พ", "พฤ", "ศ", "ส", "อา")
+
+/**
+ * กราฟแท่งซ้อนพลังงานรายวัน 7 วัน (จ–อา): เวทสี primary อยู่ล่าง, คาร์ดิโอสีฟ้าอยู่บน
+ * แตะหรือลากเพื่อดูตัวเลขของแต่ละวัน
+ */
+@Composable
+fun WeeklyEnergyStackedBarChart(
+    days: List<DayEnergy>,
+    selectedIndex: Int?,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (days.isEmpty()) return
+    val colors = MaterialTheme.colorScheme
+    val labelStyle = MaterialTheme.typography.bodySmall.copy(color = colors.onSurfaceVariant)
+    val measurer = rememberTextMeasurer()
+    val maxKcal = days.maxOf { it.totalKcal }.coerceAtLeast(100.0)
+    val scale = ChartScale.nice(0.0, maxKcal)
+
+    Canvas(
+        modifier
+            .fillMaxWidth()
+            .height(200.dp)
+            .semantics { contentDescription = "กราฟแท่งพลังงานรายวัน 7 วัน จันทร์ถึงอาทิตย์" }
+            .pointerInput(days) {
+                detectTapGestures { offset ->
+                    onSelect(barIndexAt(offset.x, size.width.toFloat(), VolumeChartLeft.toPx(), ChartRight.toPx(), days.size))
+                }
+            }
+            .pointerInput(days) {
+                detectHorizontalDragGestures { change, _ ->
+                    onSelect(barIndexAt(change.position.x, size.width.toFloat(), VolumeChartLeft.toPx(), ChartRight.toPx(), days.size))
+                }
+            }
+    ) {
+        val left = VolumeChartLeft.toPx()
+        val right = ChartRight.toPx()
+        val top = 8.dp.toPx()
+        val bottom = 24.dp.toPx()
+        val plotW = (size.width - left - right).coerceAtLeast(0f)
+        val plotH = (size.height - top - bottom).coerceAtLeast(0f)
+        if (plotW <= 0f || plotH <= 0f) return@Canvas
+
+        fun y(v: Double) = top + plotH - (scale.fraction(v) * plotH).toFloat()
+
+        scale.ticks.forEach { tick ->
+            val ty = y(tick)
+            drawLine(colors.outlineVariant, Offset(left, ty), Offset(left + plotW, ty), strokeWidth = 1.dp.toPx())
+            val layout = measurer.measure(Format.compact(tick), labelStyle)
+            drawText(layout, topLeft = Offset(left - layout.size.width - 6.dp.toPx(), ty - layout.size.height / 2f))
+        }
+
+        val slotW = plotW / days.size
+        val gap = min(10.dp.toPx(), slotW * 0.35f)
+        val barW = (slotW - gap).coerceAtLeast(2.dp.toPx())
+        val bottomY = top + plotH
+        val cornerPx = 4.dp.toPx()
+
+        days.indices.forEach { i ->
+            val slotLeft = left + i * slotW
+            val dayLabel = ENERGY_WEEKDAY_LABELS.getOrElse(i) { "" }
+            val labelLayout = measurer.measure(dayLabel, labelStyle)
+            drawText(
+                labelLayout,
+                topLeft = Offset(slotLeft + (slotW - labelLayout.size.width) / 2f, size.height - labelLayout.size.height),
+            )
+
+            if (i == selectedIndex) {
+                drawRect(
+                    color = colors.onSurface.copy(alpha = 0.06f),
+                    topLeft = Offset(slotLeft, top),
+                    size = Size(slotW, plotH),
+                )
+            }
+
+            val strength = days[i].strengthKcal.coerceAtLeast(0.0)
+            val cardio = days[i].cardioKcal.coerceAtLeast(0.0)
+            val alpha = if (selectedIndex == null || i == selectedIndex) 1f else 0.30f
+            val barLeft = slotLeft + (slotW - barW) / 2f
+            val strengthColor = colors.primary.copy(alpha = alpha)
+            val cardioColor = CardioColors.Main.copy(alpha = alpha)
+
+            val strengthTopY = y(strength)
+            val totalTopY = y(strength + cardio)
+            val strengthH = (bottomY - strengthTopY).coerceAtLeast(0f)
+            val cardioH = (strengthTopY - totalTopY).coerceAtLeast(0f)
+
+            if (strengthH > 0f && cardioH > 0f) {
+                drawRect(
+                    color = strengthColor,
+                    topLeft = Offset(barLeft, strengthTopY),
+                    size = Size(barW, strengthH),
+                )
+                drawTopRoundedBar(
+                    left = barLeft,
+                    top = totalTopY,
+                    right = barLeft + barW,
+                    bottom = strengthTopY,
+                    cornerPx = cornerPx,
+                    color = cardioColor,
+                )
+            } else if (strengthH > 0f) {
+                drawTopRoundedBar(
+                    left = barLeft,
+                    top = strengthTopY,
+                    right = barLeft + barW,
+                    bottom = bottomY,
+                    cornerPx = cornerPx,
+                    color = strengthColor,
+                )
+            } else if (cardioH > 0f) {
+                drawTopRoundedBar(
+                    left = barLeft,
+                    top = totalTopY,
+                    right = barLeft + barW,
+                    bottom = bottomY,
+                    cornerPx = cornerPx,
+                    color = cardioColor,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * กราฟแท่งแนวตั้งนาทีคาร์ดิโอรายสัปดาห์ (12 สัปดาห์) สีฟ้า + เส้นประเป้าหมายถ้า goalMinutes > 0
+ */
+@Composable
+fun CardioWeeklyMinutesBarChart(
+    weeks: List<CardioWeek>,
+    goalMinutes: Int,
+    selectedIndex: Int?,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (weeks.isEmpty()) return
+    val colors = MaterialTheme.colorScheme
+    val labelStyle = MaterialTheme.typography.bodySmall.copy(color = colors.onSurfaceVariant)
+    val goalColor = CardioColors.Main.copy(alpha = 0.85f)
+    val goalStyle = MaterialTheme.typography.labelSmall.tabular().copy(color = goalColor)
+    val measurer = rememberTextMeasurer()
+    val maxVal = max(
+        weeks.maxOf { it.minutes }.toDouble(),
+        if (goalMinutes > 0) goalMinutes.toDouble() else 0.0,
+    ).coerceAtLeast(10.0)
+    val scale = ChartScale.nice(0.0, maxVal)
+
+    Canvas(
+        modifier
+            .fillMaxWidth()
+            .height(200.dp)
+            .semantics { contentDescription = "กราฟแท่งนาทีคาร์ดิโอ ${weeks.size} สัปดาห์ล่าสุด" }
+            .pointerInput(weeks) {
+                detectTapGestures { offset ->
+                    onSelect(barIndexAt(offset.x, size.width.toFloat(), VolumeChartLeft.toPx(), ChartRight.toPx(), weeks.size))
+                }
+            }
+            .pointerInput(weeks) {
+                detectHorizontalDragGestures { change, _ ->
+                    onSelect(barIndexAt(change.position.x, size.width.toFloat(), VolumeChartLeft.toPx(), ChartRight.toPx(), weeks.size))
+                }
+            }
+    ) {
+        val left = VolumeChartLeft.toPx()
+        val right = ChartRight.toPx()
+        val top = 8.dp.toPx()
+        val bottom = 24.dp.toPx()
+        val plotW = (size.width - left - right).coerceAtLeast(0f)
+        val plotH = (size.height - top - bottom).coerceAtLeast(0f)
+        if (plotW <= 0f || plotH <= 0f) return@Canvas
+
+        fun y(v: Double) = top + plotH - (scale.fraction(v) * plotH).toFloat()
+
+        scale.ticks.forEach { tick ->
+            val ty = y(tick)
+            drawLine(colors.outlineVariant, Offset(left, ty), Offset(left + plotW, ty), strokeWidth = 1.dp.toPx())
+            val layout = measurer.measure(Format.compact(tick), labelStyle)
+            drawText(layout, topLeft = Offset(left - layout.size.width - 6.dp.toPx(), ty - layout.size.height / 2f))
+        }
+
+        val first = measurer.measure(formatShortDate(weeks.first().weekStartMillis), labelStyle)
+        drawText(first, topLeft = Offset(left, size.height - first.size.height))
+        if (weeks.size > 1) {
+            val last = measurer.measure(formatShortDate(weeks.last().weekStartMillis), labelStyle)
+            drawText(last, topLeft = Offset(left + plotW - last.size.width, size.height - last.size.height))
+        }
+
+        val slotW = plotW / weeks.size
+        val gap = min(6.dp.toPx(), slotW * 0.35f)
+        val barW = (slotW - gap).coerceAtLeast(2.dp.toPx())
+        val bottomY = top + plotH
+        val cornerPx = 4.dp.toPx()
+
+        weeks.indices.forEach { i ->
+            val slotLeft = left + i * slotW
+            if (i == selectedIndex) {
+                drawRect(
+                    color = colors.onSurface.copy(alpha = 0.06f),
+                    topLeft = Offset(slotLeft, top),
+                    size = Size(slotW, plotH),
+                )
+            }
+            val topY = y(weeks[i].minutes.toDouble())
+            if (bottomY - topY > 0f) {
+                val barLeft = slotLeft + (slotW - barW) / 2f
+                val alpha = if (selectedIndex == null || i == selectedIndex) 1f else 0.30f
+                drawTopRoundedBar(
+                    left = barLeft,
+                    top = topY,
+                    right = barLeft + barW,
+                    bottom = bottomY,
+                    cornerPx = cornerPx,
+                    color = CardioColors.Main.copy(alpha = alpha),
+                )
+            }
+        }
+
+        if (goalMinutes > 0) {
+            val gy = y(goalMinutes.toDouble())
+            drawLine(
+                color = goalColor,
+                start = Offset(left, gy),
+                end = Offset(left + plotW, gy),
+                strokeWidth = 1.5.dp.toPx(),
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f)),
+            )
+            val goalLayout = measurer.measure("เป้า ${Format.grouped(goalMinutes.toLong())} น.", goalStyle)
+            val labelY = if (gy - goalLayout.size.height - 4.dp.toPx() >= top) {
+                gy - goalLayout.size.height - 3.dp.toPx()
+            } else {
+                gy + 3.dp.toPx()
+            }
+            drawText(
+                goalLayout,
+                topLeft = Offset(left + plotW - goalLayout.size.width - 2.dp.toPx(), labelY),
+            )
+        }
+    }
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTopRoundedBar(
+    left: Float,
+    top: Float,
+    right: Float,
+    bottom: Float,
+    cornerPx: Float,
+    color: Color,
+) {
+    val barH = (bottom - top).coerceAtLeast(0f)
+    val barW = (right - left).coerceAtLeast(0f)
+    if (barH <= 0f || barW <= 0f) return
+    val r = min(cornerPx, min(barH, barW / 2f))
+    val path = Path().apply {
+        addRoundRect(
+            RoundRect(
+                left = left,
+                top = top,
+                right = right,
+                bottom = bottom,
+                topLeftCornerRadius = CornerRadius(r, r),
+                topRightCornerRadius = CornerRadius(r, r),
+                bottomLeftCornerRadius = CornerRadius.Zero,
+                bottomRightCornerRadius = CornerRadius.Zero,
+            )
+        )
+    }
+    drawPath(path, color)
 }

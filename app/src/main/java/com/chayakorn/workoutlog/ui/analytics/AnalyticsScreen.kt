@@ -28,7 +28,7 @@ import com.chayakorn.workoutlog.ui.common.ScreenHeader
 import com.chayakorn.workoutlog.ui.common.rememberReducedMotion
 import com.chayakorn.workoutlog.ui.theme.Dimens
 
-/** แท็บ Analytics แบบ Dashboard: แถวสรุป 12 สัปดาห์ + แท็บย่อย ความแข็งแรง / Volume / กล้ามเนื้อ / น้ำหนักตัว */
+/** แท็บ Analytics แบบ Dashboard: แถวสรุป 12 สัปดาห์ + แท็บย่อย ความแข็งแรง / Volume / กล้ามเนื้อ / น้ำหนักตัว / แคลอรี */
 @Composable
 fun AnalyticsScreen(
     requestedTab: AnalyticsTab? = null,
@@ -44,6 +44,8 @@ fun AnalyticsScreen(
     var selectedWeek by rememberSaveable { mutableStateOf<Int?>(null) }
     var showVolumeTable by rememberSaveable { mutableStateOf(false) }
     var selectedWeightPoint by rememberSaveable { mutableStateOf<Int?>(null) }
+    var selectedEnergyDay by rememberSaveable(state.energyWeekStartMillis) { mutableStateOf<Int?>(null) }
+    var selectedCardioWeek by rememberSaveable { mutableStateOf<Int?>(null) }
 
     LaunchedEffect(requestedTab) {
         if (requestedTab != null) {
@@ -124,6 +126,17 @@ fun AnalyticsScreen(
                             onSaveWeight = viewModel::saveBodyWeight,
                             onDeleteWeight = viewModel::deleteBodyWeight,
                             onSetGoal = viewModel::setGoalWeight,
+                        )
+                        AnalyticsTab.ENERGY -> EnergyTabContent(
+                            state = state,
+                            selectedDayIndex = selectedEnergyDay,
+                            onSelectDay = { selectedEnergyDay = it },
+                            onShiftWeek = { delta ->
+                                selectedEnergyDay = null
+                                viewModel.shiftEnergyWeek(delta)
+                            },
+                            selectedCardioWeek = selectedCardioWeek,
+                            onSelectCardioWeek = { selectedCardioWeek = it },
                         )
                     }
                 }

@@ -150,6 +150,10 @@ fun AppNavigation(
                         pendingAnalyticsTab = AnalyticsTab.BODY_WEIGHT
                         navController.navigateToTab(Routes.ANALYTICS)
                     },
+                    onOpenEnergyAnalytics = {
+                        pendingAnalyticsTab = AnalyticsTab.ENERGY
+                        navController.navigateToTab(Routes.ANALYTICS)
+                    },
                 )
             }
             composable(Routes.ROUTINES) {

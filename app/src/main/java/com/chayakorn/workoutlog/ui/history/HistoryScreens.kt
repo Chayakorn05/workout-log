@@ -58,7 +58,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -69,9 +74,12 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.chayakorn.workoutlog.data.SessionListItem
 import com.chayakorn.workoutlog.data.SetLog
 import com.chayakorn.workoutlog.domain.Calendar
+import com.chayakorn.workoutlog.domain.CardioStats
 import com.chayakorn.workoutlog.domain.Format
 import com.chayakorn.workoutlog.domain.SetEditForm
 import com.chayakorn.workoutlog.domain.SetRows
+import com.chayakorn.workoutlog.ui.cardio.CardioLogSheet
+import com.chayakorn.workoutlog.ui.cardio.cardioTypeIcon
 import com.chayakorn.workoutlog.ui.common.AnimatedNumberText
 import com.chayakorn.workoutlog.ui.common.ConfirmDialog
 import com.chayakorn.workoutlog.ui.common.NumberField
@@ -79,12 +87,14 @@ import com.chayakorn.workoutlog.ui.common.ScreenHeader
 import com.chayakorn.workoutlog.ui.common.SubScreenHeader
 import com.chayakorn.workoutlog.ui.common.ThaiDates
 import com.chayakorn.workoutlog.ui.common.WorkoutCard
+import com.chayakorn.workoutlog.ui.theme.CardioColors
 import com.chayakorn.workoutlog.ui.theme.Dimens
 import com.chayakorn.workoutlog.ui.theme.tabular
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
+import java.util.Locale
 import kotlin.math.roundToInt
 
 private val THAI_WEEKDAYS = listOf("จ", "อ", "พ", "พฤ", "ศ", "ส", "อา")
@@ -94,19 +104,39 @@ private val THAI_WEEKDAYS = listOf("จ", "อ", "พ", "พฤ", "ศ", "ส", 
 @Composable
 fun HistoryScreen(onOpenSession: (Long) -> Unit, viewModel: HistoryViewModel = viewModel()) {
     val groups by viewModel.groups.collectAsStateWithLifecycle()
-    val sessions by viewModel.sessions.collectAsStateWithLifecycle()
+    val entries by viewModel.entries.collectAsStateWithLifecycle()
     val weeklyStreak by viewModel.weeklyStreak.collectAsStateWithLifecycle()
     var calendarMode by rememberSaveable { mutableStateOf(false) }
+    var editingCardio by remember { mutableStateOf<HistoryEntry.Cardio?>(null) }
 
     LifecycleResumeEffect(Unit) {
         viewModel.refreshNow()
         onPauseOrDispose { }
     }
 
+    editingCardio?.let { entry ->
+        CardioLogSheet(
+            initial = entry.log,
+            bodyWeightKg = entry.bodyWeightKg,
+            onSave = viewModel::updateCardio,
+            onDismiss = { editingCardio = null },
+            onDelete = { viewModel.deleteCardio(entry.log.id) },
+        )
+    }
+
+    val overline = entries?.let { list ->
+        val strengthCount = list.count { it is HistoryEntry.Strength }
+        val cardioCount = list.count { it is HistoryEntry.Cardio }
+        buildString {
+            append("ทั้งหมด ${Format.grouped(strengthCount.toLong())} ครั้ง")
+            if (cardioCount > 0) append(" · คาร์ดิโอ ${Format.grouped(cardioCount.toLong())}")
+        }
+    } ?: " "
+
     Scaffold(
         topBar = {
             ScreenHeader(
-                overline = sessions?.let { "ทั้งหมด ${it.size} ครั้ง" } ?: " ",
+                overline = overline,
                 title = "History",
             )
         }
@@ -131,9 +161,10 @@ fun HistoryScreen(onOpenSession: (Long) -> Unit, viewModel: HistoryViewModel = v
 
             if (calendarMode) {
                 HistoryCalendarContent(
-                    sessions = sessions.orEmpty(),
+                    entries = entries.orEmpty(),
                     weeklyStreak = weeklyStreak,
                     onOpenSession = onOpenSession,
+                    onOpenCardio = { editingCardio = it },
                     modifier = Modifier.weight(1f),
                 )
             } else {
@@ -154,6 +185,12 @@ fun HistoryScreen(onOpenSession: (Long) -> Unit, viewModel: HistoryViewModel = v
                     }
                     list.orEmpty().forEach { group ->
                         item(key = "month-${group.month}") {
+                            val monthStrength = group.items.count { it is HistoryEntry.Strength }
+                            val monthCardio = group.items.count { it is HistoryEntry.Cardio }
+                            val monthSuffix = buildString {
+                                append(" · ${Format.grouped(monthStrength.toLong())} ครั้ง")
+                                if (monthCardio > 0) append(" · คาร์ดิโอ ${Format.grouped(monthCardio.toLong())}")
+                            }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.padding(top = 10.dp, bottom = 2.dp),
@@ -164,13 +201,19 @@ fun HistoryScreen(onOpenSession: (Long) -> Unit, viewModel: HistoryViewModel = v
                                     color = MaterialTheme.colorScheme.onSurface,
                                 )
                                 Text(
-                                    " · ${group.items.size} ครั้ง",
+                                    monthSuffix,
                                     style = MaterialTheme.typography.bodySmall.tabular(),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                         }
-                        items(group.items, key = { it.session.id }) { item -> SessionCard(item) { onOpenSession(item.session.id) } }
+                        items(group.items, key = { it.listKey() }) { entry ->
+                            HistoryEntryCard(
+                                entry = entry,
+                                onOpenSession = onOpenSession,
+                                onOpenCardio = { editingCardio = it },
+                            )
+                        }
                     }
                 }
             }
@@ -178,12 +221,30 @@ fun HistoryScreen(onOpenSession: (Long) -> Unit, viewModel: HistoryViewModel = v
     }
 }
 
-/** มุมมองปฏิทินรายเดือน พร้อมป้ายซ้อมต่อเนื่องและรายการรอบของวันที่เลือก */
+private fun HistoryEntry.listKey(): String = when (this) {
+    is HistoryEntry.Strength -> "s-${item.session.id}"
+    is HistoryEntry.Cardio -> "c-${log.id}"
+}
+
+@Composable
+private fun HistoryEntryCard(
+    entry: HistoryEntry,
+    onOpenSession: (Long) -> Unit,
+    onOpenCardio: (HistoryEntry.Cardio) -> Unit,
+) {
+    when (entry) {
+        is HistoryEntry.Strength -> SessionCard(entry.item, entry.kcal) { onOpenSession(entry.item.session.id) }
+        is HistoryEntry.Cardio -> CardioCard(entry) { onOpenCardio(entry) }
+    }
+}
+
+/** มุมมองปฏิทินรายเดือน พร้อมป้ายซ้อมต่อเนื่อง คำอธิบายสี และรายการของวันที่เลือก */
 @Composable
 private fun HistoryCalendarContent(
-    sessions: List<SessionListItem>,
+    entries: List<HistoryEntry>,
     weeklyStreak: Int,
     onOpenSession: (Long) -> Unit,
+    onOpenCardio: (HistoryEntry.Cardio) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val zone = remember { ZoneId.systemDefault() }
@@ -194,11 +255,21 @@ private fun HistoryCalendarContent(
 
     val displayedMonth = remember(monthIso) { YearMonth.parse(monthIso) }
     val selectedDate = remember(selectedDateIso) { selectedDateIso?.let(LocalDate::parse) }
-    val countsByDay = remember(sessions, zone) {
-        Calendar.sessionsByDay(sessions.map { it.session.startedAt }, zone)
+    val strengthCountsByDay = remember(entries, zone) {
+        entries.filterIsInstance<HistoryEntry.Strength>()
+            .groupingBy { Instant.ofEpochMilli(it.startedAt).atZone(zone).toLocalDate() }
+            .eachCount()
     }
-    val sessionsByDate = remember(sessions, zone) {
-        sessions.groupBy { Instant.ofEpochMilli(it.session.startedAt).atZone(zone).toLocalDate() }
+    val cardioCountsByDay = remember(entries, zone) {
+        entries.filterIsInstance<HistoryEntry.Cardio>()
+            .groupingBy { Instant.ofEpochMilli(it.startedAt).atZone(zone).toLocalDate() }
+            .eachCount()
+    }
+    val entriesByDate = remember(entries, zone) {
+        entries.groupBy { Instant.ofEpochMilli(it.startedAt).atZone(zone).toLocalDate() }
+    }
+    val hasCardioInMonth = remember(cardioCountsByDay, displayedMonth) {
+        cardioCountsByDay.keys.any { YearMonth.from(it) == displayedMonth }
     }
     val grid = remember(displayedMonth) { Calendar.monthGrid(displayedMonth) }
     val colors = MaterialTheme.colorScheme
@@ -276,10 +347,10 @@ private fun HistoryCalendarContent(
                                 if (date == null) {
                                     Spacer(Modifier.weight(1f).height(48.dp))
                                 } else {
-                                    val count = countsByDay[date] ?: 0
                                     CalendarDayCell(
                                         day = date.dayOfMonth,
-                                        sessionCount = count,
+                                        strengthCount = strengthCountsByDay[date] ?: 0,
+                                        cardioCount = cardioCountsByDay[date] ?: 0,
                                         isToday = date == today,
                                         isSelected = date == selectedDate,
                                         onClick = {
@@ -291,26 +362,44 @@ private fun HistoryCalendarContent(
                             }
                         }
                     }
+
+                    if (hasCardioInMonth) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            CalendarLegendItem(color = colors.primary, label = "เวท")
+                            CalendarLegendItem(color = CardioColors.Main, label = "คาร์ดิโอ")
+                        }
+                    }
                 }
             }
         }
 
-        val dayItems = selectedDate?.let { sessionsByDate[it].orEmpty() }.orEmpty()
+        val dayItems = selectedDate?.let { entriesByDate[it].orEmpty() }.orEmpty()
         if (selectedDate != null && dayItems.isNotEmpty()) {
             item {
                 Text(
-                    ThaiDates.fullDate(dayItems.first().session.startedAt),
+                    ThaiDates.fullDate(dayItems.first().startedAt),
                     style = MaterialTheme.typography.titleMedium,
                     color = colors.primary,
                     modifier = Modifier.padding(top = 2.dp),
                 )
             }
-            items(dayItems, key = { it.session.id }) { item ->
-                SessionCard(item) { onOpenSession(item.session.id) }
+            items(dayItems, key = { it.listKey() }) { entry ->
+                HistoryEntryCard(
+                    entry = entry,
+                    onOpenSession = onOpenSession,
+                    onOpenCardio = onOpenCardio,
+                )
             }
         } else {
             item {
-                val hasInMonth = countsByDay.keys.any { YearMonth.from(it) == displayedMonth }
+                val hasInMonth = strengthCountsByDay.keys.any { YearMonth.from(it) == displayedMonth } ||
+                    hasCardioInMonth
                 Text(
                     if (hasInMonth) "แตะวันที่มีวงกลมเพื่อดูรายการซ้อมของวันนั้น"
                     else "ยังไม่มีประวัติการซ้อมในเดือนนี้",
@@ -323,48 +412,102 @@ private fun HistoryCalendarContent(
 }
 
 @Composable
+private fun CalendarLegendItem(color: Color, label: String) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(color),
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
 private fun CalendarDayCell(
     day: Int,
-    sessionCount: Int,
+    strengthCount: Int,
+    cardioCount: Int,
     isToday: Boolean,
     isSelected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    val hasSession = sessionCount > 0
+    val hasStrength = strengthCount > 0
+    val hasCardio = cardioCount > 0
+    val hasAny = hasStrength || hasCardio
+
     val borderColor = when {
-        isSelected && hasSession -> colors.onSurface
-        isToday && hasSession -> colors.onSurface
+        isSelected && hasAny -> colors.onSurface
+        isToday && hasAny -> colors.onSurface
         isToday -> colors.primary
         else -> Color.Transparent
     }
-    val borderWidth = if (isSelected && hasSession) 2.dp else 1.5.dp
+    val borderWidth = if (isSelected && hasAny) 2.dp else 1.5.dp
+    val dayTypeDesc = when {
+        hasStrength && hasCardio -> "วันที่ $day มีซ้อมเวทและคาร์ดิโอ"
+        hasStrength -> "วันที่ $day มีซ้อมเวท"
+        hasCardio -> "วันที่ $day มีคาร์ดิโอ"
+        else -> "วันที่ $day"
+    }
+    val textColor = when {
+        hasStrength && hasCardio -> colors.onPrimary
+        hasStrength -> colors.onPrimary
+        hasCardio -> CardioColors.OnMain
+        else -> colors.onSurface
+    }
 
     Box(
-        modifier = modifier.height(48.dp),
+        modifier = modifier
+            .height(48.dp)
+            .semantics { contentDescription = dayTypeDesc },
         contentAlignment = Alignment.Center,
     ) {
         Box(
             modifier = Modifier
                 .size(36.dp)
                 .clip(CircleShape)
-                .background(if (hasSession) colors.primary else Color.Transparent)
+                .drawBehind {
+                    when {
+                        hasStrength && hasCardio -> drawCircle(
+                            brush = Brush.linearGradient(
+                                0.0f to colors.primary,
+                                0.499f to colors.primary,
+                                0.5f to CardioColors.Main,
+                                1.0f to CardioColors.Main,
+                                start = Offset.Zero,
+                                end = Offset(size.width, size.height),
+                            ),
+                        )
+                        hasStrength -> drawCircle(colors.primary)
+                        hasCardio -> drawCircle(CardioColors.Main)
+                    }
+                }
                 .then(
                     if (borderColor != Color.Transparent) Modifier.border(borderWidth, borderColor, CircleShape)
                     else Modifier
                 )
-                .clickable(enabled = hasSession, onClick = onClick),
+                .clickable(enabled = hasAny, onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
             Text(
                 day.toString(),
                 style = MaterialTheme.typography.bodyMedium.tabular(),
-                color = if (hasSession) colors.onPrimary else colors.onSurface,
+                fontWeight = if (hasStrength && hasCardio) FontWeight.SemiBold else FontWeight.Normal,
+                color = textColor,
             )
         }
-        // จุดเล็กเพิ่มเมื่อมีมากกว่า 1 รอบในวันเดียวกัน
-        if (sessionCount > 1) {
+        // จุดเล็กเพิ่มเมื่อมีซ้อมเวทมากกว่า 1 รอบในวันเดียวกัน
+        if (strengthCount > 1) {
             Box(
                 Modifier
                     .align(Alignment.BottomCenter)
@@ -378,13 +521,41 @@ private fun CalendarDayCell(
 }
 
 @Composable
-private fun SessionCard(item: SessionListItem, onClick: () -> Unit) {
-    val s = item.session
+private fun HistoryDateBox(startedAt: Long) {
     val colors = MaterialTheme.colorScheme
-    val date = remember(s.startedAt) {
-        Instant.ofEpochMilli(s.startedAt).atZone(ZoneId.systemDefault()).toLocalDate()
+    val date = remember(startedAt) {
+        Instant.ofEpochMilli(startedAt).atZone(ZoneId.systemDefault()).toLocalDate()
     }
     val weekday = THAI_WEEKDAYS[date.dayOfWeek.value - 1]
+    Surface(
+        color = colors.surface,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, colors.outlineVariant),
+        modifier = Modifier.size(56.dp),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text(
+                weekday,
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.onSurfaceVariant,
+            )
+            Text(
+                date.dayOfMonth.toString(),
+                style = MaterialTheme.typography.titleLarge.tabular(),
+                color = colors.onSurface,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SessionCard(item: SessionListItem, kcal: Int?, onClick: () -> Unit) {
+    val s = item.session
+    val colors = MaterialTheme.colorScheme
     val durationText = Format.duration((s.endedAt ?: s.startedAt) - s.startedAt)
 
     WorkoutCard(
@@ -398,29 +569,7 @@ private fun SessionCard(item: SessionListItem, onClick: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Surface(
-                color = colors.surface,
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, colors.outlineVariant),
-                modifier = Modifier.size(56.dp),
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Text(
-                        weekday,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.onSurfaceVariant,
-                    )
-                    Text(
-                        date.dayOfMonth.toString(),
-                        style = MaterialTheme.typography.titleLarge.tabular(),
-                        color = colors.onSurface,
-                    )
-                }
-            }
+            HistoryDateBox(s.startedAt)
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -442,7 +591,8 @@ private fun SessionCard(item: SessionListItem, onClick: () -> Unit) {
                     }
                 }
                 Text(
-                    "${ThaiDates.time(s.startedAt)} · $durationText",
+                    "${ThaiDates.time(s.startedAt)} · $durationText" +
+                        kcal?.takeIf { it > 0 }?.let { " · ~${Format.grouped(it.toLong())} kcal" }.orEmpty(),
                     style = MaterialTheme.typography.bodySmall.tabular(),
                     color = colors.onSurfaceVariant,
                     maxLines = 1,
@@ -457,6 +607,88 @@ private fun SessionCard(item: SessionListItem, onClick: () -> Unit) {
                 if (s.notes.isNotBlank()) {
                     Text(
                         "📝 ${s.notes}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CardioCard(entry: HistoryEntry.Cardio, onClick: () -> Unit) {
+    val log = entry.log
+    val colors = MaterialTheme.colorScheme
+    val durationMinutes = (log.durationSeconds.coerceAtLeast(0) / 60.0).roundToInt()
+        .let { if (log.durationSeconds > 0 && it == 0) 1 else it }
+    val detailParts = buildList {
+        log.distanceKm?.let { add("${Format.kg(it)} km") }
+        CardioStats.paceSecondsPerKm(log)?.let { paceSec ->
+            add(String.format(Locale.ROOT, "%d:%02d /km", paceSec / 60, paceSec % 60))
+        }
+        when {
+            log.machineKcal != null -> add("${Format.grouped(log.machineKcal.toLong())} kcal")
+            entry.kcal != null -> add("~${Format.grouped(entry.kcal.toLong())} kcal")
+        }
+    }
+
+    WorkoutCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            HistoryDateBox(log.startedAt)
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = cardioTypeIcon(log.type),
+                        contentDescription = null,
+                        tint = CardioColors.Main,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = log.type.displayName,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = CardioColors.Main,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Text(
+                    text = "${ThaiDates.time(log.startedAt)} · ${Format.grouped(durationMinutes.toLong())} นาที · ${log.intensity.displayName}",
+                    style = MaterialTheme.typography.bodySmall.tabular(),
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (detailParts.isNotEmpty()) {
+                    Text(
+                        text = detailParts.joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall.tabular(),
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (log.note.isNotBlank()) {
+                    Text(
+                        text = "📝 ${log.note}",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant,
                         maxLines = 2,

@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.chayakorn.workoutlog.data.AppDatabase
 import com.chayakorn.workoutlog.data.AppPrefs
 import com.chayakorn.workoutlog.data.BodyWeightLog
+import com.chayakorn.workoutlog.data.CardioLog
+import com.chayakorn.workoutlog.data.CardioType
 import com.chayakorn.workoutlog.data.MuscleGroup
 import com.chayakorn.workoutlog.data.Routine
 import com.chayakorn.workoutlog.data.RoutineExerciseWithExercise
@@ -14,14 +16,18 @@ import com.chayakorn.workoutlog.data.WorkoutStarter
 import com.chayakorn.workoutlog.domain.Analytics
 import com.chayakorn.workoutlog.domain.BodyWeightStats
 import com.chayakorn.workoutlog.domain.Calendar
+import com.chayakorn.workoutlog.domain.CardioStats
+import com.chayakorn.workoutlog.domain.DayEnergy
 import com.chayakorn.workoutlog.domain.DeloadAdvice
 import com.chayakorn.workoutlog.domain.DeloadAdvisor
+import com.chayakorn.workoutlog.domain.Energy
 import com.chayakorn.workoutlog.domain.HomeStats
 import com.chayakorn.workoutlog.domain.LatestPr
 import com.chayakorn.workoutlog.domain.MovingAveragePoint
 import com.chayakorn.workoutlog.domain.ProgressionAlert
 import com.chayakorn.workoutlog.domain.ProgressionAlerts
 import com.chayakorn.workoutlog.domain.RoutineRotation
+import com.chayakorn.workoutlog.domain.Sex
 import com.chayakorn.workoutlog.domain.WeekDayStatus
 import com.chayakorn.workoutlog.domain.WeekVolume
 import com.chayakorn.workoutlog.domain.Weeks
@@ -42,6 +48,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
+import kotlin.math.roundToInt
 
 data class HomeUiState(
     val isLoading: Boolean = true,
@@ -76,6 +83,16 @@ data class HomeUiState(
     val isDeloadActive: Boolean = false,
     val deloadDaysRemaining: Int = 0,
     val deloadAdvice: DeloadAdvice = DeloadAdvice(shouldDeload = false),
+    val todayEnergy: DayEnergy? = null,
+    val bmrKcal: Int? = null,
+    val cardioMinutesThisWeek: Int = 0,
+    val cardioGoalMinutes: Int = AppPrefs.DEFAULT_WEEKLY_CARDIO_GOAL_MINUTES,
+    val lastCardioType: CardioType = CardioType.TREADMILL,
+    val cardioTimerStartedAt: Long? = null,
+    val cardioTimerType: CardioType? = null,
+    val heightCm: Int? = null,
+    val birthYear: Int? = null,
+    val sex: Sex? = null,
 ) {
     /** เปิดใช้งานรอบสลับเมื่อมีตารางในรอบอย่างน้อย 2 ตาราง */
     val isRotationActive: Boolean get() = rotation.size >= 2
@@ -141,10 +158,42 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         val advice: DeloadAdvice,
     )
 
+    private data class ProfileBundle(
+        val heightCm: Int?,
+        val birthYear: Int?,
+        val sex: Sex?,
+    )
+
+    private data class CardioPrefsBundle(
+        val goalMinutes: Int,
+        val timerStartedAt: Long?,
+        val timerType: CardioType?,
+    )
+
+    private data class EnergyCardioBundle(
+        val todayEnergy: DayEnergy?,
+        val bmrKcal: Int?,
+        val cardioMinutesThisWeek: Int,
+        val cardioGoalMinutes: Int,
+        val lastCardioType: CardioType,
+        val cardioTimerStartedAt: Long?,
+        val cardioTimerType: CardioType?,
+        val heightCm: Int?,
+        val birthYear: Int?,
+        val sex: Sex?,
+    )
+
+    private data class SecondaryHomeBundle(
+        val bodyWeight: BodyWeightBundle,
+        val deload: DeloadBundle,
+        val energyCardio: EnergyCardioBundle,
+    )
+
     private val db = AppDatabase.get(app)
     private val routineDao = db.routineDao()
     private val sessionDao = db.sessionDao()
     private val bodyWeightDao = db.bodyWeightDao()
+    private val cardioDao = db.cardioDao()
     private val prefs = AppPrefs(app)
 
     /** เวลาปัจจุบัน (อัปเดตเมื่อหน้ากลับมาโฟกัส) ใช้คำนวณวันที่และสัปดาห์ปัจจุบัน */
@@ -282,8 +331,12 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
+    private val bodyWeightLogs = bodyWeightDao.observeAll()
+    private val cardioLogs = cardioDao.observeAll()
+    private val sessionSpans = sessionDao.observeSessionSpans()
+
     private val bodyWeightBundle = combine(
-        bodyWeightDao.observeAll(),
+        bodyWeightLogs,
         prefs.observeGoalWeightKg(),
         todayMillis,
     ) { logs, goalKg, now ->
@@ -330,14 +383,82 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
+    private val profileBundle = combine(
+        prefs.observeHeightCm(),
+        prefs.observeBirthYear(),
+        prefs.observeSex(),
+        ::ProfileBundle,
+    )
+
+    private val cardioPrefsBundle = combine(
+        prefs.observeWeeklyCardioGoalMinutes(),
+        prefs.observeCardioTimerStartedAt(),
+        prefs.observeCardioTimerType(),
+        ::CardioPrefsBundle,
+    )
+
+    private val energyPrefsAndNow = combine(
+        profileBundle,
+        cardioPrefsBundle,
+        todayMillis,
+    ) { profile, cardioPrefs, now -> Triple(profile, cardioPrefs, now) }
+
+    private val energyCardioBundle = combine(
+        sessionSpans,
+        cardioLogs,
+        bodyWeightLogs,
+        energyPrefsAndNow,
+    ) { spans, cardios, weights, (profile, cardioPrefs, now) ->
+        val zone = ZoneId.systemDefault()
+        val todayDate = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        val todayEpochDay = todayDate.toEpochDay()
+        val todayEnergy = Energy.daily(
+            spans = spans,
+            cardio = cardios,
+            bodyWeights = weights,
+            fromEpochDay = todayEpochDay,
+            toEpochDay = todayEpochDay,
+            zone = zone,
+        ).firstOrNull()
+        val latestWeightKg = weights.maxByOrNull { it.epochDay }?.weightKg
+        val bmrKcal = Energy.bmr(
+            weightKg = latestWeightKg,
+            heightCm = profile.heightCm,
+            birthYear = profile.birthYear,
+            sex = profile.sex,
+            currentYear = todayDate.year,
+        )?.roundToInt()
+        EnergyCardioBundle(
+            todayEnergy = todayEnergy,
+            bmrKcal = bmrKcal,
+            cardioMinutesThisWeek = CardioStats.weekMinutes(cardios, nowMillis = now, zone = zone),
+            cardioGoalMinutes = cardioPrefs.goalMinutes,
+            lastCardioType = cardios.maxByOrNull { it.loggedAt }?.type ?: CardioType.TREADMILL,
+            cardioTimerStartedAt = cardioPrefs.timerStartedAt,
+            cardioTimerType = cardioPrefs.timerType,
+            heightCm = profile.heightCm,
+            birthYear = profile.birthYear,
+            sex = profile.sex,
+        )
+    }
+
+    private val secondaryHomeBundle = combine(
+        bodyWeightBundle,
+        deloadBundle,
+        energyCardioBundle,
+        ::SecondaryHomeBundle,
+    )
+
     val uiState: StateFlow<HomeUiState> = combine(
         routineSummaryBundle,
         weekStatsBundle,
         extrasBundle,
-        bodyWeightBundle,
-        deloadBundle,
-    ) { routineBundle, weekBundle, extras, bw, deload ->
+        secondaryHomeBundle,
+    ) { routineBundle, weekBundle, extras, secondary ->
         val sel = routineBundle.selection
+        val bw = secondary.bodyWeight
+        val deload = secondary.deload
+        val energy = secondary.energyCardio
         HomeUiState(
             isLoading = false,
             todayMillis = extras.todayMillis,
@@ -365,6 +486,16 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             isDeloadActive = deload.isActive,
             deloadDaysRemaining = deload.daysRemaining,
             deloadAdvice = deload.advice,
+            todayEnergy = energy.todayEnergy,
+            bmrKcal = energy.bmrKcal,
+            cardioMinutesThisWeek = energy.cardioMinutesThisWeek,
+            cardioGoalMinutes = energy.cardioGoalMinutes,
+            lastCardioType = energy.lastCardioType,
+            cardioTimerStartedAt = energy.cardioTimerStartedAt,
+            cardioTimerType = energy.cardioTimerType,
+            heightCm = energy.heightCm,
+            birthYear = energy.birthYear,
+            sex = energy.sex,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 
@@ -418,6 +549,47 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     fun endDeload() {
         prefs.deloadStartEpochDay = null
         todayMillis.value = System.currentTimeMillis()
+    }
+
+    /** บันทึกหรือแก้ไขกิจกรรมคาร์ดิโอ (insert เมื่อ id=0, ล้างตัวจับเวลาหากบันทึกจากการจับเวลา) */
+    fun saveCardio(log: CardioLog, fromTimer: Boolean = false) {
+        viewModelScope.launch(Dispatchers.IO) {
+            if (log.id == 0L) {
+                cardioDao.insert(log)
+            } else {
+                cardioDao.update(log)
+            }
+            val timerStart = prefs.cardioTimerStartedAt
+            if (fromTimer || (timerStart != null && log.startedAt == timerStart)) {
+                prefs.cardioTimerStartedAt = null
+                prefs.cardioTimerType = null
+            }
+            todayMillis.value = System.currentTimeMillis()
+        }
+    }
+
+    /** เริ่มจับเวลาคาร์ดิโอ (เก็บใน prefs เพื่อให้อยู่รอดเมื่อปิดแอป) */
+    fun startCardioTimer(type: CardioType) {
+        prefs.cardioTimerType = type
+        prefs.cardioTimerStartedAt = System.currentTimeMillis()
+    }
+
+    /** ยกเลิกการจับเวลาคาร์ดิโอที่กำลังวิ่งอยู่ */
+    fun cancelCardioTimer() {
+        prefs.cardioTimerStartedAt = null
+        prefs.cardioTimerType = null
+    }
+
+    /** ตั้งเป้าหมายนาทีคาร์ดิโอต่อสัปดาห์ (0 = ปิด) */
+    fun setCardioGoal(min: Int) {
+        prefs.weeklyCardioGoalMinutes = min
+    }
+
+    /** บันทึกหรือล้างข้อมูลส่วนตัวสำหรับคำนวณ BMR */
+    fun saveProfile(height: Int?, year: Int?, sex: Sex?) {
+        prefs.heightCm = height
+        prefs.birthYear = year
+        prefs.sex = sex
     }
 
     /** ปุ่มเริ่มซ้อม: ซ้อมต่อรอบที่ค้างอยู่ หรือสร้างรอบใหม่จากตารางถัดไป (กันกดซ้ำ) */
