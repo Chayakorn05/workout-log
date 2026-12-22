@@ -12,6 +12,10 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface RoutineDao {
 
+    /** สัญญาณว่าท่าในตารางใดตารางหนึ่งเปลี่ยน (Room ส่งค่าทุกครั้งที่ตารางนี้ถูกแก้ แม้จำนวนเท่าเดิม) */
+    @Query("SELECT COUNT(*) FROM routine_exercises")
+    fun observeRoutineExerciseChanges(): Flow<Int>
+
     @Query("SELECT * FROM routines ORDER BY name COLLATE NOCASE")
     fun observeRoutines(): Flow<List<Routine>>
 

@@ -1,6 +1,7 @@
 package com.chayakorn.workoutlog.ui.workout
 
 import android.app.Application
+import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
@@ -111,6 +112,15 @@ class ActiveWorkoutViewModel(app: Application, savedStateHandle: SavedStateHandl
     private val lastSets = mutableMapOf<Long, List<SetLog>>()
     private var nextKey = 1L
     private var finishing = false
+    /** id ใน DB ของแถวที่ติ๊กในรอบนี้ (key ของแถว -> id) ใช้เรียงลำดับเซ็ตตอนจบ */
+    private val savedIds = mutableMapOf<Long, Long>()
+    /** เวลาที่เอาติ๊กออกล่าสุดของแต่ละแถว ใช้แยกการแก้เลขออกจากการทำเซ็ตจริง */
+    private val undoneAt = mutableMapOf<Long, Long>()
+
+    /** การติ๊กครั้งล่าสุดเริ่มจับเวลาพักใหม่ (false = แค่แก้เลขของเซ็ตที่ทำไปแล้ว) */
+    var lastCompletionStartedRest = false
+        private set
+
     private val pendingWrites = mutableSetOf<Job>()
 
     private fun launchWrite(block: suspend () -> Unit) {
@@ -408,11 +418,15 @@ class ActiveWorkoutViewModel(app: Application, savedStateHandle: SavedStateHandl
                     )
                 )
             }
+            savedIds[key] = id
             if (!finishing) updateRow(exerciseId, key) { it.copy(loggedSetId = id) }
         }
 
-        val rest = if (row.isWarmup) RestTimerState.WARMUP_REST_SECONDS else block.restSeconds
-        RestTimerController.start(rest, block.name)
+        lastCompletionStartedRest = RestTimerState.shouldStartRest(undoneAt.remove(key), SystemClock.elapsedRealtime())
+        if (lastCompletionStartedRest) {
+            val rest = if (row.isWarmup) RestTimerState.WARMUP_REST_SECONDS else block.restSeconds
+            RestTimerController.start(rest, block.name)
+        }
         return true
     }
 
@@ -422,6 +436,7 @@ class ActiveWorkoutViewModel(app: Application, savedStateHandle: SavedStateHandl
         val (block, index) = findRow(exerciseId, key) ?: return
         val id = block.rows[index].loggedSetId ?: return
         if (id == PENDING) return
+        undoneAt[key] = SystemClock.elapsedRealtime()
         updateRow(exerciseId, key) { it.copy(loggedSetId = null) }
         launchWrite { withContext(NonCancellable) { sessionDao.deleteSetById(id) } }
     }
@@ -451,6 +466,12 @@ class ActiveWorkoutViewModel(app: Application, savedStateHandle: SavedStateHandl
             DraftStore.clearAndWait(sessionDao, sessionId)
             val hasSets = sessionDao.getSetsForSession(sessionId).isNotEmpty()
             if (hasSets) {
+                // แทรก Warm-up หรือลบแถวหลังติ๊กไปแล้ว ทำให้ลำดับที่บันทึกตอนติ๊กซ้ำหรือสลับกันได้
+                _uiState.value.blocks.forEach { block ->
+                    sessionDao.renumberSets(
+                        block.rows.mapNotNull { if (it.loggedSetId == PENDING) savedIds[it.key] else it.loggedSetId }
+                    )
+                }
                 sessionDao.finishSession(sessionId, System.currentTimeMillis())
                 onDone(sessionId)
             } else {

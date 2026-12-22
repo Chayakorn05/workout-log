@@ -70,6 +70,20 @@ class DaoAndDraftStoreTest {
     }
 
     @Test
+    fun sessionDao_renumberSetsFollowsRowOrder() = runBlocking {
+        val sDao = db.sessionDao()
+        val exId = db.exerciseDao().insert(exercise("Bench Press"))
+        val sessionId = sDao.insertSession(WorkoutSession(routineId = null, startedAt = 1000L))
+        // ติ๊กเซ็ตจริงก่อน แล้วแทรก Warm-up ข้างหน้า: ลำดับที่บันทึกตอนติ๊กจึงซ้ำกัน
+        val working = sDao.insertSet(SetLog(sessionId = sessionId, exerciseId = exId, setOrder = 1, isWarmup = false, weightKg = 60.0, reps = 8, rir = 2.0))
+        val warmup = sDao.insertSet(SetLog(sessionId = sessionId, exerciseId = exId, setOrder = 1, isWarmup = true, weightKg = 20.0, reps = 10, rir = null))
+
+        sDao.renumberSets(listOf(warmup, working))
+
+        assertEquals(listOf(warmup to 1, working to 2), sDao.getSetsForSession(sessionId).map { it.id to it.setOrder })
+    }
+
+    @Test
     fun exerciseDao_archiveUnarchiveAndHasHistory() = runBlocking {
         val eDao = db.exerciseDao()
         val sDao = db.sessionDao()

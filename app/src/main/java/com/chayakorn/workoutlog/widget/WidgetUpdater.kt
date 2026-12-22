@@ -85,6 +85,7 @@ object WidgetUpdater {
             // ใช้เป็นแค่สัญญาณว่าข้อมูลเปลี่ยน: Room ส่งค่าใหม่ทุกครั้งที่ตาราง routines / workout_sessions ถูกแก้
             merge(
                 db.routineDao().observeRoutines().map { },
+                db.routineDao().observeRoutineExerciseChanges().map { },
                 db.sessionDao().observeUnfinishedSession().map { },
                 AppPrefs(app).observeWeeklyGoal().map { },
             ).conflate().collect { refresh(app) }

@@ -138,6 +138,15 @@ interface SessionDao {
     @Query("UPDATE set_logs SET isWarmup = :isWarmup WHERE id = :id")
     suspend fun updateSetWarmup(id: Long, isWarmup: Boolean)
 
+    @Query("UPDATE set_logs SET setOrder = :setOrder WHERE id = :id")
+    suspend fun updateSetOrder(id: Long, setOrder: Int)
+
+    /** เรียงลำดับเซ็ตของท่าหนึ่งใหม่เป็น 1, 2, 3… ตามลำดับแถวบนหน้าซ้อม */
+    @Transaction
+    suspend fun renumberSets(idsInOrder: List<Long>) {
+        idsInOrder.forEachIndexed { i, id -> updateSetOrder(id, i + 1) }
+    }
+
     @Query("SELECT COALESCE(MAX(setOrder), 0) FROM set_logs WHERE sessionId = :sessionId AND exerciseId = :exerciseId")
     suspend fun maxSetOrder(sessionId: Long, exerciseId: Long): Int
 

@@ -70,6 +70,22 @@ class RestTimerStateTest {
         assertEquals(0.5f, t.fractionRemaining(46_000), 1e-6f)
     }
 
+    @Test fun `re-ticking soon after an undo is a correction and keeps the rest timer`() {
+        assertTrue(RestTimerState.shouldStartRest(undoneAtMillis = null, nowMillis = 1_000))
+        assertFalse(RestTimerState.shouldStartRest(undoneAtMillis = 1_000, nowMillis = 1_000))
+        assertFalse(RestTimerState.shouldStartRest(undoneAtMillis = 1_000, nowMillis = 31_000))
+        assertTrue(RestTimerState.shouldStartRest(undoneAtMillis = 1_000, nowMillis = 31_001))
+    }
+
+    @Test fun `late alarm is still worth alerting for ten minutes`() {
+        val s = RestTimerState(endAtMillis = 100_000, totalSeconds = 60, label = "x")
+        assertFalse(s.isStale(160_000))
+        assertTrue(s.isStale(160_001))
+        assertTrue(s.isWorthAlerting(160_001))
+        assertTrue(s.isWorthAlerting(700_000))
+        assertFalse(s.isWorthAlerting(700_001))
+    }
+
     @Test fun `adjust plus and minus`() {
         val t = RestTimerState.start(90, "x", 0)
         assertEquals(105_000, t.adjustedBy(15, 10_000)!!.endAtMillis)

@@ -10,6 +10,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.chayakorn.workoutlog.timer.RestTimerController
 import com.chayakorn.workoutlog.ui.navigation.AppNavigation
 import com.chayakorn.workoutlog.ui.theme.WorkoutTheme
 
@@ -24,6 +25,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        RestTimerController.discardStale()
         // intent เดิมจะกลับมาอีกตอนหมุนจอหรือเปิดจากรายการแอปล่าสุด: นับเฉพาะการกดจริงครั้งแรก
         val fromRecents = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
         if (savedInstanceState == null && !fromRecents) handleIntent(intent)

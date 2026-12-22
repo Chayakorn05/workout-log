@@ -307,7 +307,7 @@ fun ActiveWorkoutScreen(
                             onPageChanged = { focusPageIndex = it },
                             onSetCompleted = { exId ->
                                 lastCompletedExerciseId = exId
-                                restOverlayExpanded = true
+                                if (viewModel.lastCompletionStartedRest) restOverlayExpanded = true
                             },
                             modifier = Modifier.weight(1f).fillMaxWidth(),
                         )

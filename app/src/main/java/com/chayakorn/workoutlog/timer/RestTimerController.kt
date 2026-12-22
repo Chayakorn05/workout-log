@@ -11,8 +11,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
+import android.media.Ringtone
 import android.media.RingtoneManager
 import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -49,9 +52,6 @@ object RestTimerController {
     private val _state = MutableStateFlow<RestTimerState?>(null)
     val state: StateFlow<RestTimerState?> = _state.asStateFlow()
 
-    /** ครบเวลาไปนานเกินนี้แล้ว (เช่น เปิดแอปใหม่ทีหลัง) ถือว่าหมดอายุ ไม่ต้องแจ้งเตือนย้อนหลัง */
-    private const val STALE_AFTER_MILLIS = 60_000L
-
     /** เผื่อ alarm มาก่อนเวลาเล็กน้อย */
     private const val ALARM_TOLERANCE_MILLIS = 1_000L
 
@@ -60,14 +60,25 @@ object RestTimerController {
         if (::appContext.isInitialized) return
         appContext = context.applicationContext
         createChannels()
-        val prefs = prefs()
-        val endAt = prefs.getLong(KEY_END, 0)
-        if (endAt == 0L) return
-        if (System.currentTimeMillis() - endAt > STALE_AFTER_MILLIS) {
-            skip()
-        } else {
-            _state.value = RestTimerState(endAt, prefs.getInt(KEY_TOTAL, 1), prefs.getString(KEY_LABEL, "") ?: "")
+        // หมดอายุแล้วยังไม่ล้างตรงนี้: แอปอาจถูกเปิดขึ้นมาเพราะ alarm ที่มาช้า ซึ่งต้องแจ้งเตือนก่อน (onAlarm)
+        savedState()?.let { if (!it.isStale(System.currentTimeMillis())) _state.value = it }
+    }
+
+    /** ผู้ใช้เปิดแอปเอง: เวลาพักที่หมดไปนานแล้วไม่ต้องแจ้งเตือนอีก */
+    fun discardStale() {
+        if (_state.value == null && savedState() != null) skip()
+    }
+
+    /** alarm ดัง: ถ้าแอปถูกปิดไปและ alarm มาช้า สถานะจะอยู่แค่ใน SharedPreferences */
+    @Synchronized
+    fun onAlarm() {
+        if (_state.value != null) {
+            complete()
+            return
         }
+        val saved = savedState() ?: return
+        skip()
+        if (saved.isWorthAlerting(System.currentTimeMillis())) alertDone(saved.label)
     }
 
     fun start(seconds: Int, label: String) = apply(RestTimerState.start(seconds, label, System.currentTimeMillis()))
@@ -96,7 +107,7 @@ object RestTimerController {
         if (!current.isFinished(System.currentTimeMillis() + ALARM_TOLERANCE_MILLIS)) return
         cancelAlarm()
         clear()
-        notify(buildDoneNotification(current.label))
+        alertDone(current.label)
     }
 
     // ---------------------------------------------------------------------
@@ -115,6 +126,13 @@ object RestTimerController {
     private fun clear() {
         _state.value = null
         prefs().edit().clear().apply()
+    }
+
+    private fun savedState(): RestTimerState? {
+        val prefs = prefs()
+        val endAt = prefs.getLong(KEY_END, 0)
+        if (endAt == 0L) return null
+        return RestTimerState(endAt, prefs.getInt(KEY_TOTAL, 1), prefs.getString(KEY_LABEL, "") ?: "")
     }
 
     private fun prefs() = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -175,16 +193,41 @@ object RestTimerController {
             .setContentIntent(openAppIntent())
             .build()
 
+    /** บอกว่าครบเวลาพัก: ใช้การแจ้งเตือนถ้าทำได้ ไม่อย่างนั้นสั่นและเล่นเสียงเอง */
+    private fun alertDone(label: String) {
+        if (canNotify()) notify(buildDoneNotification(label)) else alertWithoutNotification()
+    }
+
+    private fun alertWithoutNotification() {
+        @Suppress("DEPRECATION") // แบบ VibrationAttributes มีตั้งแต่ Android 13
+        appContext.getSystemService(Vibrator::class.java)
+            ?.vibrate(VibrationEffect.createWaveform(VIBRATION, -1), ALERT_AUDIO)
+        // เก็บตัวแปรไว้ ไม่ให้เสียงถูกตัดกลางคันเพราะ object ถูกเก็บกวาด
+        ringtone = RingtoneManager.getRingtone(appContext, ALERT_SOUND)?.apply {
+            audioAttributes = ALERT_AUDIO
+            play()
+        }
+    }
+
+    private var ringtone: Ringtone? = null
+
     @SuppressLint("MissingPermission") // ตรวจสิทธิ์ใน canNotify() แล้ว
     private fun notify(notification: android.app.Notification) {
         if (canNotify()) NotificationManagerCompat.from(appContext).notify(NOTIFICATION_ID, notification)
     }
 
     private fun canNotify(): Boolean =
-        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-            ContextCompat.checkSelfPermission(appContext, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        NotificationManagerCompat.from(appContext).areNotificationsEnabled() && (
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                ContextCompat.checkSelfPermission(appContext, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+            )
 
     private val VIBRATION = longArrayOf(0, 400, 200, 400)
+    private val ALERT_SOUND get() = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+    private val ALERT_AUDIO: AudioAttributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+        .build()
 
     private fun createChannels() {
         val manager = appContext.getSystemService(NotificationManager::class.java)
@@ -199,13 +242,7 @@ object RestTimerController {
                 description = "แจ้งเตือนพร้อมเสียงและสั่นเมื่อครบเวลาพัก"
                 enableVibration(true)
                 vibrationPattern = VIBRATION
-                setSound(
-                    RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build(),
-                )
+                setSound(ALERT_SOUND, ALERT_AUDIO)
             }
         )
     }
@@ -216,6 +253,6 @@ class RestTimerReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         // แอปอาจถูกปิดไปแล้ว -> init ใหม่เพื่ออ่านสถานะจาก SharedPreferences
         RestTimerController.init(context)
-        RestTimerController.complete()
+        RestTimerController.onAlarm()
     }
 }
