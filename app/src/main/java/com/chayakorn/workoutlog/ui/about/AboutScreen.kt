@@ -125,6 +125,8 @@ fun AboutScreen(onBack: () -> Unit, viewModel: AboutViewModel = viewModel()) {
     val folderPickerLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
     ) { uri -> if (uri != null) viewModel.onAutoBackupFolderSelected(uri) }
+    // สำรองไม่สำเร็จมักเพราะโฟลเดอร์เดิมหายไป ถ้าเปิดที่เดิมจะไปโผล่ที่รากของเครื่องซึ่งเลือกไม่ได้
+    val pickerStart = AutoBackup.pickerStartUri(state.autoBackupFolderUri.takeUnless { state.autoBackupFailed })
 
     LaunchedEffect(state.message) {
         val msg = state.message ?: return@LaunchedEffect
@@ -261,7 +263,7 @@ fun AboutScreen(onBack: () -> Unit, viewModel: AboutViewModel = viewModel()) {
                                     if (state.hasAutoBackupFolder) {
                                         viewModel.setAutoBackupEnabled(true)
                                     } else {
-                                        folderPickerLauncher.launch(AutoBackup.pickerStartUri(state.autoBackupFolderUri))
+                                        folderPickerLauncher.launch(pickerStart)
                                     }
                                 } else {
                                     viewModel.setAutoBackupEnabled(false)
@@ -300,7 +302,7 @@ fun AboutScreen(onBack: () -> Unit, viewModel: AboutViewModel = viewModel()) {
                             }
                             Spacer(Modifier.width(8.dp))
                             TextButton(
-                                onClick = { folderPickerLauncher.launch(AutoBackup.pickerStartUri(state.autoBackupFolderUri)) },
+                                onClick = { folderPickerLauncher.launch(pickerStart) },
                                 enabled = !state.busy,
                             ) {
                                 Text("เปลี่ยน")
