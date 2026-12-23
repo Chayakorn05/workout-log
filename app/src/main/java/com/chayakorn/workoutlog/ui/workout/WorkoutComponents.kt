@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Whatshot
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -50,6 +51,9 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.unit.Dp
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -141,6 +145,7 @@ fun ExerciseCard(
     onOpenSwap: () -> Unit,
     onRevertSwap: () -> Unit,
     onRemoveAdded: () -> Unit,
+    onStartRest: () -> Unit,
 ) {
     val isComplete = block.isAllComplete()
     var expanded by rememberSaveable(block.exerciseId) { mutableStateOf(!isComplete) }
@@ -253,20 +258,43 @@ fun ExerciseCard(
                         onRemoveAdded = onRemoveAdded,
                         modifier = Modifier.padding(top = 6.dp),
                     )
+                    val restText = Format.countdown(block.restSeconds * 1000L)
                     val summaryLine = buildList {
                         if (block.targetMuscle.isNotBlank()) add(block.targetMuscle)
                         add("${block.targetSets} × ${block.minReps}–${block.maxReps}")
                         add("RIR ${Format.rir(block.targetRir)}")
-                        add("พัก ${Format.countdown(block.restSeconds * 1000L)}")
+                        if (block.isSuperseded) add("พัก $restText")
                     }.joinToString(" · ")
-                    Text(
-                        summaryLine,
-                        style = MaterialTheme.typography.bodySmall.tabular(),
-                        color = colors.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
+                    if (block.isSuperseded) {
+                        Text(
+                            summaryLine,
+                            style = MaterialTheme.typography.bodySmall.tabular(),
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    } else {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                summaryLine,
+                                style = MaterialTheme.typography.bodySmall.tabular(),
+                                color = colors.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            StartRestPillButton(
+                                restText = restText,
+                                exerciseName = block.name,
+                                onClick = onStartRest,
+                            )
+                        }
+                    }
 
                     block.adviceMessage?.let { message ->
                         AdviceBadge(message, highlight = block.canIncrease)
@@ -362,6 +390,43 @@ fun ExerciseCard(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/** ปุ่มเริ่มจับเวลาพักเองทรงเม็ดยาบนการ์ดท่า */
+@Composable
+private fun StartRestPillButton(
+    restText: String,
+    exerciseName: String,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    // สูงเท่าปุ่มอื่นในการ์ด: พื้นที่แตะ 48dp ของ Material ทำให้การ์ดทุกใบสูงขึ้นเกินจำเป็น
+    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+        Surface(
+            onClick = onClick,
+            color = Color.Transparent,
+            contentColor = colors.primary,
+            border = BorderStroke(1.dp, colors.primary),
+            shape = RoundedCornerShape(999.dp),
+            modifier = Modifier
+                .height(32.dp)
+                .semantics { contentDescription = "เริ่มพัก $restText ของ $exerciseName" },
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.padding(horizontal = 12.dp),
+            ) {
+                Icon(Icons.Outlined.Timer, contentDescription = null, modifier = Modifier.size(14.dp))
+                Text(
+                    "พัก $restText",
+                    style = MaterialTheme.typography.labelMedium.tabular(),
+                    maxLines = 1,
+                    softWrap = false,
+                )
             }
         }
     }

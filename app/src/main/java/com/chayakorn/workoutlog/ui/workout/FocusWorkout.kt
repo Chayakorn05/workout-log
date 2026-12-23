@@ -34,6 +34,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -70,6 +72,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -93,6 +96,7 @@ import com.chayakorn.workoutlog.ui.theme.Dimens
 import com.chayakorn.workoutlog.ui.theme.tabular
 import kotlinx.coroutines.delay
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.runtime.mutableLongStateOf
 import kotlinx.coroutines.launch
 
@@ -135,6 +139,7 @@ fun FocusWorkoutView(
     onWeightChange: (exerciseId: Long, key: Long, text: String) -> Unit,
     onRepsChange: (exerciseId: Long, key: Long, text: String) -> Unit,
     onRirSelect: (exerciseId: Long, key: Long, rir: Double) -> Unit,
+    onToggleWarmup: (exerciseId: Long, key: Long) -> Unit,
     onCompleteSet: (exerciseId: Long, key: Long) -> Boolean,
     onUndoSet: (exerciseId: Long, key: Long) -> Unit,
     onAddSet: (exerciseId: Long) -> Unit,
@@ -144,6 +149,7 @@ fun FocusWorkoutView(
     onOpenSwap: (exerciseId: Long) -> Unit,
     onRevertSwap: (block: ExerciseBlockUi) -> Unit,
     onRemoveAdded: (exerciseId: Long) -> Unit,
+    onStartRest: (exerciseId: Long, isWarmup: Boolean) -> Unit,
     focusTargetExerciseId: Long? = null,
     onConsumeFocusTarget: () -> Unit = {},
     onPageChanged: (Int) -> Unit,
@@ -246,6 +252,7 @@ fun FocusWorkoutView(
                 onWeightChange = { key, text -> onWeightChange(block.exerciseId, key, text) },
                 onRepsChange = { key, text -> onRepsChange(block.exerciseId, key, text) },
                 onRirSelect = { key, rir -> onRirSelect(block.exerciseId, key, rir) },
+                onToggleWarmup = { key -> onToggleWarmup(block.exerciseId, key) },
                 onCompleteSet = { key ->
                     val ok = onCompleteSet(block.exerciseId, key)
                     if (ok) onSetCompleted(block.exerciseId)
@@ -259,6 +266,7 @@ fun FocusWorkoutView(
                 onOpenSwap = { onOpenSwap(block.exerciseId) },
                 onRevertSwap = { onRevertSwap(block) },
                 onRemoveAdded = { onRemoveAdded(block.exerciseId) },
+                onStartRest = { isWarmup -> onStartRest(block.exerciseId, isWarmup) },
             )
         }
     }
@@ -347,6 +355,7 @@ private fun FocusExercisePage(
     onWeightChange: (key: Long, text: String) -> Unit,
     onRepsChange: (key: Long, text: String) -> Unit,
     onRirSelect: (key: Long, rir: Double) -> Unit,
+    onToggleWarmup: (key: Long) -> Unit,
     onCompleteSet: (key: Long) -> Boolean,
     onUndoSet: (key: Long) -> Unit,
     onAddSet: () -> Unit,
@@ -356,6 +365,7 @@ private fun FocusExercisePage(
     onOpenSwap: () -> Unit,
     onRevertSwap: () -> Unit,
     onRemoveAdded: () -> Unit,
+    onStartRest: (isWarmup: Boolean) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val view = LocalView.current
@@ -391,8 +401,9 @@ private fun FocusExercisePage(
             modifier = Modifier
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
-                .padding(top = 12.dp, bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(top = 8.dp, bottom = 12.dp),
+            // ชิดพอให้ปุ่มฟอร์ม/สลับท่าใต้ RIR ยังอยู่บนจอโดยไม่ต้องเลื่อน
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             // กลุ่มกล้ามเนื้อ + เซ็ต X จาก Y
             Row(
@@ -496,6 +507,57 @@ private fun FocusExercisePage(
                                 Spacer(Modifier.width(4.dp))
                                 Text("เพิ่มเซ็ต", style = MaterialTheme.typography.labelMedium)
                             }
+                        }
+                    }
+                }
+            }
+
+            if (currentRow != null && !block.isSuperseded) {
+                val segShape = RoundedCornerShape(10.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(32.dp)
+                        .clip(segShape)
+                        .border(1.dp, colors.outline, segShape)
+                        .selectableGroup(),
+                ) {
+                    val options = listOf(false to "เซ็ตจริง", true to "Warm-up")
+                    options.forEachIndexed { idx, (warmupOption, label) ->
+                        if (idx > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .width(1.dp)
+                                    .height(32.dp)
+                                    .background(colors.outline),
+                            )
+                        }
+                        val isSelected = currentRow.isWarmup == warmupOption
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(32.dp)
+                                .background(if (isSelected) colors.primaryContainer else Color.Transparent)
+                                .selectable(
+                                    selected = isSelected,
+                                    role = Role.RadioButton,
+                                    onClick = {
+                                        if (!isSelected) {
+                                            selectedKey = currentRow.key
+                                            onToggleWarmup(currentRow.key)
+                                        }
+                                    },
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (isSelected) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
                         }
                     }
                 }
@@ -680,6 +742,7 @@ private fun FocusExercisePage(
         // ปุ่มใหญ่ด้านล่าง: จบเซ็ต (หรือยกเลิกติ๊กเมื่อกำลังดูเซ็ตที่เสร็จแล้ว)
         if (currentRow != null) {
             // เวลาพักแสดงเป็นปุ่มเล็กข้างปุ่มจบเซ็ต (ไม่กินพื้นที่แนวตั้ง จึงไม่บังปุ่ม RIR)
+            val restChipHeight = if (currentRow.isDone) 56.dp else 64.dp
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -692,7 +755,17 @@ private fun FocusExercisePage(
                     FocusRestChip(
                         state = restTimer,
                         onClick = onExpandRest,
-                        modifier = Modifier.height(if (currentRow.isDone) 56.dp else 64.dp),
+                        modifier = Modifier.height(restChipHeight),
+                    )
+                } else if (!block.isSuperseded) {
+                    val restSeconds = if (currentRow.isWarmup) RestTimerState.WARMUP_REST_SECONDS else block.restSeconds
+                    FocusStartRestButton(
+                        restSeconds = restSeconds,
+                        onClick = {
+                            performConfirmHaptic()
+                            onStartRest(currentRow.isWarmup)
+                        },
+                        modifier = Modifier.height(restChipHeight),
                     )
                 }
                 if (!currentRow.isDone) {
@@ -772,6 +845,45 @@ private fun FocusExercisePage(
             },
             onDismiss = { editTarget = null },
         )
+    }
+}
+
+/** ปุ่มเริ่มจับเวลาพักเองในโหมดโฟกัส (แสดงเมื่อยังไม่ได้จับเวลา) */
+@Composable
+private fun FocusStartRestButton(
+    restSeconds: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val restText = Format.countdown(restSeconds * 1000L)
+    Surface(
+        onClick = onClick,
+        color = Color.Transparent,
+        contentColor = colors.onSurface,
+        border = BorderStroke(1.dp, colors.outline),
+        shape = RoundedCornerShape(16.dp),
+        modifier = modifier
+            .width(76.dp)
+            .semantics { contentDescription = "เริ่มพัก $restText" },
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Timer, contentDescription = null, modifier = Modifier.size(14.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("พัก", style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
+            }
+            Text(
+                restText,
+                style = MaterialTheme.typography.titleMedium.tabular(),
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
     }
 }
 

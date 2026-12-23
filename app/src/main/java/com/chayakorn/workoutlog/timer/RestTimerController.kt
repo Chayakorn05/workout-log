@@ -45,8 +45,14 @@ object RestTimerController {
 
     const val CHANNEL_RUNNING = "rest_timer_running"
     const val CHANNEL_DONE = "rest_timer_done"
+    internal const val ACTION_MINUS = "com.chayakorn.workoutlog.timer.REST_MINUS"
+    internal const val ACTION_PLUS = "com.chayakorn.workoutlog.timer.REST_PLUS"
+    internal const val ACTION_SKIP = "com.chayakorn.workoutlog.timer.REST_SKIP"
     private const val NOTIFICATION_ID = 1001
     private const val ALARM_REQUEST_CODE = 2001
+    private const val MINUS_REQUEST_CODE = 2002
+    private const val PLUS_REQUEST_CODE = 2003
+    private const val SKIP_REQUEST_CODE = 2004
 
     private lateinit var appContext: Context
     private val _state = MutableStateFlow<RestTimerState?>(null)
@@ -164,6 +170,13 @@ object RestTimerController {
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 
+    private fun actionIntent(requestCode: Int, action: String): PendingIntent = PendingIntent.getBroadcast(
+        appContext,
+        requestCode,
+        Intent(appContext, RestTimerReceiver::class.java).setAction(action),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+
     private fun buildRunningNotification(state: RestTimerState) =
         NotificationCompat.Builder(appContext, CHANNEL_RUNNING)
             .setSmallIcon(R.drawable.ic_stat_timer)
@@ -177,7 +190,11 @@ object RestTimerController {
             .setOnlyAlertOnce(true)
             .setSilent(true)
             .setCategory(NotificationCompat.CATEGORY_STOPWATCH)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setContentIntent(openAppIntent())
+            .addAction(0, "−${RestTimerState.ADJUST_STEP_SECONDS} วิ", actionIntent(MINUS_REQUEST_CODE, ACTION_MINUS))
+            .addAction(0, "+${RestTimerState.ADJUST_STEP_SECONDS} วิ", actionIntent(PLUS_REQUEST_CODE, ACTION_PLUS))
+            .addAction(0, "ข้าม", actionIntent(SKIP_REQUEST_CODE, ACTION_SKIP))
             .build()
 
     private fun buildDoneNotification(label: String) =
@@ -187,6 +204,7 @@ object RestTimerController {
             .setContentText(if (label.isBlank()) "ไปเซ็ตถัดไปได้เลย" else "ไปเซ็ตถัดไป: $label")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setVibrate(VIBRATION)
             .setAutoCancel(true)
             .setTimeoutAfter(60_000)
@@ -253,6 +271,11 @@ class RestTimerReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         // แอปอาจถูกปิดไปแล้ว -> init ใหม่เพื่ออ่านสถานะจาก SharedPreferences
         RestTimerController.init(context)
-        RestTimerController.onAlarm()
+        when (intent.action) {
+            RestTimerController.ACTION_MINUS -> RestTimerController.adjust(-RestTimerState.ADJUST_STEP_SECONDS)
+            RestTimerController.ACTION_PLUS -> RestTimerController.adjust(RestTimerState.ADJUST_STEP_SECONDS)
+            RestTimerController.ACTION_SKIP -> RestTimerController.skip()
+            else -> RestTimerController.onAlarm()
+        }
     }
 }

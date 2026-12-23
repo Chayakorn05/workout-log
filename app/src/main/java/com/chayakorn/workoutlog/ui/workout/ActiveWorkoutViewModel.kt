@@ -630,6 +630,15 @@ class ActiveWorkoutViewModel(app: Application, savedStateHandle: SavedStateHandl
         launchWrite { withContext(NonCancellable) { sessionDao.deleteSetById(id) } }
     }
 
+    /** เริ่มจับเวลาพักเอง (ถ้ากำลังนับอยู่ให้เริ่มใหม่ทับ) */
+    fun startRest(exerciseId: Long, isWarmup: Boolean = false): Boolean {
+        if (isBusy) return false
+        val block = _uiState.value.blocks.firstOrNull { it.exerciseId == exerciseId } ?: return false
+        val rest = if (isWarmup) RestTimerState.WARMUP_REST_SECONDS else block.restSeconds
+        RestTimerController.start(rest, block.name)
+        return true
+    }
+
     // ---------------------------------------------------------------------
     // สลับท่า / เพิ่มท่า / เปลี่ยนกลับ เฉพาะรอบซ้อมนี้
 

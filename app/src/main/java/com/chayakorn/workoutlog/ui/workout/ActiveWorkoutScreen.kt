@@ -380,6 +380,7 @@ fun ActiveWorkoutScreen(
                             onWeightChange = viewModel::onWeightChange,
                             onRepsChange = viewModel::onRepsChange,
                             onRirSelect = viewModel::onRirSelect,
+                            onToggleWarmup = viewModel::onToggleWarmup,
                             onCompleteSet = viewModel::onCompleteSet,
                             onUndoSet = viewModel::onUndoSet,
                             onAddSet = viewModel::onAddSet,
@@ -392,6 +393,12 @@ fun ActiveWorkoutScreen(
                             },
                             onRevertSwap = handleRevertRequest,
                             onRemoveAdded = viewModel::removeAdded,
+                            onStartRest = { exId, isWarmup ->
+                                if (viewModel.startRest(exId, isWarmup)) {
+                                    lastCompletedExerciseId = exId
+                                    restOverlayExpanded = true
+                                }
+                            },
                             focusTargetExerciseId = focusTargetExerciseId,
                             onConsumeFocusTarget = { focusTargetExerciseId = null },
                             onPageChanged = { focusPageIndex = it },
@@ -443,6 +450,15 @@ fun ActiveWorkoutScreen(
                                     },
                                     onRevertSwap = { handleRevertRequest(block) },
                                     onRemoveAdded = { viewModel.removeAdded(id) },
+                                    onStartRest = {
+                                        if (viewModel.startRest(id)) {
+                                            lastCompletedExerciseId = id
+                                            view.performHapticFeedback(
+                                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.CONFIRM
+                                                else HapticFeedbackConstants.VIRTUAL_KEY
+                                            )
+                                        }
+                                    },
                                 )
                             }
                             item(key = "add_session_exercise") {

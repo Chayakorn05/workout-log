@@ -92,6 +92,11 @@ class RestTimerStateTest {
         assertEquals(75_000, t.adjustedBy(-15, 10_000)!!.endAtMillis)
         // เหลือ 10 วิ แล้วกด -15 -> หมดเวลา
         assertNull(t.adjustedBy(-15, 80_000))
+        // เหลือพอดี 15 วิ ก็ถือว่าหมดเวลา
+        assertNull(t.adjustedBy(-15, 75_000))
+        // เวลารวมปรับตาม แต่ไม่ต่ำกว่า 1 วิ
+        assertEquals(105, t.adjustedBy(15, 10_000)!!.totalSeconds)
+        assertEquals(1, RestTimerState(20_000, 10, "x").adjustedBy(-15, 0)!!.totalSeconds)
     }
 
     @Test fun `countdown and duration formatting`() {

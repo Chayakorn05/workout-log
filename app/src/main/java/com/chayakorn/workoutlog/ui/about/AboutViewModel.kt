@@ -11,6 +11,7 @@ import com.chayakorn.workoutlog.data.BackupFiles
 import com.chayakorn.workoutlog.data.BackupManager
 import com.chayakorn.workoutlog.domain.BackupCodec
 import com.chayakorn.workoutlog.domain.BackupData
+import com.chayakorn.workoutlog.domain.DeloadAdvisor
 import com.chayakorn.workoutlog.domain.Sex
 import com.chayakorn.workoutlog.timer.RestTimerController
 import kotlinx.coroutines.CancellationException
@@ -24,6 +25,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import java.time.LocalDate
 
 data class AboutBackupUiState(
     val busy: Boolean = false,
@@ -37,6 +39,8 @@ data class AboutBackupUiState(
     val autoBackupFolderUri: String? = null,
     val autoBackupFolderLabel: String = "",
     val autoBackupFailed: Boolean = false,
+    val isDeloadActive: Boolean = false,
+    val deloadDaysRemaining: Int = 0,
 ) {
     val hasAutoBackupFolder: Boolean get() = !autoBackupFolderUri.isNullOrBlank()
 }
@@ -84,7 +88,9 @@ class AboutViewModel(app: Application) : AndroidViewModel(app) {
         db.backupDao().observeSessionCount(),
         db.backupDao().observeSetLogCount(),
         autoBackupPrefsState,
-    ) { action, sessions, sets, ab ->
+        prefs.observeDeloadStartEpochDay(),
+    ) { action, sessions, sets, ab, deloadStart ->
+        val todayEpochDay = LocalDate.now().toEpochDay()
         AboutBackupUiState(
             busy = action.busy,
             pendingImport = action.pendingImport,
@@ -97,6 +103,8 @@ class AboutViewModel(app: Application) : AndroidViewModel(app) {
             autoBackupFolderUri = ab.autoBackupFolderUri,
             autoBackupFolderLabel = AutoBackup.folderLabel(ab.autoBackupFolderUri),
             autoBackupFailed = ab.autoBackupFailed,
+            isDeloadActive = DeloadAdvisor.isDeloadActive(deloadStart, todayEpochDay),
+            deloadDaysRemaining = DeloadAdvisor.deloadDaysRemaining(deloadStart, todayEpochDay),
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AboutBackupUiState())
 
@@ -233,6 +241,16 @@ class AboutViewModel(app: Application) : AndroidViewModel(app) {
 
     fun cancelImport() {
         actionState.update { it.copy(pendingImport = null) }
+    }
+
+    /** เริ่มสัปดาห์ deload 7 วันตั้งแต่วันนี้ */
+    fun startDeload() {
+        prefs.startDeload(LocalDate.now().toEpochDay())
+    }
+
+    /** จบสัปดาห์ deload ก่อนกำหนด */
+    fun endDeload() {
+        prefs.endDeload()
     }
 
     fun clearMessage() {

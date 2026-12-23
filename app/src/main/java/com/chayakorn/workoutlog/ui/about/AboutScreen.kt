@@ -113,6 +113,8 @@ fun AboutScreen(onBack: () -> Unit, viewModel: AboutViewModel = viewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val colors = MaterialTheme.colorScheme
+    var startDeloadDialogOpen by rememberSaveable { mutableStateOf(false) }
+    var endDeloadDialogOpen by rememberSaveable { mutableStateOf(false) }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
@@ -330,6 +332,47 @@ fun AboutScreen(onBack: () -> Unit, viewModel: AboutViewModel = viewModel()) {
                 }
             }
 
+            WorkoutCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        "สัปดาห์ deload",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.onSurface,
+                    )
+                    if (state.isDeloadActive) {
+                        Text(
+                            "กำลัง deload · เหลืออีก ${state.deloadDaysRemaining} วัน",
+                            style = MaterialTheme.typography.bodySmall.tabular(),
+                            color = colors.secondary,
+                        )
+                        OutlinedButton(
+                            onClick = { endDeloadDialogOpen = true },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("จบ deload")
+                        }
+                    } else {
+                        Text(
+                            "ลดเซ็ตลงครึ่งหนึ่ง น้ำหนักราว 60% นาน 7 วัน",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                        )
+                        OutlinedButton(
+                            onClick = { startDeloadDialogOpen = true },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("เริ่ม deload")
+                        }
+                    }
+                }
+            }
+
             Text(
                 "แนวคิดที่แอปใช้",
                 style = MaterialTheme.typography.titleSmall,
@@ -386,6 +429,28 @@ fun AboutScreen(onBack: () -> Unit, viewModel: AboutViewModel = viewModel()) {
             confirmLabel = "นำเข้าและแทนที่",
             onConfirm = viewModel::confirmImport,
             onDismiss = viewModel::cancelImport,
+        )
+    }
+
+    if (startDeloadDialogOpen) {
+        ConfirmDialog(
+            title = "เริ่มสัปดาห์ deload?",
+            message = "รอบที่เริ่มหลังจากนี้ 7 วัน จะลดเซ็ตลงครึ่งหนึ่งและแนะนำน้ำหนักราว 60% รอบที่ซ้อมค้างอยู่ไม่เปลี่ยน",
+            confirmLabel = "เริ่ม deload",
+            destructive = false,
+            onConfirm = viewModel::startDeload,
+            onDismiss = { startDeloadDialogOpen = false },
+        )
+    }
+
+    if (endDeloadDialogOpen) {
+        ConfirmDialog(
+            title = "จบสัปดาห์ deload?",
+            message = "หลังจากจบ deload แอปจะกลับไปแนะนำน้ำหนักและจำนวนเซ็ตตามปกติ",
+            confirmLabel = "จบ deload",
+            destructive = false,
+            onConfirm = viewModel::endDeload,
+            onDismiss = { endDeloadDialogOpen = false },
         )
     }
 }

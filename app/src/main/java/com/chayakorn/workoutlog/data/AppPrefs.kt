@@ -88,6 +88,17 @@ class AppPrefs(context: Context) {
     fun observeDeloadSnoozeUntilEpochDay(): Flow<Long?> =
         observeNullableLong(KEY_DELOAD_SNOOZE_UNTIL_EPOCH_DAY) { deloadSnoozeUntilEpochDay }
 
+    /** เริ่มสัปดาห์ deload ตั้งแต่วันที่กำหนด และล้างการซ่อนคำแนะนำ */
+    fun startDeload(todayEpochDay: Long) {
+        deloadStartEpochDay = todayEpochDay
+        deloadSnoozeUntilEpochDay = null
+    }
+
+    /** จบสัปดาห์ deload ก่อนกำหนด */
+    fun endDeload() {
+        deloadStartEpochDay = null
+    }
+
     /** เป้าหมายคาร์ดิโอรายสัปดาห์เป็นนาที (0..1000, ค่าเริ่มต้น: 150, 0 = ปิด) */
     var weeklyCardioGoalMinutes: Int
         get() = prefs.getInt(KEY_WEEKLY_CARDIO_GOAL_MINUTES, DEFAULT_WEEKLY_CARDIO_GOAL_MINUTES)

@@ -585,8 +585,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     fun startDeload() {
         val now = System.currentTimeMillis()
         val today = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate().toEpochDay()
-        prefs.deloadStartEpochDay = today
-        prefs.deloadSnoozeUntilEpochDay = null
+        prefs.startDeload(today)
         todayMillis.value = now
     }
 
@@ -600,7 +599,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     /** จบสัปดาห์ deload ก่อนกำหนด */
     fun endDeload() {
-        prefs.deloadStartEpochDay = null
+        prefs.endDeload()
         todayMillis.value = System.currentTimeMillis()
     }
 
