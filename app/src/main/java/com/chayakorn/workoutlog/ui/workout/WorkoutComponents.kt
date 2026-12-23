@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Whatshot
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -70,6 +71,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -135,6 +137,7 @@ fun ExerciseCard(
     onRemoveRow: (Long) -> Unit,
     onAddSet: () -> Unit,
     onOpenWarmup: () -> Unit,
+    onOpenHistory: () -> Unit,
     onOpenSwap: () -> Unit,
     onRevertSwap: () -> Unit,
     onRemoveAdded: () -> Unit,
@@ -191,6 +194,12 @@ fun ExerciseCard(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
+                if (expanded) {
+                    ExerciseHistoryIconButton(
+                        exerciseName = block.name,
+                        onClick = onOpenHistory,
+                    )
+                }
                 // ป้าย เสร็จ/เป้า (มีไอคอนเช็ก + พื้นเขียวมะนาวเมื่อทำครบเป้า)
                 Surface(
                     color = if (isTargetReached) colors.primary else colors.surfaceContainerHighest,
@@ -464,6 +473,32 @@ internal fun ExerciseChangeBadges(
                 )
             }
         }
+    }
+}
+
+/** ปุ่มไอคอนเปิดดูประวัติ 5 รอบล่าสุดและ PR ของท่านี้ */
+@Composable
+internal fun ExerciseHistoryIconButton(
+    exerciseName: String,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(34.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(
+                role = Role.Button,
+                onClickLabel = "ดูประวัติของ $exerciseName",
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            Icons.Outlined.History,
+            contentDescription = "ดูประวัติของ $exerciseName",
+            tint = MaterialTheme.colorScheme.secondary,
+            modifier = Modifier.size(20.dp),
+        )
     }
 }
 

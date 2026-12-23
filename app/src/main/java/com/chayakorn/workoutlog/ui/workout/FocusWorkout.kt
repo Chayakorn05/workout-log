@@ -140,6 +140,7 @@ fun FocusWorkoutView(
     onAddSet: (exerciseId: Long) -> Unit,
     onRemoveRow: (exerciseId: Long, key: Long) -> Unit,
     onOpenWarmup: (exerciseId: Long) -> Unit,
+    onOpenHistory: (exerciseId: Long) -> Unit,
     onOpenSwap: (exerciseId: Long) -> Unit,
     onRevertSwap: (block: ExerciseBlockUi) -> Unit,
     onRemoveAdded: (exerciseId: Long) -> Unit,
@@ -254,6 +255,7 @@ fun FocusWorkoutView(
                 onAddSet = { onAddSet(block.exerciseId) },
                 onRemoveRow = { key -> onRemoveRow(block.exerciseId, key) },
                 onOpenWarmup = { onOpenWarmup(block.exerciseId) },
+                onOpenHistory = { onOpenHistory(block.exerciseId) },
                 onOpenSwap = { onOpenSwap(block.exerciseId) },
                 onRevertSwap = { onRevertSwap(block) },
                 onRemoveAdded = { onRemoveAdded(block.exerciseId) },
@@ -350,6 +352,7 @@ private fun FocusExercisePage(
     onAddSet: () -> Unit,
     onRemoveRow: (key: Long) -> Unit,
     onOpenWarmup: () -> Unit,
+    onOpenHistory: () -> Unit,
     onOpenSwap: () -> Unit,
     onRevertSwap: () -> Unit,
     onRemoveAdded: () -> Unit,
@@ -415,15 +418,26 @@ private fun FocusExercisePage(
                 }
             }
 
-            // ชื่อท่าขนาดใหญ่ + ข้อมูลครั้งก่อน
+            // ชื่อท่าขนาดใหญ่ + ปุ่มดูประวัติ + ข้อมูลครั้งก่อน
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    block.name,
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = colors.onSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        block.name,
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = colors.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    ExerciseHistoryIconButton(
+                        exerciseName = block.name,
+                        onClick = onOpenHistory,
+                    )
+                }
                 val previousShort = WorkoutFocus.formatPreviousShort(currentRow?.previousText)
                 if (previousShort != null) {
                     Text(

@@ -16,6 +16,7 @@ import com.chayakorn.workoutlog.data.SetLog
 import com.chayakorn.workoutlog.domain.DeloadAdvisor
 import com.chayakorn.workoutlog.domain.DoubleProgression
 import com.chayakorn.workoutlog.domain.DraftRestore
+import com.chayakorn.workoutlog.domain.ExerciseHistory
 import com.chayakorn.workoutlog.domain.ExerciseLibraryStats
 import com.chayakorn.workoutlog.domain.Format
 import com.chayakorn.workoutlog.domain.PlannedExerciseSource
@@ -27,13 +28,16 @@ import com.chayakorn.workoutlog.domain.SetInput
 import com.chayakorn.workoutlog.domain.SetRows
 import com.chayakorn.workoutlog.domain.WarmupSet
 import com.chayakorn.workoutlog.timer.RestTimerController
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -107,6 +111,7 @@ data class ActiveWorkoutUiState(
     val keepScreenOn: Boolean = true,
     val focusMode: Boolean = false,
     val isDeload: Boolean = false,
+    val notes: String = "",
 ) {
     val loggedSetCount: Int get() = blocks.sumOf { b -> b.rows.count { it.isDone } }
 }
@@ -171,6 +176,7 @@ class ActiveWorkoutViewModel(app: Application, savedStateHandle: SavedStateHandl
     private val lastSets = mutableMapOf<Long, List<SetLog>>()
     private var nextKey = 1L
     private var finishing = false
+    private var notesLoaded = false
     /** ชื่อท่าทั้งหมดในคลังรวมท่าที่ซ่อนไว้ (กันแนะนำท่าที่มีอยู่แล้ว)  null = ยังโหลดไม่เสร็จ */
     val libraryNames: StateFlow<Set<String>?> = combine(
         exerciseDao.observeAll(),
@@ -312,6 +318,13 @@ class ActiveWorkoutViewModel(app: Application, savedStateHandle: SavedStateHandl
             changes.map { it.exerciseId } +
             blocks.map { it.exerciseId }
 
+        val loadedNotes = if (!notesLoaded) {
+            notesLoaded = true
+            session.notes
+        } else {
+            _uiState.value.notes
+        }
+
         _uiState.update {
             it.copy(
                 isLoading = false,
@@ -319,6 +332,7 @@ class ActiveWorkoutViewModel(app: Application, savedStateHandle: SavedStateHandl
                 startedAt = session.startedAt,
                 blocks = blocks,
                 isDeload = isDeload,
+                notes = loadedNotes,
             )
         }
     }
@@ -923,6 +937,25 @@ class ActiveWorkoutViewModel(app: Application, savedStateHandle: SavedStateHandl
         }
         restructureJob = job
         job.invokeOnCompletion { if (restructureJob === job) restructureJob = null }
+    }
+
+    /** ประวัติ 5 รอบล่าสุดและสถิติ PR ของท่านี้ (ไม่รวมรอบที่กำลังซ้อมอยู่) */
+    fun exerciseHistory(exerciseId: Long): Flow<ExerciseHistory> =
+        sessionDao.observeWorkingSetsWithTime(exerciseId)
+            .map { rows -> ExerciseHistory.from(rows) }
+            .flowOn(Dispatchers.Default)
+
+    fun onNotesChange(text: String) {
+        if (finishing) return
+        _uiState.update { it.copy(notes = text) }
+        val trimmed = text.trim()
+        launchWrite {
+            withContext(NonCancellable) {
+                DraftStore.runInQueue {
+                    sessionDao.updateNotes(sessionId, trimmed)
+                }
+            }
+        }
     }
 
     fun onToggleKeepScreenOn() {

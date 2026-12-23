@@ -174,6 +174,23 @@ class DaoAndDraftStoreTest {
         assertNull(sDao.getSession(sessionId))
     }
 
+    /** งานที่เข้าคิวทีหลังต้องไม่แซงงานก่อนหน้า แม้งานก่อนหน้ากำลังรอฐานข้อมูลอยู่ */
+    @Test
+    fun draftStore_runsQueuedWorkStrictlyInOrder() = runBlocking {
+        val sDao = db.sessionDao()
+        val sessionId = sDao.insertSession(WorkoutSession(routineId = null, startedAt = 1000L, endedAt = null))
+
+        repeat(300) { i ->
+            DraftStore.save(sDao, sessionId, 10L, listOf(SetDraft(sessionId, 10L, 0, false, "$i", "8", null, null)))
+            assertEquals("$i", DraftStore.load(sDao, sessionId).singleOrNull()?.weightText)
+        }
+        repeat(100) {
+            DraftStore.save(sDao, sessionId, 10L, listOf(SetDraft(sessionId, 10L, 0, false, "60", "8", null, null)))
+            DraftStore.clearAndWait(sDao, sessionId)
+            assertTrue(DraftStore.load(sDao, sessionId).isEmpty())
+        }
+    }
+
     @Test
     fun backupManager_exportAndRestoreRoundTrip() = runBlocking {
         val rDao = db.routineDao()

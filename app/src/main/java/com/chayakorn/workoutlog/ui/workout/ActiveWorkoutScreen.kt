@@ -19,18 +19,22 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDownward
@@ -38,6 +42,7 @@ import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.outlined.CenterFocusStrong
+import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -47,11 +52,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -68,6 +75,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -78,6 +88,8 @@ import com.chayakorn.workoutlog.domain.RestTimerState
 import com.chayakorn.workoutlog.domain.WorkoutFocus
 import com.chayakorn.workoutlog.timer.RestTimerController
 import com.chayakorn.workoutlog.ui.common.ConfirmDialog
+import com.chayakorn.workoutlog.ui.common.SessionNotesField
+import com.chayakorn.workoutlog.ui.theme.Dimens
 import com.chayakorn.workoutlog.ui.theme.tabular
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -100,10 +112,14 @@ fun ActiveWorkoutScreen(
     val scope = rememberCoroutineScope()
     var showFinishDialog by rememberSaveable { mutableStateOf(false) }
     var warmupExerciseId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var historyExerciseId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var notesSheetOpen by rememberSaveable { mutableStateOf(false) }
     var swapSheetOpen by rememberSaveable { mutableStateOf(false) }
     var swapTargetExerciseId by rememberSaveable { mutableStateOf<Long?>(null) }
     var pendingRevertExerciseId by rememberSaveable { mutableStateOf<Long?>(null) }
     var focusTargetExerciseId by rememberSaveable { mutableStateOf<Long?>(null) }
+    // ชื่อท่าเดิมที่กำลังจะกลับมา (ท่าที่ติ๊กแล้วจะย้ายไปท้ายรายการ ถ้าไม่เลื่อนกลับ หน้าจอจะตามไปท้ายด้วย)
+    var revertedToName by rememberSaveable { mutableStateOf<String?>(null) }
     var restOverlayExpanded by rememberSaveable { mutableStateOf(false) }
     var focusPageIndex by rememberSaveable { mutableIntStateOf(0) }
     var lastCompletedExerciseId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -113,6 +129,16 @@ fun ActiveWorkoutScreen(
             pendingRevertExerciseId = block.exerciseId
         } else {
             viewModel.revertSwap(block.exerciseId)
+        }
+    }
+
+    LaunchedEffect(revertedToName, state.blocks) {
+        val name = revertedToName ?: return@LaunchedEffect
+        val index = state.blocks.indexOfFirst { it.name == name && !it.isSuperseded }
+        if (index >= 0) {
+            if (state.focusMode) focusTargetExerciseId = state.blocks[index].exerciseId
+            else listState.scrollToItem(index)
+            revertedToName = null
         }
     }
 
@@ -166,15 +192,53 @@ fun ActiveWorkoutScreen(
                         }
                     },
                     title = {
-                        Column {
+                        val hasNotes = state.notes.isNotBlank()
+                        val noteTint = if (hasNotes) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                        Column(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(
+                                    enabled = !state.isLoading && !state.sessionMissing,
+                                    role = Role.Button,
+                                    onClickLabel = "จดโน้ต",
+                                    onClick = { notesSheetOpen = true },
+                                )
+                                .semantics { contentDescription = "จดโน้ตของรอบนี้" }
+                                .padding(horizontal = 4.dp, vertical = 2.dp),
+                        ) {
                             SessionTimer(state.startedAt)
-                            Text(
-                                state.routineName,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                if (state.routineName.isNotBlank()) {
+                                    Text(
+                                        state.routineName,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                }
+                                Icon(
+                                    Icons.Outlined.EditNote,
+                                    contentDescription = null,
+                                    tint = noteTint,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    "โน้ต",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = noteTint,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
                         }
                     },
                     actions = {
@@ -321,6 +385,7 @@ fun ActiveWorkoutScreen(
                             onAddSet = viewModel::onAddSet,
                             onRemoveRow = viewModel::onRemoveRow,
                             onOpenWarmup = { warmupExerciseId = it },
+                            onOpenHistory = { historyExerciseId = it },
                             onOpenSwap = { id ->
                                 swapTargetExerciseId = id
                                 swapSheetOpen = true
@@ -371,6 +436,7 @@ fun ActiveWorkoutScreen(
                                     onRemoveRow = { key -> viewModel.onRemoveRow(id, key) },
                                     onAddSet = { viewModel.onAddSet(id) },
                                     onOpenWarmup = { warmupExerciseId = id },
+                                    onOpenHistory = { historyExerciseId = id },
                                     onOpenSwap = {
                                         swapTargetExerciseId = id
                                         swapSheetOpen = true
@@ -498,7 +564,10 @@ fun ActiveWorkoutScreen(
                 message = "เซ็ตที่ติ๊กแล้วของ ${block.name} ยังอยู่ และ $replacesName จะกลับมา",
                 confirmLabel = "เปลี่ยนกลับ",
                 destructive = false,
-                onConfirm = { viewModel.revertSwap(block.exerciseId) },
+                onConfirm = {
+                    revertedToName = replacesName
+                    viewModel.revertSwap(block.exerciseId)
+                },
                 onDismiss = { pendingRevertExerciseId = null },
             )
         } else if (!state.isLoading) {
@@ -547,6 +616,84 @@ fun ActiveWorkoutScreen(
                     swapTargetExerciseId = null
                 },
             )
+        }
+    }
+
+    if (notesSheetOpen) {
+        SessionNotesSheet(
+            initialNotes = state.notes,
+            onNotesChange = viewModel::onNotesChange,
+            onDismiss = { notesSheetOpen = false },
+        )
+    }
+
+    historyExerciseId?.let { exId ->
+        val block = state.blocks.firstOrNull { it.exerciseId == exId }
+        if (block != null) {
+            val historyFlow = remember(exId) { viewModel.exerciseHistory(exId) }
+            val history by historyFlow.collectAsStateWithLifecycle(initialValue = null)
+            ExerciseHistorySheet(
+                exerciseName = block.name,
+                history = history,
+                onDismiss = { historyExerciseId = null },
+            )
+        } else if (!state.isLoading) {
+            LaunchedEffect(exId, state.blocks) { historyExerciseId = null }
+        }
+    }
+}
+
+/** Bottom Sheet จดโน้ตของรอบซ้อม (บันทึกอัตโนมัติทุกครั้งที่พิมพ์) */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SessionNotesSheet(
+    initialNotes: String,
+    onNotesChange: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = colors.surfaceContainer,
+        contentWindowInsets = { WindowInsets(0) },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = Dimens.ScreenPadding)
+                .padding(bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "โน้ตของรอบนี้",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = colors.onSurface,
+                )
+                Text(
+                    text = "บันทึกอัตโนมัติ ดูย้อนหลังได้ใน History",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+            SessionNotesField(
+                initial = initialNotes,
+                onChange = onNotesChange,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                Button(onClick = onDismiss) {
+                    Text("เสร็จ")
+                }
+            }
         }
     }
 }

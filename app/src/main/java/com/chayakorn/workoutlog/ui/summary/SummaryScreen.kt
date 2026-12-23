@@ -17,10 +17,12 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -65,6 +67,7 @@ import com.chayakorn.workoutlog.domain.RecordType
 import com.chayakorn.workoutlog.domain.SessionSummary
 import com.chayakorn.workoutlog.ui.common.AnimatedNumberText
 import com.chayakorn.workoutlog.ui.common.ConfettiBurst
+import com.chayakorn.workoutlog.ui.common.SessionNotesField
 import com.chayakorn.workoutlog.ui.common.WorkoutCard
 import com.chayakorn.workoutlog.ui.common.rememberReducedMotion
 import com.chayakorn.workoutlog.ui.common.workoutTopBarColors
@@ -101,8 +104,19 @@ fun SummaryScreen(onDone: () -> Unit, viewModel: SummaryViewModel = viewModel())
             s == null -> Box(Modifier.padding(padding).fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
                 Text("ไม่พบรอบการซ้อมนี้", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            else -> Box(Modifier.padding(padding).fillMaxSize()) {
-                SummaryContent(s, Modifier.fillMaxSize())
+            else -> Box(
+                modifier = Modifier
+                    .padding(padding)
+                    .consumeWindowInsets(padding)
+                    .imePadding()
+                    .fillMaxSize(),
+            ) {
+                SummaryContent(
+                    s = s,
+                    notes = state.notes,
+                    onNotesChange = viewModel::onNotesChange,
+                    modifier = Modifier.fillMaxSize(),
+                )
                 if (!s.isDeload && s.records.isNotEmpty()) {
                     ConfettiBurst(Modifier.fillMaxSize())
                 }
@@ -112,7 +126,12 @@ fun SummaryScreen(onDone: () -> Unit, viewModel: SummaryViewModel = viewModel())
 }
 
 @Composable
-private fun SummaryContent(s: SessionSummary, modifier: Modifier) {
+private fun SummaryContent(
+    s: SessionSummary,
+    notes: String,
+    onNotesChange: (String) -> Unit,
+    modifier: Modifier,
+) {
     LazyColumn(
         modifier = modifier,
         contentPadding = PaddingValues(Dimens.ScreenPadding),
@@ -139,6 +158,36 @@ private fun SummaryContent(s: SessionSummary, modifier: Modifier) {
             item {
                 NextSessionCard(recommendations = s.recommendations)
             }
+        }
+
+        item(key = "session_notes") {
+            SummaryNotesCard(
+                initialNotes = notes,
+                onNotesChange = onNotesChange,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SummaryNotesCard(
+    initialNotes: String,
+    onNotesChange: (String) -> Unit,
+) {
+    WorkoutCard(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                "โน้ตของรอบนี้",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            SessionNotesField(
+                initial = initialNotes,
+                onChange = onNotesChange,
+            )
         }
     }
 }

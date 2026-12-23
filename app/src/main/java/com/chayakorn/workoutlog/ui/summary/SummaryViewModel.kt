@@ -5,19 +5,24 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import com.chayakorn.workoutlog.data.AppDatabase
+import com.chayakorn.workoutlog.data.DraftStore
 import com.chayakorn.workoutlog.domain.ExerciseInfo
 import com.chayakorn.workoutlog.domain.ProgressionTarget
 import com.chayakorn.workoutlog.domain.SessionSummaries
 import com.chayakorn.workoutlog.domain.SessionSummary
 import com.chayakorn.workoutlog.domain.WorkoutMath
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class SummaryUiState(
     val isLoading: Boolean = true,
     val summary: SessionSummary? = null,
+    val notes: String = "",
 )
 
 /** หน้า Workout Summary: คำนวณครั้งเดียวตอนเปิดหน้า */
@@ -78,7 +83,20 @@ class SummaryViewModel(app: Application, savedStateHandle: SavedStateHandle) : A
                 previousVolumeKg = previousVolumeKg,
                 isDeload = session.isDeload,
             )
-            _uiState.value = SummaryUiState(isLoading = false, summary = built)
+            _uiState.value = SummaryUiState(isLoading = false, summary = built, notes = session.notes)
+        }
+    }
+
+    fun onNotesChange(text: String) {
+        if (_uiState.value.summary == null) return
+        _uiState.update { it.copy(notes = text) }
+        val trimmed = text.trim()
+        viewModelScope.launch {
+            withContext(NonCancellable) {
+                DraftStore.runInQueue {
+                    db.sessionDao().updateNotes(sessionId, trimmed)
+                }
+            }
         }
     }
 
