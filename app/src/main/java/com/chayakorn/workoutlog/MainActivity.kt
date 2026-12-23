@@ -10,6 +10,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.chayakorn.workoutlog.data.AutoBackup
 import com.chayakorn.workoutlog.timer.RestTimerController
 import com.chayakorn.workoutlog.ui.navigation.AppNavigation
 import com.chayakorn.workoutlog.ui.theme.WorkoutTheme
@@ -17,6 +18,11 @@ import com.chayakorn.workoutlog.ui.theme.WorkoutTheme
 class MainActivity : ComponentActivity() {
     /** true = เพิ่งกดปุ่มเริ่มซ้อมบน widget และยังไม่ได้เปิดหน้าซ้อม */
     private var startWorkoutRequested by mutableStateOf(false)
+
+    override fun onStart() {
+        super.onStart()
+        AutoBackup.runIfDue(this)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // แอปใช้ธีมมืดเสมอ: ไอคอน status bar / navigation bar เป็นสีขาว

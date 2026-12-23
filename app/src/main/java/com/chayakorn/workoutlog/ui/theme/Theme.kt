@@ -56,6 +56,9 @@ object CardioColors {
     val Container = Color(0xFF17344E)
 }
 
+/** สีแจ้งเตือน (เหลืองอำพัน) ใช้กับการ์ดเตือนสำรองข้อมูล */
+val WarningColor = Color(0xFFFFC46B)
+
 private val base = Typography()
 
 /** ขยายตัวอักษรขึ้นจากค่าปกติประมาณ 10–15% และใช้ tabular figures กับสไตล์หัวข้อ/ตัวเลขเด่น */

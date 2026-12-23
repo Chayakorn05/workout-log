@@ -38,7 +38,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -57,8 +59,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.chayakorn.workoutlog.BuildConfig
+import com.chayakorn.workoutlog.data.AutoBackup
+import com.chayakorn.workoutlog.domain.AutoBackupPolicy
 import com.chayakorn.workoutlog.ui.common.ConfirmDialog
 import com.chayakorn.workoutlog.ui.common.SubScreenHeader
+import com.chayakorn.workoutlog.ui.common.ThaiDates
 import com.chayakorn.workoutlog.ui.common.WorkoutCard
 import com.chayakorn.workoutlog.ui.theme.Dimens
 import com.chayakorn.workoutlog.ui.theme.tabular
@@ -116,6 +121,10 @@ fun AboutScreen(onBack: () -> Unit, viewModel: AboutViewModel = viewModel()) {
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri -> if (uri != null) viewModel.prepareImportFrom(uri) }
+
+    val folderPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri -> if (uri != null) viewModel.onAutoBackupFolderSelected(uri) }
 
     LaunchedEffect(state.message) {
         val msg = state.message ?: return@LaunchedEffect
@@ -177,6 +186,15 @@ fun AboutScreen(onBack: () -> Unit, viewModel: AboutViewModel = viewModel()) {
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant,
                     )
+                    val lastBackupText = state.lastBackupAt?.let { at ->
+                        val kindLabel = if (state.lastBackupWasAuto) "อัตโนมัติ" else "ส่งออกเอง"
+                        "สำรองล่าสุด ${ThaiDates.shortDateTime(at)} · $kindLabel"
+                    } ?: "ยังไม่มีบันทึกว่าเคยสำรอง"
+                    Text(
+                        lastBackupText,
+                        style = MaterialTheme.typography.bodySmall.tabular(),
+                        color = colors.onSurfaceVariant,
+                    )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -203,6 +221,109 @@ fun AboutScreen(onBack: () -> Unit, viewModel: AboutViewModel = viewModel()) {
                             Spacer(Modifier.width(6.dp))
                             Text("นำเข้า", maxLines = 1)
                         }
+                    }
+                }
+            }
+
+            WorkoutCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "สำรองอัตโนมัติ",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.onSurface,
+                            )
+                            Text(
+                                if (state.hasAutoBackupFolder) {
+                                    "สัปดาห์ละครั้ง ตอนเปิดแอปหรือจบรอบ"
+                                } else {
+                                    "สัปดาห์ละครั้ง ตอนเปิดแอปหรือจบรอบ · เปิดแล้วเลือกหรือสร้างโฟลเดอร์เก็บไฟล์"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Switch(
+                            checked = state.autoBackupEnabled,
+                            enabled = !state.busy,
+                            onCheckedChange = { checked ->
+                                if (checked) {
+                                    if (state.hasAutoBackupFolder) {
+                                        viewModel.setAutoBackupEnabled(true)
+                                    } else {
+                                        folderPickerLauncher.launch(AutoBackup.pickerStartUri(state.autoBackupFolderUri))
+                                    }
+                                } else {
+                                    viewModel.setAutoBackupEnabled(false)
+                                }
+                            },
+                        )
+                    }
+
+                    if (state.autoBackupEnabled) {
+                        if (state.autoBackupFailed) {
+                            Text(
+                                "สำรองล่าสุดไม่สำเร็จ เลือกโฟลเดอร์ใหม่แล้วลองอีกครั้ง",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.error,
+                            )
+                        }
+                        HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.6f))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    "โฟลเดอร์",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.onSurfaceVariant,
+                                )
+                                Text(
+                                    state.autoBackupFolderLabel.ifBlank { "ที่เก็บข้อมูลในเครื่อง" },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            TextButton(
+                                onClick = { folderPickerLauncher.launch(AutoBackup.pickerStartUri(state.autoBackupFolderUri)) },
+                                enabled = !state.busy,
+                            ) {
+                                Text("เปลี่ยน")
+                            }
+                        }
+                        Text(
+                            "เก็บไว้ ${AutoBackupPolicy.KEEP_FILES} ไฟล์ล่าสุด",
+                            style = MaterialTheme.typography.bodySmall.tabular(),
+                            color = colors.onSurfaceVariant,
+                        )
+                        OutlinedButton(
+                            onClick = viewModel::runAutoBackupNow,
+                            enabled = !state.busy,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("สำรองตอนนี้")
+                        }
+                        Text(
+                            "ไฟล์อยู่ในมือถือเครื่องนี้ ควรกดส่งออกไปเก็บนอกเครื่องเป็นระยะ",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                        )
                     }
                 }
             }

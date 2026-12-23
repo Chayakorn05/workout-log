@@ -4,17 +4,16 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.chayakorn.workoutlog.BuildConfig
 import com.chayakorn.workoutlog.data.AppDatabase
 import com.chayakorn.workoutlog.data.AppPrefs
+import com.chayakorn.workoutlog.data.AutoBackup
+import com.chayakorn.workoutlog.data.BackupFiles
 import com.chayakorn.workoutlog.data.BackupManager
 import com.chayakorn.workoutlog.domain.BackupCodec
 import com.chayakorn.workoutlog.domain.BackupData
-import com.chayakorn.workoutlog.domain.BackupDeload
-import com.chayakorn.workoutlog.domain.BackupProfile
-import com.chayakorn.workoutlog.domain.BackupSettings
 import com.chayakorn.workoutlog.domain.Sex
 import com.chayakorn.workoutlog.timer.RestTimerController
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -32,7 +31,15 @@ data class AboutBackupUiState(
     val message: String? = null,
     val sessionCount: Int = 0,
     val setCount: Int = 0,
-)
+    val lastBackupAt: Long? = null,
+    val lastBackupWasAuto: Boolean = false,
+    val autoBackupEnabled: Boolean = false,
+    val autoBackupFolderUri: String? = null,
+    val autoBackupFolderLabel: String = "",
+    val autoBackupFailed: Boolean = false,
+) {
+    val hasAutoBackupFolder: Boolean get() = !autoBackupFolderUri.isNullOrBlank()
+}
 
 class AboutViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -46,19 +53,50 @@ class AboutViewModel(app: Application) : AndroidViewModel(app) {
         val message: String? = null,
     )
 
+    private data class AutoBackupPrefsState(
+        val lastBackupAt: Long? = null,
+        val lastBackupWasAuto: Boolean = false,
+        val autoBackupEnabled: Boolean = false,
+        val autoBackupFolderUri: String? = null,
+        val autoBackupFailed: Boolean = false,
+    )
+
     private val actionState = MutableStateFlow(ActionState())
+
+    private val autoBackupPrefsState = combine(
+        prefs.observeLastBackupAt(),
+        prefs.observeLastBackupWasAuto(),
+        prefs.observeAutoBackupEnabled(),
+        prefs.observeAutoBackupFolderUri(),
+        prefs.observeAutoBackupFailed(),
+    ) { lastAt, wasAuto, enabled, folderUri, failed ->
+        AutoBackupPrefsState(
+            lastBackupAt = lastAt,
+            lastBackupWasAuto = wasAuto,
+            autoBackupEnabled = enabled,
+            autoBackupFolderUri = folderUri,
+            autoBackupFailed = failed,
+        )
+    }
 
     val uiState: StateFlow<AboutBackupUiState> = combine(
         actionState,
         db.backupDao().observeSessionCount(),
         db.backupDao().observeSetLogCount(),
-    ) { action, sessions, sets ->
+        autoBackupPrefsState,
+    ) { action, sessions, sets, ab ->
         AboutBackupUiState(
             busy = action.busy,
             pendingImport = action.pendingImport,
             message = action.message,
             sessionCount = sessions,
             setCount = sets,
+            lastBackupAt = ab.lastBackupAt,
+            lastBackupWasAuto = ab.lastBackupWasAuto,
+            autoBackupEnabled = ab.autoBackupEnabled,
+            autoBackupFolderUri = ab.autoBackupFolderUri,
+            autoBackupFolderLabel = AutoBackup.folderLabel(ab.autoBackupFolderUri),
+            autoBackupFailed = ab.autoBackupFailed,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AboutBackupUiState())
 
@@ -67,32 +105,10 @@ class AboutViewModel(app: Application) : AndroidViewModel(app) {
         actionState.update { it.copy(busy = true) }
         viewModelScope.launch {
             val resultMessage = try {
-                val data = withContext(Dispatchers.IO) {
-                    val exported = BackupManager.export(
-                        db,
-                        BuildConfig.VERSION_NAME,
-                        settings = BackupSettings(
-                            goalWeightKg = prefs.goalWeightKg,
-                            weeklyGoal = prefs.weeklyGoal,
-                            deload = BackupDeload(
-                                startEpochDay = prefs.deloadStartEpochDay,
-                                snoozeUntilEpochDay = prefs.deloadSnoozeUntilEpochDay,
-                            ),
-                            weeklyCardioGoalMinutes = prefs.weeklyCardioGoalMinutes,
-                            profile = BackupProfile(
-                                heightCm = prefs.heightCm,
-                                birthYear = prefs.birthYear,
-                                sex = prefs.sex?.name,
-                            ),
-                        ),
-                    )
-                    val json = BackupCodec.encode(exported)
-                    resolver.openOutputStream(uri)?.use { out ->
-                        out.write(json.toByteArray(Charsets.UTF_8))
-                    } ?: error("ไม่สามารถเปิดไฟล์ปลายทางเพื่อเขียนได้")
-                    exported
-                }
+                val data = BackupFiles.exportToUri(getApplication(), uri)
                 "ส่งออกข้อมูลแล้ว (${data.sessions.size} รอบ · ${data.setLogs.size} เซ็ต)"
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 "ส่งออกไม่สำเร็จ: ${e.message ?: "เกิดข้อผิดพลาด"}"
             }
@@ -115,6 +131,8 @@ class AboutViewModel(app: Application) : AndroidViewModel(app) {
                 } else {
                     actionState.update { it.copy(busy = false, message = err ?: "ไฟล์สำรองไม่ถูกต้อง") }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 actionState.update { it.copy(busy = false, message = "อ่านไฟล์ไม่สำเร็จ: ${e.message ?: "เกิดข้อผิดพลาด"}") }
             }
@@ -143,13 +161,75 @@ class AboutViewModel(app: Application) : AndroidViewModel(app) {
                         prefs.sex = profile.sex?.let { runCatching { Sex.valueOf(it) }.getOrNull() }
                     }
                 }
+                prefs.lastBackupAt = data.exportedAt
+                prefs.lastBackupWasAuto = false
                 "กู้คืนข้อมูลสำเร็จ (${data.sessions.size} รอบ · ${data.setLogs.size} เซ็ต)"
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 "กู้คืนไม่สำเร็จ: ${e.message ?: "เกิดข้อผิดพลาด"}"
             }
             actionState.update { it.copy(busy = false, message = msg) }
         }
     }
+
+    fun setAutoBackupEnabled(enabled: Boolean) {
+        if (enabled) {
+            if (prefs.autoBackupFolderUri.isNullOrBlank()) return
+            prefs.autoBackupEnabled = true
+            AutoBackup.runIfDue(getApplication())
+        } else {
+            prefs.autoBackupEnabled = false
+            prefs.autoBackupFailed = false
+        }
+    }
+
+    fun onAutoBackupFolderSelected(uri: Uri) {
+        if (actionState.value.busy) return
+        actionState.update { it.copy(busy = true) }
+        viewModelScope.launch {
+            val resultMessage = try {
+                withContext(Dispatchers.IO) {
+                    AutoBackup.setFolder(getApplication(), uri)
+                }
+                formatAutoBackupResult(AutoBackup.runNow(getApplication()))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                "ตั้งค่าโฟลเดอร์ไม่สำเร็จ: ${e.message ?: "เกิดข้อผิดพลาด"}"
+            }
+            actionState.update { it.copy(busy = false, message = resultMessage) }
+        }
+    }
+
+    fun runAutoBackupNow() {
+        if (actionState.value.busy) return
+        actionState.update { it.copy(busy = true) }
+        viewModelScope.launch {
+            val resultMessage = try {
+                formatAutoBackupResult(AutoBackup.runNow(getApplication()))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                "สำรองอัตโนมัติไม่สำเร็จ: ${e.message ?: "เกิดข้อผิดพลาด"}"
+            }
+            actionState.update { it.copy(busy = false, message = resultMessage) }
+        }
+    }
+
+    private fun formatAutoBackupResult(result: Result<BackupData?>): String =
+        result.fold(
+            onSuccess = { data ->
+                if (data != null) {
+                    "สำรองอัตโนมัติแล้ว (${data.sessions.size} รอบ · ${data.setLogs.size} เซ็ต)"
+                } else {
+                    "ยังไม่มีข้อมูลสำหรับสำรอง"
+                }
+            },
+            onFailure = { e ->
+                "สำรองอัตโนมัติไม่สำเร็จ: ${e.message ?: "เกิดข้อผิดพลาด"}"
+            },
+        )
 
     fun cancelImport() {
         actionState.update { it.copy(pendingImport = null) }

@@ -166,6 +166,73 @@ class AppPrefs(context: Context) {
 
     fun observeCardioTimerType(): Flow<CardioType?> = observeKey(KEY_CARDIO_TIMER_TYPE) { cardioTimerType }
 
+    /** เวลาที่สำรองข้อมูลสำเร็จล่าสุด (epoch millis, ไม่ว่าส่งออกเองหรืออัตโนมัติ; ไม่ใส่ในไฟล์สำรอง) */
+    var lastBackupAt: Long?
+        get() = if (prefs.contains(KEY_LAST_BACKUP_AT)) prefs.getLong(KEY_LAST_BACKUP_AT, 0L) else null
+        set(value) = putOrRemoveLong(KEY_LAST_BACKUP_AT, value)
+
+    fun observeLastBackupAt(): Flow<Long?> = observeNullableLong(KEY_LAST_BACKUP_AT) { lastBackupAt }
+
+    /** การสำรองครั้งล่าสุดเป็นการสำรองอัตโนมัติหรือไม่ (ไม่ใส่ในไฟล์สำรอง) */
+    var lastBackupWasAuto: Boolean
+        get() = prefs.getBoolean(KEY_LAST_BACKUP_WAS_AUTO, false)
+        set(value) = prefs.edit().putBoolean(KEY_LAST_BACKUP_WAS_AUTO, value).apply()
+
+    fun observeLastBackupWasAuto(): Flow<Boolean> =
+        observeKey(KEY_LAST_BACKUP_WAS_AUTO) { lastBackupWasAuto }
+
+    /** เปิดใช้การสำรองอัตโนมัติหรือไม่ (ค่าเริ่มต้น: ปิด; ไม่ใส่ในไฟล์สำรอง) */
+    var autoBackupEnabled: Boolean
+        get() = prefs.getBoolean(KEY_AUTO_BACKUP_ENABLED, false)
+        set(value) = prefs.edit().putBoolean(KEY_AUTO_BACKUP_ENABLED, value).apply()
+
+    fun observeAutoBackupEnabled(): Flow<Boolean> =
+        observeKey(KEY_AUTO_BACKUP_ENABLED) { autoBackupEnabled }
+
+    /** URI ของโฟลเดอร์สำรองอัตโนมัติ (ไม่ใส่ในไฟล์สำรอง) */
+    var autoBackupFolderUri: String?
+        get() = prefs.getString(KEY_AUTO_BACKUP_FOLDER_URI, null)
+        set(value) = putOrRemoveString(KEY_AUTO_BACKUP_FOLDER_URI, value)
+
+    fun observeAutoBackupFolderUri(): Flow<String?> =
+        observeKey(KEY_AUTO_BACKUP_FOLDER_URI) { autoBackupFolderUri }
+
+    /** เวลาที่สำรองอัตโนมัติสำเร็จล่าสุด (epoch millis; ไม่ใส่ในไฟล์สำรอง) */
+    var lastAutoBackupAt: Long?
+        get() = if (prefs.contains(KEY_LAST_AUTO_BACKUP_AT)) prefs.getLong(KEY_LAST_AUTO_BACKUP_AT, 0L) else null
+        set(value) = putOrRemoveLong(KEY_LAST_AUTO_BACKUP_AT, value)
+
+    fun observeLastAutoBackupAt(): Flow<Long?> =
+        observeNullableLong(KEY_LAST_AUTO_BACKUP_AT) { lastAutoBackupAt }
+
+    /** แฮช SHA-256 ของข้อมูลสำรองอัตโนมัติล่าสุด (ไม่ใส่ในไฟล์สำรอง) */
+    var lastAutoBackupHash: String?
+        get() = prefs.getString(KEY_LAST_AUTO_BACKUP_HASH, null)
+        set(value) = putOrRemoveString(KEY_LAST_AUTO_BACKUP_HASH, value)
+
+    fun observeLastAutoBackupHash(): Flow<String?> =
+        observeKey(KEY_LAST_AUTO_BACKUP_HASH) { lastAutoBackupHash }
+
+    /** การสำรองอัตโนมัติครั้งล่าสุดล้มเหลวหรือไม่ (ไม่ใส่ในไฟล์สำรอง) */
+    var autoBackupFailed: Boolean
+        get() = prefs.getBoolean(KEY_AUTO_BACKUP_FAILED, false)
+        set(value) = prefs.edit().putBoolean(KEY_AUTO_BACKUP_FAILED, value).apply()
+
+    fun observeAutoBackupFailed(): Flow<Boolean> =
+        observeKey(KEY_AUTO_BACKUP_FAILED) { autoBackupFailed }
+
+    /** ซ่อนการ์ดเตือนสำรองข้อมูลบนหน้า Home จนถึงวันที่ (epochDay; ไม่ใส่ในไฟล์สำรอง) */
+    var backupSnoozeUntilEpochDay: Long?
+        get() = if (prefs.contains(KEY_BACKUP_SNOOZE_UNTIL_EPOCH_DAY)) {
+            prefs.getLong(KEY_BACKUP_SNOOZE_UNTIL_EPOCH_DAY, 0L)
+        } else {
+            null
+        }
+        set(value) = putOrRemoveLong(KEY_BACKUP_SNOOZE_UNTIL_EPOCH_DAY, value)
+
+    fun observeBackupSnoozeUntilEpochDay(): Flow<Long?> =
+        observeNullableLong(KEY_BACKUP_SNOOZE_UNTIL_EPOCH_DAY) { backupSnoozeUntilEpochDay }
+
     private fun putOrRemoveLong(key: String, value: Long?) {
         val editor = prefs.edit()
         if (value == null) editor.remove(key) else editor.putLong(key, value)
@@ -216,5 +283,13 @@ class AppPrefs(context: Context) {
         private const val KEY_SEX = "sex"
         private const val KEY_CARDIO_TIMER_STARTED_AT = "cardioTimerStartedAt"
         private const val KEY_CARDIO_TIMER_TYPE = "cardioTimerType"
+        private const val KEY_LAST_BACKUP_AT = "lastBackupAt"
+        private const val KEY_LAST_BACKUP_WAS_AUTO = "lastBackupWasAuto"
+        private const val KEY_AUTO_BACKUP_ENABLED = "autoBackupEnabled"
+        private const val KEY_AUTO_BACKUP_FOLDER_URI = "autoBackupFolderUri"
+        private const val KEY_LAST_AUTO_BACKUP_AT = "lastAutoBackupAt"
+        private const val KEY_LAST_AUTO_BACKUP_HASH = "lastAutoBackupHash"
+        private const val KEY_AUTO_BACKUP_FAILED = "autoBackupFailed"
+        private const val KEY_BACKUP_SNOOZE_UNTIL_EPOCH_DAY = "backupSnoozeUntilEpochDay"
     }
 }

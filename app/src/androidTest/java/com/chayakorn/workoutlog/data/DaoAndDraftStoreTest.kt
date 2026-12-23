@@ -509,4 +509,27 @@ class DaoAndDraftStoreTest {
         assertEquals(1, rDao.getRoutineExercises(r1).size)
         assertEquals(1, rDao.getRoutineExercises(r2).size)
     }
+
+    @Test
+    fun sessionDao_updateSessionTimesUpdatesFinishedAndIgnoresUnfinished() = runBlocking {
+        val sDao = db.sessionDao()
+
+        val finishedId = sDao.insertSession(
+            WorkoutSession(routineId = null, startedAt = 1_000L, endedAt = 5_000L)
+        )
+        val unfinishedId = sDao.insertSession(
+            WorkoutSession(routineId = null, startedAt = 10_000L, endedAt = null)
+        )
+
+        sDao.updateSessionTimes(finishedId, startedAt = 2_000L, endedAt = 4_500L)
+        sDao.updateSessionTimes(unfinishedId, startedAt = 12_000L, endedAt = 15_000L)
+
+        val updatedFinished = sDao.getSession(finishedId)!!
+        assertEquals(2_000L, updatedFinished.startedAt)
+        assertEquals(4_500L, updatedFinished.endedAt)
+
+        val untouchedUnfinished = sDao.getSession(unfinishedId)!!
+        assertEquals(10_000L, untouchedUnfinished.startedAt)
+        assertNull(untouchedUnfinished.endedAt)
+    }
 }

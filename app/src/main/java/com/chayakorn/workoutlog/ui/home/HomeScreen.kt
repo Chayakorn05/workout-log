@@ -1,5 +1,7 @@
 package com.chayakorn.workoutlog.ui.home
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -52,6 +54,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -69,6 +73,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -84,6 +89,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.chayakorn.workoutlog.data.AppPrefs
 import com.chayakorn.workoutlog.data.CardioType
 import com.chayakorn.workoutlog.domain.Analytics
+import com.chayakorn.workoutlog.domain.BackupReminderInfo
+import com.chayakorn.workoutlog.domain.BackupReminderKind
 import com.chayakorn.workoutlog.domain.BodyWeightInput
 import com.chayakorn.workoutlog.domain.BodyWeightStats
 import com.chayakorn.workoutlog.domain.DeloadAdvice
@@ -105,6 +112,7 @@ import com.chayakorn.workoutlog.ui.common.WorkoutCard
 import com.chayakorn.workoutlog.ui.common.rememberReducedMotion
 import com.chayakorn.workoutlog.ui.theme.CardioColors
 import com.chayakorn.workoutlog.ui.theme.Dimens
+import com.chayakorn.workoutlog.ui.theme.WarningColor
 import com.chayakorn.workoutlog.ui.theme.tabular
 import kotlinx.coroutines.delay
 import java.time.LocalDate
@@ -134,6 +142,17 @@ fun HomeScreen(
     var cardioGoalDialogOpen by remember { mutableStateOf(false) }
     var profileDialogOpen by remember { mutableStateOf(false) }
     var cancelCardioTimerDialogOpen by remember { mutableStateOf(false) }
+    val snackbar = remember { SnackbarHostState() }
+
+    val backupExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri -> if (uri != null) viewModel.exportBackupTo(uri) }
+
+    LaunchedEffect(state.backupMessage) {
+        val msg = state.backupMessage ?: return@LaunchedEffect
+        snackbar.showSnackbar(msg)
+        viewModel.clearBackupMessage()
+    }
 
     LifecycleResumeEffect(Unit) {
         viewModel.refreshWeek()
@@ -227,7 +246,8 @@ fun HomeScreen(
                     )
                 }
             }
-        }
+        },
+        snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         LazyColumn(
             modifier = Modifier.padding(padding).fillMaxSize(),
@@ -240,6 +260,18 @@ fun HomeScreen(
             verticalArrangement = Arrangement.spacedBy(Dimens.CardSpacing),
         ) {
             item { WeekStrip(state.weekDays) }
+            state.backupReminder?.let { reminder ->
+                item {
+                    BackupReminderCard(
+                        reminder = reminder,
+                        onBackupNow = {
+                            backupExportLauncher.launch("workout-log-backup-${LocalDate.now()}.json")
+                        },
+                        onOpenSettings = onOpenAbout,
+                        onSnooze = viewModel::snoozeBackupReminder,
+                    )
+                }
+            }
             item {
                 RoutineHeroCard(
                     state = state,
@@ -385,6 +417,92 @@ private fun WeekDayColumn(
                     tint = colors.onPrimary,
                     modifier = Modifier.size(16.dp),
                 )
+            }
+        }
+    }
+}
+
+/** การ์ดเตือนให้สำรองข้อมูลเมื่อไม่ได้สำรองนานเกินกำหนดหรือสำรองอัตโนมัติล้มเหลว */
+@Composable
+private fun BackupReminderCard(
+    reminder: BackupReminderInfo,
+    onBackupNow: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onSnooze: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val titleText = when (reminder.kind) {
+        BackupReminderKind.STALE -> "ไม่ได้สำรองมา ${reminder.days} วัน"
+        BackupReminderKind.NEVER -> "ยังไม่มีบันทึกว่าเคยสำรอง"
+        BackupReminderKind.AUTO_FAILED -> "สำรองอัตโนมัติไม่สำเร็จ"
+    }
+    val bodyText = when (reminder.kind) {
+        BackupReminderKind.STALE -> if (reminder.unsavedSessions > 0) {
+            "มี ${reminder.unsavedSessions} รอบที่ยังไม่อยู่ในไฟล์สำรอง"
+        } else {
+            "มีข้อมูลใหม่ที่ยังไม่อยู่ในไฟล์สำรอง"
+        }
+        BackupReminderKind.NEVER -> "ส่งออกไฟล์ไว้ กันข้อมูลหายเมื่อเปลี่ยนหรือทำเครื่องหาย"
+        BackupReminderKind.AUTO_FAILED -> "โฟลเดอร์อาจถูกลบหรือย้าย"
+    }
+    val primaryLabel = when (reminder.kind) {
+        BackupReminderKind.AUTO_FAILED -> "ตั้งค่าโฟลเดอร์"
+        BackupReminderKind.STALE, BackupReminderKind.NEVER -> "สำรองเลย"
+    }
+    val onPrimary = when (reminder.kind) {
+        BackupReminderKind.AUTO_FAILED -> onOpenSettings
+        BackupReminderKind.STALE, BackupReminderKind.NEVER -> onBackupNow
+    }
+
+    WorkoutCard(
+        borderColor = WarningColor,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            WarningColor.copy(alpha = 0.12f),
+                            colors.surfaceContainerHigh,
+                        )
+                    )
+                )
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                titleText,
+                style = MaterialTheme.typography.titleMedium,
+                color = WarningColor,
+            )
+            Text(
+                bodyText,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Button(
+                    onClick = onPrimary,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = WarningColor,
+                        contentColor = Color(0xFF281900),
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Text(primaryLabel, style = MaterialTheme.typography.labelLarge)
+                }
+                TextButton(
+                    onClick = onSnooze,
+                    colors = ButtonDefaults.textButtonColors(contentColor = colors.onSurfaceVariant),
+                ) {
+                    Text("ไว้ทีหลัง", style = MaterialTheme.typography.labelLarge)
+                }
             }
         }
     }

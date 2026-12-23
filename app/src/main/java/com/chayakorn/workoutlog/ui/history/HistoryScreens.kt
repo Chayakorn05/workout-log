@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -40,6 +42,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
@@ -48,9 +51,12 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -73,9 +79,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.chayakorn.workoutlog.data.SessionListItem
 import com.chayakorn.workoutlog.data.SetLog
+import com.chayakorn.workoutlog.data.WorkoutSession
 import com.chayakorn.workoutlog.domain.Calendar
 import com.chayakorn.workoutlog.domain.CardioStats
 import com.chayakorn.workoutlog.domain.Format
+import com.chayakorn.workoutlog.domain.SessionTimeEdit
 import com.chayakorn.workoutlog.domain.SetEditForm
 import com.chayakorn.workoutlog.domain.SetRows
 import com.chayakorn.workoutlog.ui.cardio.CardioLogSheet
@@ -706,6 +714,7 @@ private fun CardioCard(entry: HistoryEntry.Cardio, onClick: () -> Unit) {
 fun SessionDetailScreen(onBack: () -> Unit, viewModel: SessionDetailViewModel = viewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
+    var timeDialogOpen by rememberSaveable { mutableStateOf(false) }
     var editingSet by remember { mutableStateOf<Pair<String, SetLog>?>(null) }
     var addingToBlock by remember { mutableStateOf<ExerciseHistoryBlock?>(null) }
     val session = state.session
@@ -719,6 +728,15 @@ fun SessionDetailScreen(onBack: () -> Unit, viewModel: SessionDetailViewModel = 
                 onBack = onBack,
             ) {
                 if (session != null) {
+                    if (session.endedAt != null) {
+                        IconButton(onClick = { timeDialogOpen = true }) {
+                            Icon(
+                                Icons.Outlined.Schedule,
+                                contentDescription = "แก้เวลาซ้อม",
+                                tint = colors.onSurfaceVariant,
+                            )
+                        }
+                    }
                     IconButton(onClick = { confirmDelete = true }) {
                         Icon(
                             Icons.Filled.Delete,
@@ -865,6 +883,241 @@ fun SessionDetailScreen(onBack: () -> Unit, viewModel: SessionDetailViewModel = 
             onConfirm = { viewModel.delete(onBack) },
             onDismiss = { confirmDelete = false },
         )
+    }
+
+    if (timeDialogOpen && session?.endedAt != null) {
+        SessionTimeEditDialog(
+            session = session,
+            lastSetAt = state.lastSetWithinSession,
+            onSave = viewModel::updateTimes,
+            onDismiss = { timeDialogOpen = false },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SessionTimeEditDialog(
+    session: WorkoutSession,
+    lastSetAt: Long?,
+    onSave: (startedAt: Long, endedAt: Long) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val endedAt = session.endedAt ?: return
+    val colors = MaterialTheme.colorScheme
+    val zone = remember { ZoneId.systemDefault() }
+    val stateKey = "${session.id}-${session.startedAt}-$endedAt"
+
+    val origStartZdt = remember(session.startedAt, zone) {
+        Instant.ofEpochMilli(session.startedAt).atZone(zone)
+    }
+    val origEndZdt = remember(endedAt, zone) {
+        Instant.ofEpochMilli(endedAt).atZone(zone)
+    }
+
+    var startHour by rememberSaveable(stateKey) { mutableIntStateOf(origStartZdt.hour) }
+    var startMinute by rememberSaveable(stateKey) { mutableIntStateOf(origStartZdt.minute) }
+    var endHour by rememberSaveable(stateKey) { mutableIntStateOf(origEndZdt.hour) }
+    var endMinute by rememberSaveable(stateKey) { mutableIntStateOf(origEndZdt.minute) }
+    var exactEndMillis by rememberSaveable(stateKey) { mutableStateOf<Long?>(null) }
+    var pickingStart by rememberSaveable(stateKey) { mutableStateOf<Boolean?>(null) }
+
+    val nowMillis = remember(startHour, startMinute, endHour, endMinute, exactEndMillis) {
+        System.currentTimeMillis()
+    }
+    val result = SessionTimeEdit.evaluate(
+        originalStartedAt = session.startedAt,
+        originalEndedAt = endedAt,
+        startHour = startHour,
+        startMinute = startMinute,
+        endHour = endHour,
+        endMinute = endMinute,
+        exactEndMillis = exactEndMillis,
+        nowMillis = nowMillis,
+        zone = zone,
+    )
+
+    val lastSetZdt = remember(lastSetAt, zone) {
+        lastSetAt?.let { Instant.ofEpochMilli(it).atZone(zone) }
+    }
+    val showUseLastSetButton = lastSetAt != null && lastSetZdt != null && (
+        endHour != lastSetZdt.hour ||
+            endMinute != lastSetZdt.minute ||
+            (result.endedAt != null && Instant.ofEpochMilli(result.endedAt).atZone(zone).toLocalDate() != lastSetZdt.toLocalDate())
+        )
+
+    pickingStart?.let { isStart ->
+        val timePickerState = rememberTimePickerState(
+            initialHour = if (isStart) startHour else endHour,
+            initialMinute = if (isStart) startMinute else endMinute,
+            is24Hour = true,
+        )
+        AlertDialog(
+            onDismissRequest = { pickingStart = null },
+            title = { Text(if (isStart) "เลือกเวลาเริ่ม" else "เลือกเวลาจบ") },
+            text = {
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    TimePicker(state = timePickerState)
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (isStart) {
+                            startHour = timePickerState.hour
+                            startMinute = timePickerState.minute
+                        } else {
+                            endHour = timePickerState.hour
+                            endMinute = timePickerState.minute
+                            exactEndMillis = null
+                        }
+                        pickingStart = null
+                    },
+                ) { Text("ตกลง") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pickingStart = null }) { Text("ยกเลิก") }
+            },
+        )
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("แก้เวลาซ้อม") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                TimeEditRow(
+                    label = "เริ่ม",
+                    timeText = String.format(Locale.ROOT, "%02d:%02d", startHour, startMinute),
+                    subtitle = ThaiDates.dayAndShortDate(session.startedAt, zone),
+                    onClick = { pickingStart = true },
+                )
+                TimeEditRow(
+                    label = "จบ",
+                    timeText = String.format(Locale.ROOT, "%02d:%02d", endHour, endMinute),
+                    subtitle = if (result.isNextDay) "จบวันถัดไป" else null,
+                    isError = result.error != null,
+                    onClick = { pickingStart = false },
+                )
+
+                if (result.error != null) {
+                    Text(
+                        text = result.error,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.error,
+                    )
+                } else {
+                    val totalMinutes = (result.durationMillis / 60_000.0).roundToInt()
+                    val hours = totalMinutes / 60
+                    val mins = totalMinutes % 60
+                    val durationText = when {
+                        hours > 0 && mins > 0 -> "$hours ชม. $mins นาที"
+                        hours > 0 -> "$hours ชม."
+                        else -> "$totalMinutes นาที"
+                    }
+                    Text(
+                        text = "เวลาซ้อมรวม $durationText",
+                        style = MaterialTheme.typography.bodyMedium.tabular(),
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+
+                if (showUseLastSetButton && lastSetZdt != null && lastSetAt != null) {
+                    val lastSetLabel = String.format(Locale.ROOT, "%02d:%02d", lastSetZdt.hour, lastSetZdt.minute)
+                    OutlinedButton(
+                        onClick = {
+                            exactEndMillis = lastSetAt
+                            endHour = lastSetZdt.hour
+                            endMinute = lastSetZdt.minute
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("ใช้เวลาเซ็ตสุดท้าย $lastSetLabel", style = MaterialTheme.typography.labelLarge.tabular())
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = result.error == null && result.startedAt != null && result.endedAt != null,
+                onClick = {
+                    val s = result.startedAt
+                    val e = result.endedAt
+                    if (result.error == null && s != null && e != null) {
+                        onSave(s, e)
+                        onDismiss()
+                    }
+                },
+            ) { Text("บันทึก") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("ยกเลิก") }
+        },
+    )
+}
+
+@Composable
+private fun TimeEditRow(
+    label: String,
+    timeText: String,
+    subtitle: String? = null,
+    isError: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(12.dp)
+    Surface(
+        shape = shape,
+        color = colors.surfaceContainerHigh,
+        border = BorderStroke(1.dp, if (isError) colors.error else colors.outline),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .clip(shape)
+            .clickable(onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.onSurfaceVariant,
+                )
+                if (subtitle != null) {
+                    Text(
+                        subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (subtitle == "จบวันถัดไป") colors.primary else colors.onSurfaceVariant,
+                    )
+                }
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    Icons.Outlined.Schedule,
+                    contentDescription = null,
+                    tint = if (isError) colors.error else colors.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    timeText,
+                    style = MaterialTheme.typography.titleMedium.tabular(),
+                    color = if (isError) colors.error else colors.onSurface,
+                )
+            }
+        }
     }
 }
 

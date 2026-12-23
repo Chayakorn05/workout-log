@@ -14,6 +14,7 @@ import com.chayakorn.workoutlog.domain.Energy
 import com.chayakorn.workoutlog.domain.HistoryGrouping
 import com.chayakorn.workoutlog.domain.MonthGroup
 import com.chayakorn.workoutlog.domain.SessionPrs
+import com.chayakorn.workoutlog.domain.SessionTimeEdit
 import com.chayakorn.workoutlog.domain.SetEditForm
 import com.chayakorn.workoutlog.domain.WorkoutMath
 import kotlinx.coroutines.Dispatchers
@@ -24,6 +25,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -80,10 +82,12 @@ class HistoryViewModel(app: Application) : AndroidViewModel(app) {
             HistoryEntry.Cardio(log = log, kcal = kcal, bodyWeightKg = dayWeight)
         }
         (strengthEntries + cardioEntries).sortedByDescending { it.startedAt }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val groups: StateFlow<List<MonthGroup<HistoryEntry>>?> = entries
         .map { list -> list?.let { HistoryGrouping.byMonth(it) { entry -> entry.startedAt } } }
+        .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val latestBodyWeightKg: StateFlow<Double?> = bodyWeightDao.observeAll()
@@ -131,6 +135,7 @@ class SessionDetailViewModel(app: Application, savedStateHandle: SavedStateHandl
         val routineName: String? = null,
         val blocks: List<ExerciseHistoryBlock> = emptyList(),
         val prSetIds: Set<Long> = emptySet(),
+        val lastSetWithinSession: Long? = null,
         val isLoading: Boolean = true,
     ) {
         private val allSets get() = blocks.flatMap { it.sets }
@@ -157,19 +162,35 @@ class SessionDetailViewModel(app: Application, savedStateHandle: SavedStateHandl
         val blocks = rows.groupBy { it.set.exerciseId }.map { (id, list) ->
             ExerciseHistoryBlock(id, list.first().exerciseName, list.map { it.set })
         }
+        val currentSets = blocks.flatMap { it.sets }
         val prSetIds = SessionPrs.findPrSetIds(
             isDeload = session?.isDeload ?: true,
-            currentSets = blocks.flatMap { it.sets },
+            currentSets = currentSets,
             earlierWorkingSets = earlierWorkingSets,
         )
+        val lastSetWithinSession = session?.endedAt?.let { endedAt ->
+            SessionTimeEdit.lastSetWithin(
+                startedAt = session.startedAt,
+                endedAt = endedAt,
+                loggedAts = currentSets.map { it.loggedAt },
+            )
+        }
         UiState(
             session = session,
             routineName = routines.firstOrNull { it.id == session?.routineId }?.name,
             blocks = blocks,
             prSetIds = prSetIds,
+            lastSetWithinSession = lastSetWithinSession,
             isLoading = false,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UiState())
+
+    fun updateTimes(startedAt: Long, endedAt: Long) {
+        if (endedAt <= startedAt) return
+        viewModelScope.launch {
+            dao.updateSessionTimes(sessionId, startedAt, endedAt)
+        }
+    }
 
     fun saveNotes(notes: String) {
         viewModelScope.launch { dao.updateNotes(sessionId, notes.trim()) }

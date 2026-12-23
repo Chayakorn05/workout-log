@@ -45,6 +45,9 @@ interface SessionDao {
     @Query("UPDATE workout_sessions SET endedAt = :endedAt WHERE id = :id")
     suspend fun finishSession(id: Long, endedAt: Long)
 
+    @Query("UPDATE workout_sessions SET startedAt = :startedAt, endedAt = :endedAt WHERE id = :id AND endedAt IS NOT NULL")
+    suspend fun updateSessionTimes(id: Long, startedAt: Long, endedAt: Long)
+
     @Query("SELECT * FROM workout_sessions WHERE endedAt IS NOT NULL ORDER BY startedAt DESC")
     fun observeFinishedSessions(): Flow<List<WorkoutSession>>
 

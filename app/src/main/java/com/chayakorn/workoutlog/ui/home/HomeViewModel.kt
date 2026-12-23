@@ -1,10 +1,12 @@
 package com.chayakorn.workoutlog.ui.home
 
 import android.app.Application
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.chayakorn.workoutlog.data.AppDatabase
 import com.chayakorn.workoutlog.data.AppPrefs
+import com.chayakorn.workoutlog.data.BackupFiles
 import com.chayakorn.workoutlog.data.BodyWeightLog
 import com.chayakorn.workoutlog.data.CardioLog
 import com.chayakorn.workoutlog.data.CardioType
@@ -14,6 +16,8 @@ import com.chayakorn.workoutlog.data.RoutineExerciseWithExercise
 import com.chayakorn.workoutlog.data.WorkoutSession
 import com.chayakorn.workoutlog.data.WorkoutStarter
 import com.chayakorn.workoutlog.domain.Analytics
+import com.chayakorn.workoutlog.domain.BackupReminder
+import com.chayakorn.workoutlog.domain.BackupReminderInfo
 import com.chayakorn.workoutlog.domain.BodyWeightStats
 import com.chayakorn.workoutlog.domain.Calendar
 import com.chayakorn.workoutlog.domain.CardioStats
@@ -32,6 +36,7 @@ import com.chayakorn.workoutlog.domain.WeekDayStatus
 import com.chayakorn.workoutlog.domain.WeekVolume
 import com.chayakorn.workoutlog.domain.Weeks
 import com.chayakorn.workoutlog.domain.WorkoutMath
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,6 +47,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
@@ -93,6 +99,8 @@ data class HomeUiState(
     val heightCm: Int? = null,
     val birthYear: Int? = null,
     val sex: Sex? = null,
+    val backupReminder: BackupReminderInfo? = null,
+    val backupMessage: String? = null,
 ) {
     /** เปิดใช้งานรอบสลับเมื่อมีตารางในรอบอย่างน้อย 2 ตาราง */
     val isRotationActive: Boolean get() = rotation.size >= 2
@@ -189,6 +197,12 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         val energyCardio: EnergyCardioBundle,
     )
 
+    private data class BackupPrefsBundle(
+        val lastBackupAt: Long?,
+        val autoFailed: Boolean,
+        val snoozeUntilEpochDay: Long?,
+    )
+
     private val db = AppDatabase.get(app)
     private val routineDao = db.routineDao()
     private val sessionDao = db.sessionDao()
@@ -202,6 +216,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private val currentWeek = todayMillis.map { Weeks.weekOf(it) }.distinctUntilChanged()
     /** ตารางที่ผู้ใช้เลือกเปลี่ยนชั่วคราวเฉพาะรอบนี้ (ไม่บันทึกลงฐานข้อมูล) */
     private val overrideRoutineId = MutableStateFlow<Long?>(null)
+    private val backupMessageFlow = MutableStateFlow<String?>(null)
+    private var backupExporting = false
     private var starting = false
 
     private val activeRoutine = routineDao.observeActiveRoutine()
@@ -449,12 +465,46 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         ::SecondaryHomeBundle,
     )
 
+    private val backupPrefsBundle = combine(
+        prefs.observeLastBackupAt(),
+        prefs.observeAutoBackupEnabled(),
+        prefs.observeAutoBackupFailed(),
+        prefs.observeBackupSnoozeUntilEpochDay(),
+    ) { lastAt, enabled, failed, snoozeUntil ->
+        BackupPrefsBundle(
+            lastBackupAt = lastAt,
+            autoFailed = enabled && failed,
+            snoozeUntilEpochDay = snoozeUntil,
+        )
+    }
+
+    private val backupReminder = combine(
+        finishedSessions,
+        cardioLogs,
+        bodyWeightLogs,
+        backupPrefsBundle,
+        todayMillis,
+    ) { sessions, cardios, weights, bp, now ->
+        BackupReminder.evaluate(
+            lastBackupAt = bp.lastBackupAt,
+            autoFailed = bp.autoFailed,
+            sessionEndedAt = sessions.mapNotNull { it.endedAt },
+            otherLoggedAt = cardios.map { it.loggedAt } + weights.map { it.loggedAt },
+            snoozeUntilEpochDay = bp.snoozeUntilEpochDay,
+            nowMillis = now,
+            zone = ZoneId.systemDefault(),
+        )
+    }
+
+    private val backupBundle = combine(backupReminder, backupMessageFlow, ::Pair)
+
     val uiState: StateFlow<HomeUiState> = combine(
         routineSummaryBundle,
         weekStatsBundle,
         extrasBundle,
         secondaryHomeBundle,
-    ) { routineBundle, weekBundle, extras, secondary ->
+        backupBundle,
+    ) { routineBundle, weekBundle, extras, secondary, (reminder, backupMsg) ->
         val sel = routineBundle.selection
         val bw = secondary.bodyWeight
         val deload = secondary.deload
@@ -496,8 +546,11 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             heightCm = energy.heightCm,
             birthYear = energy.birthYear,
             sex = energy.sex,
+            backupReminder = reminder,
+            backupMessage = backupMsg,
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 
     fun refreshWeek() {
         todayMillis.value = System.currentTimeMillis()
@@ -590,6 +643,37 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         prefs.heightCm = height
         prefs.birthYear = year
         prefs.sex = sex
+    }
+
+    /** ซ่อนการ์ดเตือนสำรองข้อมูลเป็นเวลา 7 วัน */
+    fun snoozeBackupReminder() {
+        val now = System.currentTimeMillis()
+        val today = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate().toEpochDay()
+        prefs.backupSnoozeUntilEpochDay = today + BackupReminder.SNOOZE_DAYS
+        todayMillis.value = now
+    }
+
+    /** ส่งออกไฟล์สำรองจากการ์ดเตือนบนหน้า Home */
+    fun exportBackupTo(uri: Uri) {
+        if (backupExporting) return
+        backupExporting = true
+        viewModelScope.launch {
+            val resultMessage = try {
+                val data = BackupFiles.exportToUri(getApplication(), uri)
+                "ส่งออกข้อมูลแล้ว (${data.sessions.size} รอบ · ${data.setLogs.size} เซ็ต)"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                "ส่งออกไม่สำเร็จ: ${e.message ?: "เกิดข้อผิดพลาด"}"
+            } finally {
+                backupExporting = false
+            }
+            backupMessageFlow.value = resultMessage
+        }
+    }
+
+    fun clearBackupMessage() {
+        backupMessageFlow.value = null
     }
 
     /** ปุ่มเริ่มซ้อม: ซ้อมต่อรอบที่ค้างอยู่ หรือสร้างรอบใหม่จากตารางถัดไป (กันกดซ้ำ) */

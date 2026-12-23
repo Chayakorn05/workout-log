@@ -7,6 +7,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import com.chayakorn.workoutlog.data.AppDatabase
 import com.chayakorn.workoutlog.data.AppPrefs
+import com.chayakorn.workoutlog.data.AutoBackup
 import com.chayakorn.workoutlog.data.DraftStore
 import com.chayakorn.workoutlog.data.Exercise
 import com.chayakorn.workoutlog.data.MuscleGroup
@@ -991,6 +992,7 @@ class ActiveWorkoutViewModel(app: Application, savedStateHandle: SavedStateHandl
                     )
                 }
                 sessionDao.finishSessionAndClearChanges(sessionId, System.currentTimeMillis())
+                AutoBackup.runIfDue(getApplication())
                 onDone(sessionId)
             } else {
                 sessionDao.getSession(sessionId)?.let { sessionDao.deleteSession(it) }
