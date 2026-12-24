@@ -459,9 +459,12 @@ fun WeeklyVolumeTabContent(
 
         val shownIndex = selectedWeek?.takeIf { it in weeks.indices } ?: weeks.lastIndex
         val shown = weeks[shownIndex]
+        val isCurrentWeek = shownIndex == weeks.lastIndex
         val changePct = Analytics.weeklyVolumeChangePercent(weeks)
-            .takeIf { shownIndex == weeks.lastIndex && weeks.last().volumeKg > 0.0 }
-        WeeklyVolumeHeadline(shown, changePct, modifier = Modifier.padding(top = 8.dp))
+            .takeIf { isCurrentWeek && weeks.last().volumeKg > 0.0 }
+        val prevAvg = Analytics.previousWeeksAverage(weeks)
+            .takeIf { isCurrentWeek }
+        WeeklyVolumeHeadline(shown, changePct, prevAvg, modifier = Modifier.padding(top = 8.dp))
 
         WeeklyVolumeBarChart(
             weeks = weeks,
@@ -486,6 +489,7 @@ fun WeeklyVolumeTabContent(
 private fun WeeklyVolumeHeadline(
     week: WeekVolume,
     changePercent: Double?,
+    previousAverageKg: Double?,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -510,15 +514,15 @@ private fun WeeklyVolumeHeadline(
                 style = MaterialTheme.typography.bodySmall.tabular(),
                 color = colors.onSurfaceVariant,
             )
-            changePercent?.let { pct ->
-                val rounded = Math.round(pct)
-                val pctText = when {
-                    rounded > 0 -> "+$rounded%"
-                    rounded < 0 -> "−${abs(rounded)}%"
-                    else -> "0%"
-                }
-                Text(
-                    "$pctText จากค่าเฉลี่ย 4 สัปดาห์",
+            val positivePct = changePercent?.let { Math.round(it) }?.takeIf { it > 0 }
+            when {
+                positivePct != null -> Text(
+                    "+$positivePct% จากค่าเฉลี่ย 4 สัปดาห์",
+                    style = MaterialTheme.typography.bodySmall.tabular(),
+                    color = colors.onSurfaceVariant,
+                )
+                previousAverageKg != null -> Text(
+                    "เฉลี่ย 4 สัปดาห์ก่อน ${Format.compact(previousAverageKg)} kg",
                     style = MaterialTheme.typography.bodySmall.tabular(),
                     color = colors.onSurfaceVariant,
                 )
@@ -578,7 +582,7 @@ fun MuscleSetsTabContent(
 ) {
     AnalyticsContentCard {
         Text(
-            "นับ Working Set ที่ RIR ≤ 3 · กลุ่มหลัก = 1 เซ็ต, กลุ่มรอง = 0.5 เซ็ต · แถบจาง = เป้า 10–20 เซ็ต/สัปดาห์",
+            "นับ Working Set ที่ RIR ≤ 3 (ไม่ใส่ RIR ไม่ถูกนับ) · กลุ่มหลัก = 1 เซ็ต, กลุ่มรอง = 0.5 เซ็ต · แถบจาง = เป้า 10–20 เซ็ต/สัปดาห์",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

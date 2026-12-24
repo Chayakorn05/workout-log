@@ -625,4 +625,19 @@ class DaoAndDraftStoreTest {
         val copyCId = rDao.copyRoutine(sourceId, "Day C", addToRotation = true)!!
         assertEquals(listOf(sourceId, copyBId, copyCId), rDao.getRotationIds())
     }
+
+    @Test
+    fun sessionDao_workingSetCountsIgnoreWarmups() = runBlocking {
+        val sDao = db.sessionDao()
+        val exId = db.exerciseDao().insert(exercise("Bench Press"))
+        val s1 = sDao.insertSession(WorkoutSession(routineId = null, startedAt = 1_000L, endedAt = 2_000L))
+        val s2 = sDao.insertSession(WorkoutSession(routineId = null, startedAt = 3_000L, endedAt = 4_000L))
+        sDao.insertSet(SetLog(sessionId = s1, exerciseId = exId, setOrder = 1, isWarmup = true, weightKg = 20.0, reps = 10))
+        sDao.insertSet(SetLog(sessionId = s1, exerciseId = exId, setOrder = 2, weightKg = 60.0, reps = 8))
+        sDao.insertSet(SetLog(sessionId = s1, exerciseId = exId, setOrder = 3, weightKg = 60.0, reps = 8))
+        sDao.insertSet(SetLog(sessionId = s2, exerciseId = exId, setOrder = 1, isWarmup = true, weightKg = 20.0, reps = 10))
+
+        val counts = sDao.observeWorkingSetCounts().first().associate { it.sessionId to it.workingSets }
+        assertEquals(mapOf(s1 to 2), counts)
+    }
 }

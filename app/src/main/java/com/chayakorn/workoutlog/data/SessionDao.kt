@@ -17,6 +17,12 @@ data class SessionSpan(
     val lastSetAt: Long?,
 )
 
+/** จำนวน working set ที่บันทึกต่อรอบซ้อม (ไม่นับ warm-up) */
+data class SessionWorkingSetCount(
+    val sessionId: Long,
+    val workingSets: Int,
+)
+
 /** ประวัติการเล่นจริง: รอบการซ้อมและเซ็ต */
 @Dao
 interface SessionDao {
@@ -50,6 +56,10 @@ interface SessionDao {
 
     @Query("SELECT * FROM workout_sessions WHERE endedAt IS NOT NULL ORDER BY startedAt DESC")
     fun observeFinishedSessions(): Flow<List<WorkoutSession>>
+
+    /** นับจำนวน working set ของแต่ละรอบซ้อม (ไม่นับ warm-up) */
+    @Query("SELECT sessionId, COUNT(*) AS workingSets FROM set_logs WHERE isWarmup = 0 GROUP BY sessionId")
+    fun observeWorkingSetCounts(): Flow<List<SessionWorkingSetCount>>
 
     /** id ของรอบซ้อมที่จบก่อนหน้าของตารางเดียวกัน (ใช้เทียบ Volume บนหน้าสรุป) */
     @Query(

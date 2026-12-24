@@ -255,6 +255,9 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private val finishedSessions = sessionDao.observeFinishedSessions()
+    private val workingSetsBySession = sessionDao.observeWorkingSetCounts()
+        .map { list -> list.associate { it.sessionId to it.workingSets } }
+    private val finishedSessionsWithCounts = combine(finishedSessions, workingSetsBySession, ::Pair)
     private val allFinishedWorkingSets = sessionDao.observeAllFinishedWorkingSets()
     private val targetRirByRoutineExercise = routineDao.observeAllRoutineExercises()
         .map { list ->
@@ -303,11 +306,11 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private val routineSummaryBundle = combine(
         selectionState,
         routineItems,
-        finishedSessions,
+        finishedSessionsWithCounts,
         alerts,
-    ) { sel, items, sessions, alertList ->
+    ) { sel, items, (sessions, workingSetsMap), alertList ->
         val estMin = sel.routine?.let { r ->
-            HomeStats.estimateDurationMinutes(r.id, sessions, items.map { it.routineExercise })
+            HomeStats.estimateDurationMinutes(r.id, sessions, items.map { it.routineExercise }, workingSetsMap)
         } ?: 0
         RoutineSummaryBundle(
             selection = sel,

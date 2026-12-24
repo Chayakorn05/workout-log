@@ -16,7 +16,29 @@ object SetInput {
     /** กรองตัวอักษรตอนพิมพ์: ตัวเลข จุด จุลภาค เท่านั้น */
     fun isAcceptableWeightText(text: String) = text.length <= 6 && text.all { it.isDigit() || it == '.' || it == ',' }
     fun isAcceptableRepsText(text: String) = text.length <= 3 && text.all { it.isDigit() }
+
+    /** ข้อความอธิบายเมื่อกดติ๊กจบเซ็ตไม่ผ่าน (null = ค่าถูกต้องทั้งคู่) */
+    fun errorMessage(weightText: String, repsText: String): String? {
+        val weightBlank = weightText.isBlank()
+        val repsBlank = repsText.isBlank()
+        return when {
+            weightBlank && repsBlank -> "กรอกน้ำหนักและจำนวนครั้งก่อนติ๊ก"
+            weightBlank -> "กรอกน้ำหนักก่อนติ๊ก (ใช้น้ำหนักตัวใส่ 0)"
+            repsBlank -> "กรอกจำนวนครั้งก่อนติ๊ก"
+            parseWeight(weightText) == null -> "น้ำหนักต้องอยู่ระหว่าง 0–${MAX_WEIGHT_KG.toInt()} kg"
+            parseReps(repsText) == null -> "จำนวนครั้งต้องอยู่ระหว่าง 1–$MAX_REPS"
+            else -> null
+        }
+    }
 }
+
+/** สถานะน้ำหนักของ 1 แถวสำหรับตรรกะส่งต่อน้ำหนักหลังจบเซ็ต */
+data class WeightCarryRow(
+    val isWarmup: Boolean,
+    val isDone: Boolean,
+    val weight: String,
+    val weightCarried: Boolean,
+)
 
 /** ตรรกะของตารางบันทึกเซ็ตในหน้า Active Workout */
 object SetRows {
@@ -44,6 +66,25 @@ object SetRows {
         isWarmup -> previous?.weightKg
         advice is ProgressionAdvice.IncreaseWeight -> advice.newWeightKg
         else -> previous?.weightKg
+    }
+
+    /**
+     * ส่งต่อน้ำหนักจาก working set ที่เพิ่งติ๊ก ([completedIndex]) ไปยังแถว working ถัดไป
+     * ที่ยังไม่ติ๊กและ (น้ำหนักว่าง หรือเคยรับน้ำหนักที่ส่งต่อมา) · ติ๊ก warm-up จะไม่ส่งต่อ
+     */
+    fun carryWeightAfterComplete(
+        rows: List<WeightCarryRow>,
+        completedIndex: Int,
+        formattedWeight: String,
+    ): List<WeightCarryRow> {
+        if (completedIndex !in rows.indices || rows[completedIndex].isWarmup) return rows
+        return rows.mapIndexed { index, row ->
+            if (index > completedIndex && !row.isWarmup && !row.isDone && (row.weight.isBlank() || row.weightCarried)) {
+                row.copy(weight = formattedWeight, weightCarried = true)
+            } else {
+                row
+            }
+        }
     }
 }
 

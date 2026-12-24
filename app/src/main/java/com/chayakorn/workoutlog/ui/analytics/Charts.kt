@@ -830,7 +830,7 @@ fun CardioWeeklyMinutesBarChart(
                 strokeWidth = 1.5.dp.toPx(),
                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f)),
             )
-            val goalLayout = measurer.measure("เป้า ${Format.grouped(goalMinutes.toLong())} น.", goalStyle)
+            val goalLayout = measurer.measure("เป้า ${Format.grouped(goalMinutes.toLong())} นาที", goalStyle)
             val labelY = if (gy - goalLayout.size.height - 4.dp.toPx() >= top) {
                 gy - goalLayout.size.height - 3.dp.toPx()
             } else {

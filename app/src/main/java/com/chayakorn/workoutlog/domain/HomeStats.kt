@@ -27,17 +27,29 @@ object HomeStats {
 
     /**
      * ประมาณระยะเวลาซ้อมของตาราง (นาที):
-     * - ถ้ามีรอบที่จบแล้วของตารางนี้: ใช้ค่าเฉลี่ย (endedAt - startedAt) ของไม่เกิน 3 รอบล่าสุด (ไม่นับรอบ deload ที่สั้นกว่าปกติ)
-     * - ถ้ายังไม่มี: รวม targetSets × (restSeconds + 45 วินาที) แล้วปัดเป็นทวีคูณของ 5 นาที
+     * - ถ้ามีรอบที่จบแล้วของตารางนี้: กรองเฉพาะรอบปกติ (ไม่นับ deload) ที่จำนวน working set
+     *   อยู่ในช่วง 80%–150% ของเป้าทั้งหมด (เมื่อมีเป้า > 0) เพื่อกันรอบที่จบก่อนครบหรือทำก่อนแก้ตารางทำให้เวลาเพี้ยน
+     *   แล้วเฉลี่ย (endedAt - startedAt) จากไม่เกิน 3 รอบล่าสุด
+     * - ถ้าไม่เหลือรอบที่ใช้ได้: รวม targetSets × (restSeconds + 45 วินาที) แล้วปัดเป็นทวีคูณของ 5 นาที
      */
     fun estimateDurationMinutes(
         routineId: Long,
         finishedSessions: List<WorkoutSession>,
         routineExercises: List<RoutineExercise>,
+        workingSetsBySession: Map<Long, Int>,
     ): Int {
+        val targetTotal = routineExercises.sumOf { it.targetSets.coerceAtLeast(0) }
         val recent = finishedSessions
             .asSequence()
-            .filter { it.routineId == routineId && !it.isDeload && it.endedAt != null && it.endedAt > it.startedAt }
+            .filter { session ->
+                if (session.routineId != routineId || session.isDeload || session.endedAt == null || session.endedAt <= session.startedAt) {
+                    return@filter false
+                }
+                if (targetTotal <= 0) return@filter true
+                val sets = workingSetsBySession[session.id] ?: 0
+                sets.toLong() * 5L >= targetTotal.toLong() * 4L &&
+                    sets.toLong() * 2L <= targetTotal.toLong() * 3L
+            }
             .sortedByDescending { it.startedAt }
             .take(MAX_RECENT_SESSIONS_FOR_DURATION)
             .toList()

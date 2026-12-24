@@ -129,14 +129,27 @@ class AnalyticsExtraTest {
             WeekVolume(4L, 1000.0, 1),
             WeekVolume(5L, 1120.0, 1),
         )
+        assertEquals(1000.0, Analytics.previousWeeksAverage(weeks)!!, 1e-9)
         assertEquals(12.0, Analytics.weeklyVolumeChangePercent(weeks)!!, 1e-9)
+
+        val varyingPrev = listOf(
+            WeekVolume(1L, 9999.0, 1), // นอก lookback 4 สัปดาห์
+            WeekVolume(2L, 1000.0, 1),
+            WeekVolume(3L, 2000.0, 1),
+            WeekVolume(4L, 3000.0, 1),
+            WeekVolume(5L, 4000.0, 1),
+            WeekVolume(6L, 0.0, 0),
+        )
+        assertEquals(2500.0, Analytics.previousWeeksAverage(varyingPrev)!!, 1e-9)
 
         val zeroPrev = listOf(
             WeekVolume(1L, 0.0, 0),
             WeekVolume(2L, 0.0, 0),
             WeekVolume(3L, 500.0, 1),
         )
+        assertNull(Analytics.previousWeeksAverage(zeroPrev))
         assertNull(Analytics.weeklyVolumeChangePercent(zeroPrev))
+        assertNull(Analytics.previousWeeksAverage(listOf(WeekVolume(1L, 500.0, 1))))
     }
 
     // ---------- ExerciseRecords ----------
@@ -228,6 +241,29 @@ class AnalyticsExtraTest {
         assertEquals(40.0, records.maxWeight!!.value, 1e-9)
         assertEquals(15.0, records.mostReps!!.value, 1e-9)
         assertEquals(600.0, records.bestSessionVolume!!.value, 1e-9)
+    }
+
+    @Test fun `exerciseRecords breaks maxWeight ties by higher reps then earliest and mostReps ties by heavier weight then earliest`() {
+        val rows = listOf(
+            // maxWeight เสมอที่ 100 kg -> เลือก 100×8 (session 2) มากกว่า 100×5 (session 1) แต่ไม่ทับด้วย 100×8 ที่มาทีหลัง (session 3)
+            SetWithSessionTime(set(100.0, 5, sessionId = 1, order = 1), 1_000L),
+            SetWithSessionTime(set(100.0, 8, sessionId = 2, order = 1), 2_000L),
+            SetWithSessionTime(set(100.0, 8, sessionId = 3, order = 1), 3_000L),
+            // mostReps เสมอที่ 15 ครั้ง -> เลือก 60×15 (session 5) มากกว่า 50×15 (session 4) แต่ไม่ทับด้วย 60×15 ที่มาทีหลัง (session 6)
+            SetWithSessionTime(set(50.0, 15, sessionId = 4, order = 1), 4_000L),
+            SetWithSessionTime(set(60.0, 15, sessionId = 5, order = 1), 5_000L),
+            SetWithSessionTime(set(60.0, 15, sessionId = 6, order = 1), 6_000L),
+        )
+
+        val records = ExerciseRecords.from(rows)
+
+        assertEquals(100.0, records.maxWeight!!.value, 1e-9)
+        assertEquals(8, records.maxWeight!!.set.reps)
+        assertEquals(2_000L, records.maxWeight!!.sessionStartedAt)
+
+        assertEquals(15.0, records.mostReps!!.value, 1e-9)
+        assertEquals(60.0, records.mostReps!!.set.weightKg, 1e-9)
+        assertEquals(5_000L, records.mostReps!!.sessionStartedAt)
     }
 
     // ---------- Format.compact ----------

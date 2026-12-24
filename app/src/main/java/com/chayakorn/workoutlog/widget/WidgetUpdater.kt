@@ -107,6 +107,8 @@ object WidgetUpdater {
         val now = System.currentTimeMillis()
         val week = Weeks.weekOf(now)
         val finished = db.sessionDao().observeFinishedSessions().first()
+        val workingSetsBySession = db.sessionDao().observeWorkingSetCounts().first()
+            .associate { it.sessionId to it.workingSets }
         val scheduled = WorkoutStarter.scheduledRoutine(context)
         val unfinished = db.sessionDao().getUnfinishedSession()
         // ตารางที่แสดงบน widget: ของรอบที่ค้างอยู่ก่อน ถ้าไม่มีจึงเป็นตารางถัดไป
@@ -120,7 +122,7 @@ object WidgetUpdater {
             unfinishedRoutineName = unfinished?.routineId?.let { db.routineDao().getRoutine(it)?.name },
             exerciseCount = exercises.size,
             estimatedMinutes = shownRoutineId
-                ?.let { HomeStats.estimateDurationMinutes(it, finished, exercises) } ?: 0,
+                ?.let { HomeStats.estimateDurationMinutes(it, finished, exercises, workingSetsBySession) } ?: 0,
             days = Calendar.weekStrip(finished.map { it.startedAt }, now),
             sessionsThisWeek = finished.count { it.startedAt >= week.startMillis && it.startedAt < week.endMillis },
             weeklyGoal = AppPrefs(context).weeklyGoal,

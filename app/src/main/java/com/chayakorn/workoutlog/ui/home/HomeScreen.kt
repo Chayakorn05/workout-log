@@ -1588,8 +1588,10 @@ private fun WeeklyVolumeBentoCard(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    val prevAvg = Analytics.previousWeeksAverage(weeklyVolumes)
     val changePct = Analytics.weeklyVolumeChangePercent(weeklyVolumes)
         .takeIf { thisWeekVolumeKg > 0.0 }
+    val positivePct = changePct?.let { Math.round(it) }?.takeIf { it > 0 }
 
     WorkoutCard(
         modifier = modifier
@@ -1631,22 +1633,22 @@ private fun WeeklyVolumeBentoCard(
                 modifier = Modifier.fillMaxWidth().height(28.dp),
             )
 
-            if (changePct != null) {
-                val rounded = Math.round(changePct)
-                val pctText = when {
-                    rounded > 0 -> "+$rounded%"
-                    rounded < 0 -> "−${abs(rounded)}%"
-                    else -> "0%"
-                }
-                Text(
-                    "$pctText จากเฉลี่ย 4 สัปดาห์",
+            when {
+                positivePct != null -> Text(
+                    "+$positivePct% จากเฉลี่ย 4 สัปดาห์",
                     style = MaterialTheme.typography.labelSmall.tabular(),
-                    color = if (rounded > 0) colors.primary else colors.onSurfaceVariant,
+                    color = colors.primary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-            } else {
-                Text(
+                prevAvg != null -> Text(
+                    "เฉลี่ย 4 สัปดาห์ก่อน ${Format.compact(prevAvg)} kg",
+                    style = MaterialTheme.typography.labelSmall.tabular(),
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                else -> Text(
                     "8 สัปดาห์ล่าสุด",
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.onSurfaceVariant,

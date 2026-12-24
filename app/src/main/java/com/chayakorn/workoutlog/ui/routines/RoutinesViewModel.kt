@@ -33,12 +33,18 @@ class RoutinesViewModel(app: Application) : AndroidViewModel(app) {
 
     private val db = AppDatabase.get(app)
     private val routineDao = db.routineDao()
+    private val finishedWithCounts = combine(
+        db.sessionDao().observeFinishedSessions(),
+        db.sessionDao().observeWorkingSetCounts(),
+    ) { sessions, counts ->
+        sessions to counts.associate { it.sessionId to it.workingSets }
+    }
 
     val routines: StateFlow<List<RoutineCardUi>?> = combine(
         routineDao.observeRoutineSummaries(),
         routineDao.observeAllRoutineExercises(),
-        db.sessionDao().observeFinishedSessions(),
-    ) { summaries, allItems, finishedSessions ->
+        finishedWithCounts,
+    ) { summaries, allItems, (finishedSessions, workingSetsMap) ->
         val itemsByRoutine = allItems.groupBy { it.routineExercise.routineId }
         summaries.map { summary ->
             val items = itemsByRoutine[summary.routine.id].orEmpty()
@@ -48,6 +54,7 @@ class RoutinesViewModel(app: Application) : AndroidViewModel(app) {
                     routineId = summary.routine.id,
                     finishedSessions = finishedSessions,
                     routineExercises = items.map { it.routineExercise },
+                    workingSetsBySession = workingSetsMap,
                 ),
                 muscleGroups = HomeStats.muscleGroups(items),
             )
@@ -144,6 +151,12 @@ class RoutineEditorViewModel(app: Application, savedStateHandle: SavedStateHandl
 
     private val db = AppDatabase.get(app)
     private val routineDao = db.routineDao()
+    private val finishedWithCounts = combine(
+        db.sessionDao().observeFinishedSessions(),
+        db.sessionDao().observeWorkingSetCounts(),
+    ) { sessions, counts ->
+        sessions to counts.associate { it.sessionId to it.workingSets }
+    }
 
     data class UiState(
         val routine: Routine? = null,
@@ -158,13 +171,14 @@ class RoutineEditorViewModel(app: Application, savedStateHandle: SavedStateHandl
         routineDao.observeRoutine(routineId),
         routineDao.observeRoutineExercises(routineId),
         db.exerciseDao().observeAll(),
-        db.sessionDao().observeFinishedSessions(),
-    ) { routine, items, library, finishedSessions ->
+        finishedWithCounts,
+    ) { routine, items, library, (finishedSessions, workingSetsMap) ->
         val inRoutine = items.map { it.exercise.id }.toSet()
         val estimatedMinutes = HomeStats.estimateDurationMinutes(
             routineId = routineId,
             finishedSessions = finishedSessions,
             routineExercises = items.map { it.routineExercise },
+            workingSetsBySession = workingSetsMap,
         )
         UiState(
             routine = routine,

@@ -105,12 +105,17 @@ object Analytics {
         }
     }
 
-    /** เปอร์เซ็นต์เปลี่ยนแปลงของสัปดาห์ล่าสุดเทียบค่าเฉลี่ย [lookback] สัปดาห์ก่อนหน้า (null ถ้าไม่มีข้อมูลก่อนหน้า) */
-    fun weeklyVolumeChangePercent(weeks: List<WeekVolume>, lookback: Int = 4): Double? {
+    /** ค่าเฉลี่ย Volume ต่อสัปดาห์ในช่วง [lookback] สัปดาห์ก่อนหน้าสัปดาห์ล่าสุด (null ถ้าไม่มีข้อมูลก่อนหน้าหรือเป็น 0) */
+    fun previousWeeksAverage(weeks: List<WeekVolume>, lookback: Int = 4): Double? {
         if (weeks.size < 2 || lookback <= 0) return null
         val prev = weeks.dropLast(1).takeLast(lookback)
         val avg = prev.sumOf { it.volumeKg } / prev.size
-        if (avg <= 0.0) return null
+        return avg.takeIf { it > 0.0 }
+    }
+
+    /** เปอร์เซ็นต์เปลี่ยนแปลงของสัปดาห์ล่าสุดเทียบค่าเฉลี่ย [lookback] สัปดาห์ก่อนหน้า (null ถ้าไม่มีข้อมูลก่อนหน้า) */
+    fun weeklyVolumeChangePercent(weeks: List<WeekVolume>, lookback: Int = 4): Double? {
+        val avg = previousWeeksAverage(weeks, lookback) ?: return null
         return ((weeks.last().volumeKg - avg) / avg) * 100.0
     }
 }

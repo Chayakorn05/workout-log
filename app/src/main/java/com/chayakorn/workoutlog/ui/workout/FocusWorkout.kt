@@ -66,18 +66,25 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -568,11 +575,20 @@ private fun FocusExercisePage(
                 val weightError = currentRow.hasError && SetInput.parseWeight(currentRow.weight) == null
                 val repsError = currentRow.hasError && SetInput.parseReps(currentRow.reps) == null
                 val repsHint = if (block.minReps == block.maxReps) "${block.minReps}" else "${block.minReps}–${block.maxReps}"
+                val weightErrorSubtitle = if (weightError) {
+                    if (currentRow.weight.isBlank()) "กรอกน้ำหนักก่อน"
+                    else "ช่วง 0–${SetInput.MAX_WEIGHT_KG.toInt()} kg"
+                } else null
+                val repsErrorSubtitle = if (repsError) {
+                    if (currentRow.reps.isBlank()) "กรอกจำนวนครั้งก่อน"
+                    else "ช่วง 1–${SetInput.MAX_REPS} ครั้ง"
+                } else null
 
                 // Stepper น้ำหนัก (kg)
                 FocusStepperCard(
                     title = "น้ำหนัก (kg)",
                     subtitle = "ทีละ ${Format.kg(weightStep)} kg",
+                    errorSubtitle = weightErrorSubtitle,
                     valueText = currentRow.weight.ifBlank { "0" },
                     isPlaceholder = currentRow.weight.isBlank(),
                     isDone = currentRow.isDone,
@@ -596,6 +612,7 @@ private fun FocusExercisePage(
                 FocusStepperCard(
                     title = "จำนวนครั้ง",
                     subtitle = "เป้า $repsHint ครั้ง",
+                    errorSubtitle = repsErrorSubtitle,
                     valueText = currentRow.reps.ifBlank { repsHint },
                     isPlaceholder = currentRow.reps.isBlank(),
                     isDone = currentRow.isDone,
@@ -986,6 +1003,7 @@ private fun SetChip(
 private fun FocusStepperCard(
     title: String,
     subtitle: String,
+    errorSubtitle: String? = null,
     valueText: String,
     isPlaceholder: Boolean,
     isDone: Boolean,
@@ -1004,6 +1022,7 @@ private fun FocusStepperCard(
         isDone -> colors.primary.copy(alpha = 0.4f)
         else -> colors.outlineVariant
     }
+    val showErrorSubtitle = isError && errorSubtitle != null
 
     WorkoutCard(
         containerColor = containerColor,
@@ -1020,7 +1039,19 @@ private fun FocusStepperCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(title, style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
-                Text(subtitle, style = MaterialTheme.typography.labelMedium.tabular(), color = colors.onSurfaceVariant)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = if (showErrorSubtitle) errorSubtitle!! else subtitle,
+                    style = MaterialTheme.typography.labelMedium.tabular(),
+                    color = if (showErrorSubtitle) colors.error else colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = if (showErrorSubtitle) {
+                        Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                    } else {
+                        Modifier
+                    },
+                )
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1096,29 +1127,43 @@ private fun StepperInputDialog(
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var text by remember(initialText) { mutableStateOf(initialText) }
+    var fieldValue by remember(initialText) {
+        mutableStateOf(
+            TextFieldValue(
+                text = initialText,
+                selection = TextRange(0, initialText.length),
+            )
+        )
+    }
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        focusRequester.requestFocus()
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
             OutlinedTextField(
-                value = text,
+                value = fieldValue,
                 onValueChange = { candidate ->
-                    val ok = if (decimal) SetInput.isAcceptableWeightText(candidate)
-                    else SetInput.isAcceptableRepsText(candidate)
-                    if (ok) text = candidate
+                    val ok = if (decimal) SetInput.isAcceptableWeightText(candidate.text)
+                    else SetInput.isAcceptableRepsText(candidate.text)
+                    if (ok) fieldValue = candidate
                 },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(
                     keyboardType = if (decimal) KeyboardType.Decimal else KeyboardType.Number,
                     imeAction = ImeAction.Done,
                 ),
-                keyboardActions = KeyboardActions(onDone = { onConfirm(text) }),
-                modifier = Modifier.fillMaxWidth(),
+                keyboardActions = KeyboardActions(onDone = { onConfirm(fieldValue.text) }),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(focusRequester),
             )
         },
         confirmButton = {
-            TextButton(onClick = { onConfirm(text) }) { Text("ตกลง") }
+            TextButton(onClick = { onConfirm(fieldValue.text) }) { Text("ตกลง") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("ยกเลิก") }

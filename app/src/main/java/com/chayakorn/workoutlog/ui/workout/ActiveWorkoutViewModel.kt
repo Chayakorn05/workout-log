@@ -28,6 +28,7 @@ import com.chayakorn.workoutlog.domain.SessionPlan
 import com.chayakorn.workoutlog.domain.SetInput
 import com.chayakorn.workoutlog.domain.SetRows
 import com.chayakorn.workoutlog.domain.WarmupSet
+import com.chayakorn.workoutlog.domain.WeightCarryRow
 import com.chayakorn.workoutlog.timer.RestTimerController
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -58,6 +59,7 @@ data class SetRowUi(
     val label: String = "",
     val previousText: String? = null,
     val hasError: Boolean = false,
+    val weightCarried: Boolean = false,
 ) {
     val isDone: Boolean get() = loggedSetId != null
 }
@@ -499,7 +501,9 @@ class ActiveWorkoutViewModel(app: Application, savedStateHandle: SavedStateHandl
 
     fun onWeightChange(exerciseId: Long, key: Long, text: String) {
         if (isBusy) return
-        if (SetInput.isAcceptableWeightText(text)) updateRow(exerciseId, key) { it.copy(weight = text, hasError = false) }
+        if (SetInput.isAcceptableWeightText(text)) {
+            updateRow(exerciseId, key) { it.copy(weight = text, hasError = false, weightCarried = false) }
+        }
     }
 
     fun onRepsChange(exerciseId: Long, key: Long, text: String) {
@@ -523,8 +527,8 @@ class ActiveWorkoutViewModel(app: Application, savedStateHandle: SavedStateHandl
             val updated = b.rows.map {
                 if (it.key != key) it
                 // แถวที่ยังไม่ได้กรอกจำนวนครั้ง: เติมน้ำหนักแนะนำใหม่ตามประเภทเซ็ต (Warm-up ไม่ใช้น้ำหนักของ Working Set)
-                else if (!it.isDone && it.reps.isBlank()) it.copy(isWarmup = newValue, weight = "")
-                else it.copy(isWarmup = newValue)
+                else if (!it.isDone && it.reps.isBlank()) it.copy(isWarmup = newValue, weight = "", weightCarried = false)
+                else it.copy(isWarmup = newValue, weightCarried = false)
             }
             prefillWeights(refresh(b.copy(rows = updated)))
         }
@@ -596,7 +600,34 @@ class ActiveWorkoutViewModel(app: Application, savedStateHandle: SavedStateHandl
             return false
         }
 
-        updateRow(exerciseId, key) { it.copy(loggedSetId = PENDING, weight = Format.kg(weight), reps = reps.toString()) }
+        val formattedWeight = Format.kg(weight)
+        // แก้แถวที่เพิ่งติ๊กและส่งต่อน้ำหนักให้แถวถัดไปในการอัปเดตครั้งเดียว เพื่อบันทึก draft รอบเดียวหลังได้ id จริง
+        updateBlock(exerciseId) { b ->
+            val updatedRows = b.rows.mapIndexed { i, r ->
+                if (i == index) {
+                    r.copy(loggedSetId = PENDING, weight = formattedWeight, reps = reps.toString(), hasError = false)
+                } else {
+                    r
+                }
+            }
+            val carried = SetRows.carryWeightAfterComplete(
+                rows = updatedRows.map {
+                    WeightCarryRow(
+                        isWarmup = it.isWarmup,
+                        isDone = it.isDone,
+                        weight = it.weight,
+                        weightCarried = it.weightCarried,
+                    )
+                },
+                completedIndex = index,
+                formattedWeight = formattedWeight,
+            )
+            b.copy(
+                rows = updatedRows.mapIndexed { i, r ->
+                    r.copy(weight = carried[i].weight, weightCarried = carried[i].weightCarried)
+                }
+            )
+        }
         launchWrite {
             // NonCancellable: ถ้าผู้ใช้กด back ทันทีหลังติ๊ก เซ็ตยังถูกบันทึกจนเสร็จ
             val id = withContext(NonCancellable) {

@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -67,23 +68,31 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
 import com.chayakorn.workoutlog.domain.Format
 import com.chayakorn.workoutlog.domain.PlateCalculator
@@ -260,10 +269,10 @@ fun ExerciseCard(
                     )
                     val restText = Format.countdown(block.restSeconds * 1000L)
                     val summaryLine = buildList {
-                        if (block.targetMuscle.isNotBlank()) add(block.targetMuscle)
                         add("${block.targetSets} × ${block.minReps}–${block.maxReps}")
                         add("RIR ${Format.rir(block.targetRir)}")
                         if (block.isSuperseded) add("พัก $restText")
+                        if (block.targetMuscle.isNotBlank()) add(block.targetMuscle)
                     }.joinToString(" · ")
                     if (block.isSuperseded) {
                         Text(
@@ -649,11 +658,11 @@ private fun SetTableHeader() {
         horizontalArrangement = Arrangement.spacedBy(ColGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("Set", style = style, color = color, textAlign = TextAlign.Center, modifier = Modifier.width(ColSet))
-        Text("Previous", style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        Text("kg", style = style, color = color, textAlign = TextAlign.Center, modifier = Modifier.width(ColWeight))
-        Text("Reps", style = style, color = color, textAlign = TextAlign.Center, modifier = Modifier.width(ColReps))
-        Text("RIR", style = style, color = color, textAlign = TextAlign.Center, modifier = Modifier.width(ColRir))
+        Text("Set", style = style, color = color, textAlign = TextAlign.Center, maxLines = 1, softWrap = false, modifier = Modifier.width(ColSet))
+        Text("Previous", style = style, color = color, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Text("kg", style = style, color = color, textAlign = TextAlign.Center, maxLines = 1, softWrap = false, modifier = Modifier.width(ColWeight))
+        Text("Reps", style = style, color = color, textAlign = TextAlign.Center, maxLines = 1, softWrap = false, modifier = Modifier.width(ColReps))
+        Text("RIR", style = style, color = color, textAlign = TextAlign.Center, maxLines = 1, softWrap = false, modifier = Modifier.width(ColRir))
         Spacer(Modifier.width(ColTick))
     }
 }
@@ -677,46 +686,60 @@ private fun SetRow(
         targetValue = if (row.isDone) colors.primary.copy(alpha = 0.18f) else Color.Transparent,
         label = "setRowBackground",
     )
+    val errorText = if (row.hasError) SetInput.errorMessage(row.weight, row.reps) else null
 
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .background(rowBackground, RoundedCornerShape(10.dp)),
-        horizontalArrangement = Arrangement.spacedBy(ColGap),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        SetBadgeButton(
-            label = row.label,
-            isWarmup = row.isWarmup,
-            isDone = row.isDone,
-            canRemove = canRemove,
-            onToggleWarmup = onToggleWarmup,
-            onRemove = onRemove,
-        )
-        Text(
-            formatCompactPrevious(row.previousText),
-            style = MaterialTheme.typography.bodySmall.tabular().copy(lineHeight = 16.sp),
-            color = colors.onSurfaceVariant.copy(alpha = 0.7f),
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        NumberField(
-            value = row.weight, onValueChange = onWeightChange, placeholder = "kg",
-            decimal = true, enabled = !row.isDone, isError = row.hasError && SetInput.parseWeight(row.weight) == null,
-            modifier = Modifier.width(ColWeight),
-        )
-        NumberField(
-            value = row.reps, onValueChange = onRepsChange, placeholder = repsPlaceholder,
-            decimal = false, enabled = !row.isDone, isError = row.hasError && SetInput.parseReps(row.reps) == null,
-            modifier = Modifier.width(ColReps),
-        )
-        RirPickerButton(
-            rir = row.rir,
-            enabled = !row.isDone,
-            onSelect = onRirSelect,
-        )
-        TickButton(done = row.isDone, onClick = onTick)
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .background(rowBackground, RoundedCornerShape(10.dp)),
+            horizontalArrangement = Arrangement.spacedBy(ColGap),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SetBadgeButton(
+                label = row.label,
+                isWarmup = row.isWarmup,
+                isDone = row.isDone,
+                canRemove = canRemove,
+                onToggleWarmup = onToggleWarmup,
+                onRemove = onRemove,
+            )
+            Text(
+                formatCompactPrevious(row.previousText),
+                style = MaterialTheme.typography.bodySmall.tabular().copy(lineHeight = 16.sp),
+                color = colors.onSurfaceVariant.copy(alpha = 0.7f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            NumberField(
+                value = row.weight, onValueChange = onWeightChange, placeholder = "kg",
+                decimal = true, enabled = !row.isDone, isError = row.hasError && SetInput.parseWeight(row.weight) == null,
+                modifier = Modifier.width(ColWeight),
+            )
+            NumberField(
+                value = row.reps, onValueChange = onRepsChange, placeholder = repsPlaceholder,
+                decimal = false, enabled = !row.isDone, isError = row.hasError && SetInput.parseReps(row.reps) == null,
+                modifier = Modifier.width(ColReps),
+            )
+            RirPickerButton(
+                rir = row.rir,
+                isWarmup = row.isWarmup,
+                enabled = !row.isDone,
+                onSelect = onRirSelect,
+            )
+            TickButton(done = row.isDone, onClick = onTick)
+        }
+        if (errorText != null) {
+            Text(
+                text = errorText,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.error,
+                modifier = Modifier
+                    .padding(start = 4.dp, top = 2.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
     }
 }
 
@@ -793,6 +816,7 @@ private fun SetBadgeButton(
 @Composable
 private fun RirPickerButton(
     rir: Double?,
+    isWarmup: Boolean,
     enabled: Boolean,
     onSelect: (Double) -> Unit,
 ) {
@@ -839,6 +863,26 @@ private fun RirPickerButton(
             )
         }
         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 220.dp)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = "RIR = เหลือแรงอีกกี่ครั้ง",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.onSurface,
+                )
+                if (!isWarmup) {
+                    Text(
+                        text = "ไม่ใส่ก็จดได้ แต่จะไม่นับเป็นเซ็ตต่อกล้ามเนื้อ",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+            }
+            HorizontalDivider()
             RIR_OPTIONS.forEach { (value, optionLabel) ->
                 val isCurrent = rir == value
                 DropdownMenuItem(
@@ -963,6 +1007,26 @@ private fun NumberField(
     val shape = RoundedCornerShape(10.dp)
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
+    var state by remember { mutableStateOf(TextFieldValue(value)) }
+    val fieldValue = state.copy(text = value)
+    val currentValue by rememberUpdatedState(value)
+    // รอ 1 เฟรมหลังได้โฟกัส เพื่อไม่ให้ตำแหน่งเคอร์เซอร์จากการแตะเขียนทับการเลือกทั้งหมด
+    LaunchedEffect(isFocused) {
+        if (isFocused && currentValue.isNotEmpty()) {
+            withFrameNanos { }
+            val latest = currentValue
+            if (latest.isNotEmpty()) {
+                state = state.copy(text = latest, selection = TextRange(0, latest.length))
+            }
+        }
+    }
+    val fontScale = LocalDensity.current.fontScale
+    val placeholderStyle = MaterialTheme.typography.bodySmall
+    val cappedPlaceholderFontSize = if (fontScale > 1.15f && placeholderStyle.fontSize.isSpecified) {
+        placeholderStyle.fontSize * (1.15f / fontScale)
+    } else {
+        placeholderStyle.fontSize
+    }
     val borderColor by animateColorAsState(
         targetValue = when {
             isError -> colors.error
@@ -973,8 +1037,11 @@ private fun NumberField(
         label = "numberFieldBorder",
     )
     BasicTextField(
-        value = value,
-        onValueChange = onValueChange,
+        value = fieldValue,
+        onValueChange = { new ->
+            state = new
+            if (new.text != value) onValueChange(new.text)
+        },
         enabled = enabled,
         singleLine = true,
         interactionSource = interactionSource,
@@ -1006,9 +1073,11 @@ private fun NumberField(
                 if (value.isEmpty()) {
                     Text(
                         placeholder,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = placeholderStyle.copy(fontSize = cappedPlaceholderFontSize),
                         color = colors.onSurfaceVariant.copy(alpha = 0.6f),
                         textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
                 inner()

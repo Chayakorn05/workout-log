@@ -89,6 +89,7 @@ class HomeStatsTest {
             routineId = 1L,
             finishedSessions = sessions,
             routineExercises = emptyList(),
+            workingSetsBySession = emptyMap(),
         )
         // เฉลี่ย (50 + 60 + 70) / 3 = 60 นาที
         assertEquals(60, minutes)
@@ -99,7 +100,63 @@ class HomeStatsTest {
             finishedSession(routineId = 1L, startedAt = 1_000L, durationMinutes = 60),
             finishedSession(routineId = 1L, startedAt = 2_000L, durationMinutes = 60).copy(isDeload = true, endedAt = 2_000L + 20 * 60_000L),
         )
-        assertEquals(60, HomeStats.estimateDurationMinutes(1L, sessions, emptyList()))
+        assertEquals(60, HomeStats.estimateDurationMinutes(1L, sessions, emptyList(), emptyMap()))
+    }
+
+    @Test fun `estimateDurationMinutes skips incomplete or mismatched sessions by set count`() {
+        // เป้าทั้งหมด = 10 เซ็ต (ช่วงที่ยอมรับได้: 8..15 เซ็ต)
+        val exercises = listOf(
+            routineExercise(1, targetSets = 5, restSeconds = 90).routineExercise,
+            routineExercise(2, targetSets = 5, restSeconds = 90).routineExercise,
+        )
+        val sessions = listOf(
+            finishedSession(routineId = 1L, startedAt = 1_000L, durationMinutes = 60), // 10 เซ็ต (ครบ)
+            finishedSession(routineId = 1L, startedAt = 2_000L, durationMinutes = 20), // 4 เซ็ต (จบก่อนครบ -> ข้าม)
+        )
+        val counts = mapOf(1_000L to 10, 2_000L to 4)
+        assertEquals(60, HomeStats.estimateDurationMinutes(1L, sessions, exercises, counts))
+    }
+
+    @Test fun `estimateDurationMinutes falls back to formula when all sessions are outside 80 to 150 percent`() {
+        // เป้า 10 เซ็ต: 10 * (90 + 45) = 1350s = 22.5 นาที -> ปัดเป็น 25 นาที
+        val exercises = listOf(
+            routineExercise(1, targetSets = 5, restSeconds = 90).routineExercise,
+            routineExercise(2, targetSets = 5, restSeconds = 90).routineExercise,
+        )
+        val sessions = listOf(
+            finishedSession(routineId = 1L, startedAt = 1_000L, durationMinutes = 15), // 5 เซ็ต (< 80%)
+            finishedSession(routineId = 1L, startedAt = 2_000L, durationMinutes = 90), // 16 เซ็ต (> 150%)
+            finishedSession(routineId = 1L, startedAt = 3_000L, durationMinutes = 10), // ไม่มีใน map = 0 (< 80%)
+        )
+        val counts = mapOf(1_000L to 5, 2_000L to 16)
+        assertEquals(25, HomeStats.estimateDurationMinutes(1L, sessions, exercises, counts))
+    }
+
+    @Test fun `estimateDurationMinutes includes exact 80 and 150 percent boundaries`() {
+        // เป้า 10 เซ็ต -> ขอบล่าง 8 เซ็ต (รวม), 7 (ตัด); ขอบบน 15 เซ็ต (รวม), 16 (ตัด)
+        val exercises = listOf(routineExercise(1, targetSets = 10, restSeconds = 90).routineExercise)
+        val sessions = listOf(
+            finishedSession(routineId = 1L, startedAt = 1_000L, durationMinutes = 40), // 8 เซ็ต (ขอบล่าง -> นับ)
+            finishedSession(routineId = 1L, startedAt = 2_000L, durationMinutes = 80), // 15 เซ็ต (ขอบบน -> นับ)
+            finishedSession(routineId = 1L, startedAt = 3_000L, durationMinutes = 10), // 7 เซ็ต (ต่ำกว่าขอบ -> ข้าม)
+            finishedSession(routineId = 1L, startedAt = 4_000L, durationMinutes = 120), // 16 เซ็ต (เกินขอบ -> ข้าม)
+        )
+        val counts = mapOf(1_000L to 8, 2_000L to 15, 3_000L to 7, 4_000L to 16)
+        // เฉลี่ย (40 + 80) / 2 = 60 นาที
+        assertEquals(60, HomeStats.estimateDurationMinutes(1L, sessions, exercises, counts))
+    }
+
+    @Test fun `estimateDurationMinutes still uses older valid sessions when newest session is incomplete`() {
+        val exercises = listOf(routineExercise(1, targetSets = 10, restSeconds = 90).routineExercise)
+        val sessions = listOf(
+            finishedSession(routineId = 1L, startedAt = 1_000L, durationMinutes = 45),
+            finishedSession(routineId = 1L, startedAt = 2_000L, durationMinutes = 55),
+            finishedSession(routineId = 1L, startedAt = 3_000L, durationMinutes = 65),
+            finishedSession(routineId = 1L, startedAt = 4_000L, durationMinutes = 15), // ล่าสุดแต่จบก่อนครบ (3 เซ็ต)
+        )
+        val counts = mapOf(1_000L to 10, 2_000L to 10, 3_000L to 10, 4_000L to 3)
+        // กรองรอบ 4_000L ออกก่อน แล้วค่อยหยิบ 3 รอบที่ครบ: (45 + 55 + 65) / 3 = 55 นาที
+        assertEquals(55, HomeStats.estimateDurationMinutes(1L, sessions, exercises, counts))
     }
 
     @Test fun `estimateDurationMinutes falls back to formula rounded to 5 min when no finished sessions`() {
@@ -111,8 +168,8 @@ class HomeStatsTest {
             routineExercise(3, targetSets = 2, restSeconds = 60).routineExercise,
         )
         val unfinishedOnly = listOf(WorkoutSession(id = 1L, routineId = 1L, startedAt = 1_000L, endedAt = null))
-        assertEquals(20, HomeStats.estimateDurationMinutes(1L, unfinishedOnly, exercises))
-        assertEquals(0, HomeStats.estimateDurationMinutes(1L, emptyList(), emptyList()))
+        assertEquals(20, HomeStats.estimateDurationMinutes(1L, unfinishedOnly, exercises, emptyMap()))
+        assertEquals(0, HomeStats.estimateDurationMinutes(1L, emptyList(), emptyList(), emptyMap()))
     }
 
     @Test fun `muscleGroups returns distinct primary groups in position order capped at 3`() {

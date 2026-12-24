@@ -269,7 +269,7 @@ private fun RoutineStatsRow(
                             softWrap = false,
                         )
                         Text(
-                            " น.",
+                            " นาที",
                             style = valueStyle,
                             color = colors.onSurface,
                             maxLines = 1,

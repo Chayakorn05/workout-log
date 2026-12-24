@@ -20,8 +20,9 @@ data class ExerciseRecords(
 ) {
     companion object {
         /**
-         * คำนวณสถิติส่วนตัวจากรายการเซ็ตของท่า (ไม่นับ warm-up)
-         * กรณีค่าเท่ากันเลือกอันที่เกิดก่อน (ทำลายสถิติครั้งแรก)
+         * คำนวณสถิติส่วนตัวจากรายการเซ็ตของท่า (ไม่นับ warm-up และรอบ deload)
+         * กรณีค่าหลักเท่ากัน: maxWeight เลือกจำนวนครั้งมากกว่า, mostReps เลือกน้ำหนักมากกว่า,
+         * ถ้ายังเท่ากันอีก (รวมถึง bestE1rm และ bestSessionVolume) เลือกอันที่เกิดก่อน
          */
         fun from(rows: List<SetWithSessionTime>): ExerciseRecords {
             val working = rows
@@ -35,7 +36,11 @@ data class ExerciseRecords(
 
             for (row in working) {
                 val set = row.set
-                if (maxWeight == null || set.weightKg > maxWeight.value) {
+                if (
+                    maxWeight == null ||
+                    set.weightKg > maxWeight.value ||
+                    (set.weightKg == maxWeight.value && set.reps > maxWeight.set.reps)
+                ) {
                     maxWeight = RecordEntry(set.weightKg, set, row.sessionStartedAt)
                 }
                 WorkoutMath.e1rm(set)?.let { e1rm ->
@@ -44,7 +49,11 @@ data class ExerciseRecords(
                     }
                 }
                 val reps = set.reps.toDouble()
-                if (mostReps == null || reps > mostReps.value) {
+                if (
+                    mostReps == null ||
+                    set.reps > mostReps.set.reps ||
+                    (set.reps == mostReps.set.reps && set.weightKg > mostReps.set.weightKg)
+                ) {
                     mostReps = RecordEntry(reps, set, row.sessionStartedAt)
                 }
             }

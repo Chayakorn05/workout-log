@@ -1149,7 +1149,7 @@ private fun SessionStatsRow(
                     softWrap = false,
                 )
                 Text(
-                    " น.",
+                    " นาที",
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.onSurfaceVariant,
                     maxLines = 1,
