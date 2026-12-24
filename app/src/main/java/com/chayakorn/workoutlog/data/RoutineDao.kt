@@ -49,6 +49,40 @@ interface RoutineDao {
     @Insert
     suspend fun insertRoutine(routine: Routine): Long
 
+    /** คัดลอกตารางพร้อมท่า ลำดับ และค่าเป้าทั้งหมด (ไม่คัดลอกประวัติ) */
+    @Transaction
+    suspend fun copyRoutine(sourceId: Long, name: String, addToRotation: Boolean): Long? {
+        val source = getRoutine(sourceId) ?: return null
+        val newId = insertRoutine(
+            Routine(
+                id = 0,
+                name = name,
+                description = source.description,
+                isActive = !hasActiveRoutine(),
+                createdAt = System.currentTimeMillis(),
+                rotationOrder = null,
+            )
+        )
+        getRoutineExercises(sourceId).forEachIndexed { index, item ->
+            insertRoutineExercise(
+                item.routineExercise.copy(
+                    id = 0,
+                    routineId = newId,
+                    position = index + 1,
+                )
+            )
+        }
+        if (addToRotation) {
+            val current = getRotationIds()
+            if (current.isEmpty()) {
+                setRotation(listOf(sourceId, newId))
+            } else {
+                setRotation(current + newId)
+            }
+        }
+        return newId
+    }
+
     @Update
     suspend fun updateRoutine(routine: Routine)
 

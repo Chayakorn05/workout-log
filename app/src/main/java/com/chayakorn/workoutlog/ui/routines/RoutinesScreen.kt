@@ -16,18 +16,21 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.LibraryBooks
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -42,6 +45,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,12 +55,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.chayakorn.workoutlog.data.Routine
+import com.chayakorn.workoutlog.domain.RoutineCopy
 import com.chayakorn.workoutlog.domain.RoutineRotation
 import com.chayakorn.workoutlog.ui.common.ConfirmDialog
 import com.chayakorn.workoutlog.ui.common.ScreenHeader
@@ -73,7 +79,17 @@ fun RoutinesScreen(
     val routines by viewModel.routines.collectAsStateWithLifecycle()
     val rotation by viewModel.rotation.collectAsStateWithLifecycle()
     var showCreate by rememberSaveable { mutableStateOf(false) }
+    var copySourceId by rememberSaveable { mutableStateOf<Long?>(null) }
     var toDelete by remember { mutableStateOf<Routine?>(null) }
+
+    val copySource = copySourceId?.let { id ->
+        routines?.firstOrNull { it.summary.routine.id == id }?.summary?.routine
+    }
+    LaunchedEffect(routines, copySourceId) {
+        if (routines != null && copySourceId != null && copySource == null) {
+            copySourceId = null
+        }
+    }
 
     val availableForRotation = remember(routines, rotation) {
         val inRotationIds = rotation.map { it.id }.toSet()
@@ -132,6 +148,7 @@ fun RoutinesScreen(
                 RoutineCard(
                     card = card,
                     onOpen = { onOpenRoutine(card.summary.routine.id) },
+                    onCopy = { copySourceId = card.summary.routine.id },
                     onSetActive = { viewModel.setActive(card.summary.routine.id) },
                     onDelete = { toDelete = card.summary.routine },
                 )
@@ -143,6 +160,18 @@ fun RoutinesScreen(
         CreateRoutineDialog(
             onCreate = { name -> viewModel.createRoutine(name) { id -> onOpenRoutine(id) } },
             onDismiss = { showCreate = false },
+        )
+    }
+    copySource?.let { source ->
+        CopyRoutineDialog(
+            routine = source,
+            existingNames = routines.orEmpty().map { it.summary.routine.name },
+            rotationEmpty = rotation.isEmpty(),
+            onCopy = { name, addToRotation, onDone ->
+                viewModel.copyRoutine(source.id, name, addToRotation, onDone)
+            },
+            onCopied = onOpenRoutine,
+            onDismiss = { copySourceId = null },
         )
     }
     toDelete?.let { routine ->
@@ -329,6 +358,7 @@ private fun RotationSectionCard(
 private fun RoutineCard(
     card: RoutineCardUi,
     onOpen: () -> Unit,
+    onCopy: () -> Unit,
     onSetActive: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -429,6 +459,11 @@ private fun RoutineCard(
                         onClick = { menuOpen = false; onOpen() },
                     )
                     DropdownMenuItem(
+                        text = { Text("คัดลอก") },
+                        leadingIcon = { Icon(Icons.Filled.ContentCopy, null) },
+                        onClick = { menuOpen = false; onCopy() },
+                    )
+                    DropdownMenuItem(
                         text = { Text("ลบ", color = MaterialTheme.colorScheme.error) },
                         onClick = { menuOpen = false; onDelete() },
                     )
@@ -451,5 +486,97 @@ private fun CreateRoutineDialog(onCreate: (String) -> Unit, onDismiss: () -> Uni
             TextButton(onClick = { onCreate(name); onDismiss() }, enabled = name.isNotBlank()) { Text("สร้าง") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("ยกเลิก") } },
+    )
+}
+
+@Composable
+private fun CopyRoutineDialog(
+    routine: Routine,
+    existingNames: List<String>,
+    rotationEmpty: Boolean,
+    onCopy: (name: String, addToRotation: Boolean, onDone: (Long) -> Unit) -> Unit,
+    onCopied: (Long) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var name by rememberSaveable(routine.id) {
+        mutableStateOf(RoutineCopy.suggestName(routine.name, existingNames))
+    }
+    var addToRotation by rememberSaveable(routine.id) { mutableStateOf(false) }
+    var submitting by remember(routine.id) { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = { if (!submitting) onDismiss() },
+        title = {
+            Text(
+                text = "คัดลอก \"${routine.name}\"",
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("ชื่อตาราง") },
+                    singleLine = true,
+                    enabled = !submitting,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .toggleable(
+                            value = addToRotation,
+                            enabled = !submitting,
+                            role = Role.Checkbox,
+                            onValueChange = { addToRotation = it },
+                        )
+                        .padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(
+                        checked = addToRotation,
+                        onCheckedChange = null,
+                        enabled = !submitting,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = if (rotationEmpty) "สลับ A/B กับตารางเดิม" else "ใส่ในรอบสลับต่อท้าย",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                Text(
+                    text = "คัดลอกท่า ลำดับ และค่าเป้าทั้งหมด ประวัติไม่ถูกคัดลอก",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    if (submitting || name.isBlank()) return@TextButton
+                    submitting = true
+                    onCopy(name, addToRotation) { newId ->
+                        onDismiss()
+                        onCopied(newId)
+                    }
+                },
+                enabled = name.isNotBlank() && !submitting,
+            ) {
+                Text("คัดลอกและแก้ต่อ")
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                enabled = !submitting,
+            ) {
+                Text("ยกเลิก")
+            }
+        },
     )
 }

@@ -14,11 +14,9 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -55,7 +53,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.chayakorn.workoutlog.data.Exercise
 import com.chayakorn.workoutlog.data.RoutineExerciseWithExercise
 import com.chayakorn.workoutlog.domain.Format
 import com.chayakorn.workoutlog.domain.RoutineTargets
@@ -183,10 +180,10 @@ fun RoutineEditorScreen(
         }
     }
     if (showPicker) {
-        ExercisePickerDialog(
+        ExercisePickerSheet(
             exercises = state.availableExercises,
-            onPick = { viewModel.addExercise(it) },
-            onCreateNew = onCreateExercise,
+            onAdd = { viewModel.addExercises(it) },
+            onCreateExercise = onCreateExercise,
             onDismiss = { showPicker = false },
         )
     }
@@ -452,42 +449,6 @@ private fun TargetDialog(item: RoutineExerciseWithExercise, onSave: (RoutineTarg
             }) { Text("บันทึก") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("ยกเลิก") } },
-    )
-}
-
-@Composable
-private fun ExercisePickerDialog(
-    exercises: List<Exercise>,
-    onPick: (Exercise) -> Unit,
-    onCreateNew: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var query by rememberSaveable { mutableStateOf("") }
-    val filtered = exercises.filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("เพิ่มท่าจากคลัง") },
-        text = {
-            Column {
-                OutlinedTextField(query, { query = it }, label = { Text("ค้นหา") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                LazyColumn(Modifier.heightIn(max = 360.dp).padding(top = 8.dp)) {
-                    if (filtered.isEmpty()) {
-                        item { Text("ไม่มีท่าที่ยังไม่อยู่ในตาราง", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    }
-                    items(filtered, key = { it.id }) { ex ->
-                        Column(
-                            Modifier.fillMaxWidth().clickable { onPick(ex); onDismiss() }.padding(vertical = 10.dp)
-                        ) {
-                            Text(ex.name, style = MaterialTheme.typography.bodyLarge)
-                            Text(ex.targetMuscle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        HorizontalDivider()
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = { onDismiss(); onCreateNew() }) { Text("สร้างท่าใหม่") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("ปิด") } },
     )
 }
 

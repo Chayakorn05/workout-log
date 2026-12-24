@@ -532,4 +532,97 @@ class DaoAndDraftStoreTest {
         assertEquals(10_000L, untouchedUnfinished.startedAt)
         assertNull(untouchedUnfinished.endedAt)
     }
+
+    @Test
+    fun routineDao_copyRoutineCopiesExercisesAndPreservesSourceAndActive() = runBlocking {
+        val rDao = db.routineDao()
+        val eDao = db.exerciseDao()
+
+        assertNull(rDao.copyRoutine(999L, "Missing", addToRotation = false))
+
+        val ex1 = eDao.insert(exercise("Squat", MuscleGroup.QUADS))
+        val ex2 = eDao.insert(exercise("Bench Press", MuscleGroup.CHEST))
+
+        val sourceId = rDao.insertRoutine(
+            Routine(
+                name = "Full Body",
+                description = "เน้นท่าหลัก",
+                isActive = true,
+                createdAt = 1_000L,
+                rotationOrder = null,
+            )
+        )
+        val re1Id = rDao.insertRoutineExercise(
+            RoutineExercise(
+                routineId = sourceId,
+                exerciseId = ex1,
+                position = 1,
+                targetSets = 3,
+                minReps = 5,
+                maxReps = 8,
+                targetRir = 1.5,
+                restSeconds = 180,
+                incrementKgOverride = 5.0,
+            )
+        )
+        val re2Id = rDao.insertRoutineExercise(
+            RoutineExercise(
+                routineId = sourceId,
+                exerciseId = ex2,
+                position = 2,
+                targetSets = 4,
+                minReps = 8,
+                maxReps = 12,
+                targetRir = 2.0,
+                restSeconds = 120,
+                incrementKgOverride = null,
+            )
+        )
+
+        val copyId = rDao.copyRoutine(sourceId, "Full Body (สำเนา)", addToRotation = false)
+        assertNotNull(copyId)
+
+        val copied = rDao.getRoutine(copyId!!)!!
+        assertEquals("Full Body (สำเนา)", copied.name)
+        assertEquals("เน้นท่าหลัก", copied.description)
+        assertFalse(copied.isActive)
+        assertNull(copied.rotationOrder)
+
+        val sourceAfter = rDao.getRoutine(sourceId)!!
+        assertEquals("Full Body", sourceAfter.name)
+        assertEquals("เน้นท่าหลัก", sourceAfter.description)
+        assertTrue(sourceAfter.isActive)
+        assertNull(sourceAfter.rotationOrder)
+
+        val sourceItems = rDao.getRoutineExercises(sourceId).map { it.routineExercise }
+        assertEquals(listOf(re1Id, re2Id), sourceItems.map { it.id })
+
+        val copiedItems = rDao.getRoutineExercises(copyId).map { it.routineExercise }
+        assertEquals(2, copiedItems.size)
+        assertTrue(copiedItems.none { it.id == re1Id || it.id == re2Id })
+        assertEquals(listOf(copyId, copyId), copiedItems.map { it.routineId })
+        assertEquals(listOf(1, 2), copiedItems.map { it.position })
+        assertEquals(listOf(ex1, ex2), copiedItems.map { it.exerciseId })
+        assertEquals(listOf(3, 4), copiedItems.map { it.targetSets })
+        assertEquals(listOf(5, 8), copiedItems.map { it.minReps })
+        assertEquals(listOf(8, 12), copiedItems.map { it.maxReps })
+        assertEquals(listOf(1.5, 2.0), copiedItems.map { it.targetRir })
+        assertEquals(listOf(180, 120), copiedItems.map { it.restSeconds })
+        assertEquals(listOf(5.0, null), copiedItems.map { it.incrementKgOverride })
+
+        assertEquals(sourceId, rDao.observeActiveRoutine().first()?.id)
+    }
+
+    @Test
+    fun routineDao_copyRoutineRotationEmptyAndNonEmpty() = runBlocking {
+        val rDao = db.routineDao()
+
+        val sourceId = rDao.insertRoutine(Routine(name = "Day A", isActive = true))
+
+        val copyBId = rDao.copyRoutine(sourceId, "Day B", addToRotation = true)!!
+        assertEquals(listOf(sourceId, copyBId), rDao.getRotationIds())
+
+        val copyCId = rDao.copyRoutine(sourceId, "Day C", addToRotation = true)!!
+        assertEquals(listOf(sourceId, copyBId, copyCId), rDao.getRotationIds())
+    }
 }

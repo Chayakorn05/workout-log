@@ -22,31 +22,42 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.chayakorn.workoutlog.data.SetLog
+import com.chayakorn.workoutlog.domain.E1rmPoint
 import com.chayakorn.workoutlog.domain.ExerciseHistory
 import com.chayakorn.workoutlog.domain.ExerciseRecords
 import com.chayakorn.workoutlog.domain.Format
 import com.chayakorn.workoutlog.domain.RecentSession
+import com.chayakorn.workoutlog.ui.analytics.E1rmLineChart
+import com.chayakorn.workoutlog.ui.analytics.formatShortDate
 import com.chayakorn.workoutlog.ui.common.ThaiDates
 import com.chayakorn.workoutlog.ui.theme.Dimens
 import com.chayakorn.workoutlog.ui.theme.tabular
 
-/** Bottom Sheet แสดงสถิติส่วนตัวและรอบล่าสุด 5 รอบของท่าหนึ่งระหว่างซ้อม */
+/** Bottom Sheet แสดงสถิติส่วนตัว แนวโน้ม e1RM และรอบล่าสุดของท่าหนึ่ง */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ExerciseHistorySheet(
     exerciseName: String,
     history: ExerciseHistory?,
     onDismiss: () -> Unit,
+    subtitle: String = "ประวัติและสถิติ (ไม่รวมรอบนี้)",
+    trend: List<E1rmPoint>? = null,
+    onEdit: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -60,69 +71,131 @@ fun ExerciseHistorySheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-                .padding(horizontal = Dimens.ScreenPadding)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+                .navigationBarsPadding(),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = exerciseName,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = colors.onSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = "ประวัติและสถิติ (ไม่รวมรอบนี้)",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                )
-            }
-
-            when {
-                history == null -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 32.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        CircularProgressIndicator()
-                    }
-                }
-                history.recent.isEmpty() -> {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = Dimens.ScreenPadding)
+                    .padding(bottom = if (onEdit != null) 12.dp else 24.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = "ยังไม่มีประวัติของท่านี้",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.onSurfaceVariant,
-                        modifier = Modifier.padding(vertical = 20.dp),
-                    )
-                }
-                else -> {
-                    HistoryRecordRow(records = history.records)
-
-                    Text(
-                        text = if (history.recent.size < 5) "รอบล่าสุด" else "5 รอบล่าสุด",
-                        style = MaterialTheme.typography.titleSmall,
+                        text = exerciseName,
+                        style = MaterialTheme.typography.titleLarge,
                         color = colors.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
 
-                    Surface(
-                        color = colors.surfaceContainerHigh,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            history.recent.forEachIndexed { index, session ->
-                                if (index > 0) {
-                                    HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.6f))
+                when {
+                    history == null -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 32.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator()
+                        }
+                    }
+                    history.recent.isEmpty() -> {
+                        Text(
+                            text = "ยังไม่มีประวัติของท่านี้",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 20.dp),
+                        )
+                    }
+                    else -> {
+                        HistoryRecordRow(records = history.records)
+
+                        if (trend != null) {
+                            Surface(
+                                color = colors.surfaceContainerHigh,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        text = "แนวโน้ม e1RM",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = colors.onSurface,
+                                    )
+                                    if (trend.isEmpty()) {
+                                        Text(
+                                            text = "ยังไม่มีเซ็ตที่คำนวณ e1RM ได้ (ต้องไม่เกิน 12 ครั้ง)",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = colors.onSurfaceVariant,
+                                        )
+                                    } else {
+                                        var selectedIndex by remember(trend) { mutableStateOf<Int?>(null) }
+                                        val shown = selectedIndex?.let { trend.getOrNull(it) } ?: trend.last()
+                                        Text(
+                                            text = "${Format.kg(Math.round(shown.e1rm * 10) / 10.0)} kg · ${Format.kg(shown.bestSet.weightKg)} kg × ${shown.bestSet.reps} · ${formatShortDate(shown.sessionStartedAt)}",
+                                            style = MaterialTheme.typography.bodySmall.tabular(),
+                                            color = colors.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        E1rmLineChart(
+                                            points = trend,
+                                            selectedIndex = selectedIndex,
+                                            onSelect = { selectedIndex = it },
+                                            modifier = Modifier.height(160.dp),
+                                        )
+                                    }
                                 }
-                                RecentSessionRow(session = session)
+                            }
+                        }
+
+                        Text(
+                            text = if (history.recent.size < 5) "รอบล่าสุด" else "5 รอบล่าสุด",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = colors.onSurface,
+                        )
+
+                        Surface(
+                            color = colors.surfaceContainerHigh,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                history.recent.forEachIndexed { index, session ->
+                                    if (index > 0) {
+                                        HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.6f))
+                                    }
+                                    RecentSessionRow(session = session)
+                                }
                             }
                         }
                     }
+                }
+            }
+
+            if (onEdit != null) {
+                OutlinedButton(
+                    onClick = onEdit,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = Dimens.ScreenPadding)
+                        .padding(top = 10.dp, bottom = 20.dp),
+                ) {
+                    Text("แก้ไขท่า")
                 }
             }
         }

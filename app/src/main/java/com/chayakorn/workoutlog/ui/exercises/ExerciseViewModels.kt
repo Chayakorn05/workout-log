@@ -7,17 +7,29 @@ import androidx.lifecycle.viewModelScope
 import androidx.room.withTransaction
 import com.chayakorn.workoutlog.data.AppDatabase
 import com.chayakorn.workoutlog.data.Exercise
+import com.chayakorn.workoutlog.domain.Analytics
+import com.chayakorn.workoutlog.domain.E1rmPoint
 import com.chayakorn.workoutlog.domain.ExerciseForm
+import com.chayakorn.workoutlog.domain.ExerciseHistory
 import com.chayakorn.workoutlog.domain.ExerciseLibraryStat
 import com.chayakorn.workoutlog.domain.ExerciseLibraryStats
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+
+/** ประวัติและกราฟแนวโน้ม e1RM ของท่า 1 ท่า */
+data class ExerciseDetail(
+    val history: ExerciseHistory,
+    val trend: List<E1rmPoint>,
+)
 
 /** คลังท่า */
 class ExerciseLibraryViewModel(app: Application) : AndroidViewModel(app) {
@@ -34,6 +46,16 @@ class ExerciseLibraryViewModel(app: Application) : AndroidViewModel(app) {
         .observeAllFinishedWorkingSets()
         .map(ExerciseLibraryStats::compute)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    fun exerciseDetail(exerciseId: Long): Flow<ExerciseDetail> =
+        db.sessionDao().observeWorkingSetsWithTime(exerciseId)
+            .map { rows ->
+                ExerciseDetail(
+                    history = ExerciseHistory.from(rows),
+                    trend = Analytics.e1rmTrend(rows),
+                )
+            }
+            .flowOn(Dispatchers.Default)
 
     /**
      * ลบท่า: ถ้ายังไม่เคยบันทึกเซ็ต ลบจริง  ถ้ามีประวัติแล้ว ซ่อน (archive) เพื่อเก็บประวัติไว้

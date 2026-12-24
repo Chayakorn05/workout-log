@@ -71,6 +71,16 @@ class RoutinesViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** คัดลอกตารางพร้อมท่าและค่าเป้าทั้งหมด */
+    fun copyRoutine(sourceId: Long, name: String, addToRotation: Boolean, onCopied: (Long) -> Unit) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch {
+            val newId = routineDao.copyRoutine(sourceId, trimmed, addToRotation) ?: return@launch
+            onCopied(newId)
+        }
+    }
+
     fun setActive(id: Long) {
         viewModelScope.launch { routineDao.setActiveRoutine(id) }
     }
@@ -190,23 +200,30 @@ class RoutineEditorViewModel(app: Application, savedStateHandle: SavedStateHandl
         }
     }
 
-    /** เพิ่มท่าต่อท้ายตาราง ด้วยเป้าหมายเริ่มต้น (แก้ได้ภายหลัง) */
-    fun addExercise(exercise: Exercise) {
+    /** เพิ่มหลายท่าต่อท้ายตารางใน transaction เดียว ด้วยเป้าหมายเริ่มต้น (แก้ได้ภายหลัง) */
+    fun addExercises(exerciseIds: List<Long>) {
+        if (exerciseIds.isEmpty()) return
         viewModelScope.launch {
             db.withTransaction {
-                if (routineDao.containsExercise(routineId, exercise.id)) return@withTransaction
-                routineDao.insertRoutineExercise(
-                    RoutineExercise(
-                        routineId = routineId,
-                        exerciseId = exercise.id,
-                        position = routineDao.maxPosition(routineId) + 1,
-                        targetSets = DEFAULT_SETS,
-                        minReps = DEFAULT_MIN_REPS,
-                        maxReps = DEFAULT_MAX_REPS,
-                        targetRir = DEFAULT_RIR,
-                        restSeconds = exercise.defaultRestSeconds,
+                val exerciseDao = db.exerciseDao()
+                var nextPos = routineDao.maxPosition(routineId) + 1
+                exerciseIds.distinct().forEach { exerciseId ->
+                    if (routineDao.containsExercise(routineId, exerciseId)) return@forEach
+                    val exercise = exerciseDao.getById(exerciseId) ?: return@forEach
+                    if (exercise.isArchived) return@forEach
+                    routineDao.insertRoutineExercise(
+                        RoutineExercise(
+                            routineId = routineId,
+                            exerciseId = exerciseId,
+                            position = nextPos++,
+                            targetSets = DEFAULT_SETS,
+                            minReps = DEFAULT_MIN_REPS,
+                            maxReps = DEFAULT_MAX_REPS,
+                            targetRir = DEFAULT_RIR,
+                            restSeconds = exercise.defaultRestSeconds,
+                        )
                     )
-                )
+                }
             }
         }
     }

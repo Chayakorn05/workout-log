@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -37,7 +36,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -52,6 +50,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -71,11 +70,14 @@ import com.chayakorn.workoutlog.data.MuscleGroup
 import com.chayakorn.workoutlog.domain.ExerciseLibraryStat
 import com.chayakorn.workoutlog.domain.Format
 import com.chayakorn.workoutlog.ui.common.ConfirmDialog
+import com.chayakorn.workoutlog.ui.common.MuscleGroupFilterRow
 import com.chayakorn.workoutlog.ui.common.NumberField
 import com.chayakorn.workoutlog.ui.common.SubScreenHeader
 import com.chayakorn.workoutlog.ui.common.WorkoutCard
+import com.chayakorn.workoutlog.ui.common.thaiLabel
 import com.chayakorn.workoutlog.ui.theme.Dimens
 import com.chayakorn.workoutlog.ui.theme.tabular
+import com.chayakorn.workoutlog.ui.workout.ExerciseHistorySheet
 import kotlinx.coroutines.launch
 
 /** คลังท่า: รายการท่าทั้งหมด เพิ่ม/แก้ไข/ลบ */
@@ -92,12 +94,19 @@ fun ExerciseLibraryScreen(
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var selectedGroupName by rememberSaveable { mutableStateOf<String?>(null) }
     var showArchived by rememberSaveable { mutableStateOf(false) }
+    var detailExerciseId by rememberSaveable { mutableStateOf<Long?>(null) }
     var toRemove by remember { mutableStateOf<Exercise?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val colors = MaterialTheme.colorScheme
 
     val activeList = exercises.orEmpty()
+    val detailExercise = detailExerciseId?.let { id -> activeList.firstOrNull { it.id == id } }
+    LaunchedEffect(exercises, detailExerciseId) {
+        if (exercises != null && detailExerciseId != null && detailExercise == null) {
+            detailExerciseId = null
+        }
+    }
     val availableGroups = remember(activeList) {
         val present = activeList.mapTo(HashSet()) { it.primaryGroup }
         MuscleGroup.entries.filter { it in present }
@@ -192,52 +201,11 @@ fun ExerciseLibraryScreen(
                     .padding(horizontal = Dimens.ScreenPadding, vertical = 4.dp),
             )
 
-            if (availableGroups.isNotEmpty()) {
-                val chipColors = FilterChipDefaults.filterChipColors(
-                    containerColor = colors.surfaceContainerHigh,
-                    labelColor = colors.onSurfaceVariant,
-                    selectedContainerColor = colors.primaryContainer,
-                    selectedLabelColor = colors.onPrimaryContainer,
-                )
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = Dimens.ScreenPadding),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                ) {
-                    item(key = "all") {
-                        val isSelected = selectedGroup == null
-                        FilterChip(
-                            selected = isSelected,
-                            onClick = { selectedGroupName = null },
-                            label = { Text("ทั้งหมด", maxLines = 1, softWrap = false) },
-                            colors = chipColors,
-                            border = FilterChipDefaults.filterChipBorder(
-                                enabled = true,
-                                selected = isSelected,
-                                borderColor = colors.outlineVariant,
-                                selectedBorderColor = colors.primary.copy(alpha = 0.5f),
-                            ),
-                        )
-                    }
-                    items(availableGroups, key = { it.name }) { group ->
-                        val isSelected = selectedGroup == group
-                        FilterChip(
-                            selected = isSelected,
-                            onClick = {
-                                selectedGroupName = if (isSelected) null else group.name
-                            },
-                            label = { Text(group.thaiLabel(), maxLines = 1, softWrap = false) },
-                            colors = chipColors,
-                            border = FilterChipDefaults.filterChipBorder(
-                                enabled = true,
-                                selected = isSelected,
-                                borderColor = colors.outlineVariant,
-                                selectedBorderColor = colors.primary.copy(alpha = 0.5f),
-                            ),
-                        )
-                    }
-                }
-            }
+            MuscleGroupFilterRow(
+                groups = availableGroups,
+                selected = selectedGroup,
+                onSelect = { selectedGroupName = it?.name },
+            )
 
             LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -273,7 +241,7 @@ fun ExerciseLibraryScreen(
                         ExerciseLibraryCard(
                             exercise = ex,
                             stat = statsByExercise[ex.id],
-                            onClick = { onOpenExercise(ex.id) },
+                            onClick = { detailExerciseId = ex.id },
                             onDelete = { toRemove = ex },
                         )
                     }
@@ -340,6 +308,30 @@ fun ExerciseLibraryScreen(
                     }
                 }
             }
+        }
+    }
+
+    detailExercise?.let { ex ->
+        key(ex.id) {
+            val detailFlow = remember(ex.id) { viewModel.exerciseDetail(ex.id) }
+            val detail by detailFlow.collectAsStateWithLifecycle(initialValue = null)
+            val subtitle = remember(ex.targetMuscle, ex.equipment) {
+                listOf(ex.targetMuscle.trim(), ex.equipment.trim())
+                    .filter { it.isNotEmpty() }
+                    .joinToString(" · ")
+                    .ifEmpty { "ประวัติและสถิติ" }
+            }
+            ExerciseHistorySheet(
+                exerciseName = ex.name,
+                history = detail?.history,
+                subtitle = subtitle,
+                trend = detail?.trend,
+                onEdit = {
+                    detailExerciseId = null
+                    onOpenExercise(ex.id)
+                },
+                onDismiss = { detailExerciseId = null },
+            )
         }
     }
 
@@ -452,20 +444,6 @@ private fun ExerciseLibraryCard(
             }
         }
     }
-}
-
-private fun MuscleGroup.thaiLabel(): String = when (this) {
-    MuscleGroup.CHEST -> "อก"
-    MuscleGroup.BACK -> "หลัง"
-    MuscleGroup.SHOULDERS -> "ไหล่"
-    MuscleGroup.BICEPS -> "ไบเซ็ป"
-    MuscleGroup.TRICEPS -> "ไตรเซ็ป"
-    MuscleGroup.QUADS -> "ต้นขาหน้า"
-    MuscleGroup.HAMSTRINGS -> "ต้นขาหลัง"
-    MuscleGroup.GLUTES -> "ก้น"
-    MuscleGroup.ADDUCTORS -> "ขาด้านใน"
-    MuscleGroup.CALVES -> "น่อง"
-    MuscleGroup.ABS -> "หน้าท้อง"
 }
 
 @Composable
