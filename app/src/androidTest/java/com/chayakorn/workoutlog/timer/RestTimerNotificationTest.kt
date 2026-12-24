@@ -105,6 +105,18 @@ class RestTimerNotificationTest {
         assertNull(RestTimerController.state.value)
     }
 
+    /** ระดับต่ำกว่า DEFAULT จะถูก Android ซ่อนจากหน้าล็อก */
+    @Test
+    fun runningChannel_showsOnLockScreenButStaysSilent() {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val channel = manager.getNotificationChannel(RestTimerController.CHANNEL_RUNNING)
+
+        assertEquals(NotificationManager.IMPORTANCE_DEFAULT, channel.importance)
+        assertNull(channel.sound)
+        assertEquals(false, channel.shouldVibrate())
+        assertNull(manager.getNotificationChannel("rest_timer_running"))
+    }
+
     @Test
     fun runningNotification_hasThreeActionsAndPublicVisibility() {
         RestTimerController.start(90, "Squat")

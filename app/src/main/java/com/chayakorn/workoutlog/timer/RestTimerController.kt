@@ -43,7 +43,9 @@ object RestTimerController {
     private const val KEY_TOTAL = "total"
     private const val KEY_LABEL = "label"
 
-    const val CHANNEL_RUNNING = "rest_timer_running"
+    // ช่องเดิมเป็นระดับ LOW ซึ่ง Android ซ่อนจากหน้าล็อก และเพิ่มระดับช่องที่สร้างแล้วไม่ได้ จึงต้องใช้ id ใหม่
+    const val CHANNEL_RUNNING = "rest_timer_running_v2"
+    private const val CHANNEL_RUNNING_OLD = "rest_timer_running"
     const val CHANNEL_DONE = "rest_timer_done"
     internal const val ACTION_MINUS = "com.chayakorn.workoutlog.timer.REST_MINUS"
     internal const val ACTION_PLUS = "com.chayakorn.workoutlog.timer.REST_PLUS"
@@ -249,10 +251,13 @@ object RestTimerController {
 
     private fun createChannels() {
         val manager = appContext.getSystemService(NotificationManager::class.java)
+        manager.deleteNotificationChannel(CHANNEL_RUNNING_OLD)
         manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_RUNNING, "กำลังพัก", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "แสดงเวลาพักที่เหลือระหว่างซ้อม"
+            NotificationChannel(CHANNEL_RUNNING, "กำลังพัก", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "แสดงเวลาพักที่เหลือและปุ่มควบคุม เห็นได้จากหน้าล็อก (ไม่มีเสียง)"
                 setShowBadge(false)
+                setSound(null, null)
+                enableVibration(false)
             }
         )
         manager.createNotificationChannel(
