@@ -66,16 +66,14 @@ class SessionPrsTest {
         assertEquals(setOf(11L), result)
     }
 
-    @Test fun `ignores ties, warmups, and sets over 12 reps`() {
+    @Test fun `ignores ties, warmups, and lighter high-rep sets`() {
         val earlier = listOf(
-            set(id = 1L, exerciseId = 1L, sessionId = 1L, weightKg = 60.0, reps = 10), // e1RM 80
-            set(id = 2L, exerciseId = 2L, sessionId = 1L, weightKg = 20.0, reps = 15), // > 12 reps -> no valid e1RM
+            set(id = 1L, exerciseId = 1L, sessionId = 1L, weightKg = 60.0, reps = 10), // e1RM 80, maxWeight 60
         )
         val current = listOf(
             set(id = 10L, exerciseId = 1L, sessionId = 2L, setOrder = 1, weightKg = 100.0, reps = 5, isWarmup = true),
             set(id = 11L, exerciseId = 1L, sessionId = 2L, setOrder = 2, weightKg = 60.0, reps = 10), // tie
-            set(id = 12L, exerciseId = 1L, sessionId = 2L, setOrder = 3, weightKg = 50.0, reps = 15), // > 12 reps
-            set(id = 20L, exerciseId = 2L, sessionId = 2L, setOrder = 1, weightKg = 25.0, reps = 10), // no prior valid e1RM
+            set(id = 12L, exerciseId = 1L, sessionId = 2L, setOrder = 3, weightKg = 50.0, reps = 15), // เบากว่า maxWeight เดิม
         )
         val result = SessionPrs.findPrSetIds(
             isDeload = false,
@@ -83,5 +81,24 @@ class SessionPrsTest {
             earlierWorkingSets = earlier,
         )
         assertTrue(result.isEmpty())
+    }
+
+    @Test fun `counts weight and reps PRs for high-rep exercises picking last hit`() {
+        val earlier = listOf(
+            set(id = 1L, exerciseId = 1L, sessionId = 1L, weightKg = 5.0, reps = 15),
+            set(id = 2L, exerciseId = 2L, sessionId = 1L, weightKg = 20.0, reps = 15),
+        )
+        val current = listOf(
+            set(id = 10L, exerciseId = 1L, sessionId = 2L, setOrder = 1, weightKg = 5.0, reps = 16), // hit 1
+            set(id = 11L, exerciseId = 1L, sessionId = 2L, setOrder = 2, weightKg = 5.0, reps = 18), // hit 2 (สุดท้าย)
+            set(id = 12L, exerciseId = 1L, sessionId = 2L, setOrder = 3, weightKg = 5.0, reps = 18), // tie
+            set(id = 20L, exerciseId = 2L, sessionId = 2L, setOrder = 1, weightKg = 25.0, reps = 10), // weight PR
+        )
+        val result = SessionPrs.findPrSetIds(
+            isDeload = false,
+            currentSets = current,
+            earlierWorkingSets = earlier,
+        )
+        assertEquals(setOf(11L, 20L), result)
     }
 }

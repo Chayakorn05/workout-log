@@ -8,11 +8,12 @@ import androidx.room.withTransaction
 import com.chayakorn.workoutlog.data.AppDatabase
 import com.chayakorn.workoutlog.data.Exercise
 import com.chayakorn.workoutlog.domain.Analytics
-import com.chayakorn.workoutlog.domain.E1rmPoint
 import com.chayakorn.workoutlog.domain.ExerciseForm
 import com.chayakorn.workoutlog.domain.ExerciseHistory
 import com.chayakorn.workoutlog.domain.ExerciseLibraryStat
 import com.chayakorn.workoutlog.domain.ExerciseLibraryStats
+import com.chayakorn.workoutlog.domain.ExerciseMetric
+import com.chayakorn.workoutlog.domain.TrendPoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,10 +26,10 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** ประวัติและกราฟแนวโน้ม e1RM ของท่า 1 ท่า */
+/** ประวัติและกราฟแนวโน้ม (e1RM / น้ำหนัก / Volume) ตลอดเวลาของท่า 1 ท่า */
 data class ExerciseDetail(
     val history: ExerciseHistory,
-    val trend: List<E1rmPoint>,
+    val trends: Map<ExerciseMetric, List<TrendPoint>>,
 )
 
 /** คลังท่า */
@@ -51,8 +52,8 @@ class ExerciseLibraryViewModel(app: Application) : AndroidViewModel(app) {
         db.sessionDao().observeWorkingSetsWithTime(exerciseId)
             .map { rows ->
                 ExerciseDetail(
-                    history = ExerciseHistory.from(rows),
-                    trend = Analytics.e1rmTrend(rows),
+                    history = ExerciseHistory.from(rows, limit = Int.MAX_VALUE),
+                    trends = Analytics.exerciseTrends(rows),
                 )
             }
             .flowOn(Dispatchers.Default)

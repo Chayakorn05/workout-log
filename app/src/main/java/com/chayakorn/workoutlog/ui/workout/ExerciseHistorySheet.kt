@@ -28,8 +28,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,18 +39,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.chayakorn.workoutlog.data.SetLog
-import com.chayakorn.workoutlog.domain.E1rmPoint
 import com.chayakorn.workoutlog.domain.ExerciseHistory
+import com.chayakorn.workoutlog.domain.ExerciseMetric
 import com.chayakorn.workoutlog.domain.ExerciseRecords
 import com.chayakorn.workoutlog.domain.Format
+import com.chayakorn.workoutlog.domain.HistoryGrouping
 import com.chayakorn.workoutlog.domain.RecentSession
-import com.chayakorn.workoutlog.ui.analytics.E1rmLineChart
-import com.chayakorn.workoutlog.ui.analytics.formatShortDate
+import com.chayakorn.workoutlog.domain.TrendPoint
+import com.chayakorn.workoutlog.ui.analytics.ExerciseTrendSection
 import com.chayakorn.workoutlog.ui.common.ThaiDates
 import com.chayakorn.workoutlog.ui.theme.Dimens
 import com.chayakorn.workoutlog.ui.theme.tabular
 
-/** Bottom Sheet แสดงสถิติส่วนตัว แนวโน้ม e1RM และรอบล่าสุดของท่าหนึ่ง */
+private const val INITIAL_HISTORY_LIMIT = 5
+private const val HISTORY_PAGE_SIZE = 10
+
+/** Bottom Sheet แสดงสถิติส่วนตัว แนวโน้มกราฟ (e1RM / น้ำหนัก / Volume) และประวัติรอบของท่าหนึ่ง */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ExerciseHistorySheet(
@@ -56,11 +62,13 @@ fun ExerciseHistorySheet(
     history: ExerciseHistory?,
     onDismiss: () -> Unit,
     subtitle: String = "ประวัติและสถิติ (ไม่รวมรอบนี้)",
-    trend: List<E1rmPoint>? = null,
+    trends: Map<ExerciseMetric, List<TrendPoint>>? = null,
     onEdit: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var shownCount by rememberSaveable(exerciseName) { mutableIntStateOf(INITIAL_HISTORY_LIMIT) }
+    var requestedMetric by rememberSaveable(exerciseName) { mutableStateOf<ExerciseMetric?>(null) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -119,68 +127,81 @@ fun ExerciseHistorySheet(
                     else -> {
                         HistoryRecordRow(records = history.records)
 
-                        if (trend != null) {
+                        if (trends != null) {
                             Surface(
                                 color = colors.surfaceContainerHigh,
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Text(
-                                        text = "แนวโน้ม e1RM",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = colors.onSurface,
-                                    )
-                                    if (trend.isEmpty()) {
-                                        Text(
-                                            text = "ยังไม่มีเซ็ตที่คำนวณ e1RM ได้ (ต้องไม่เกิน 12 ครั้ง)",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = colors.onSurfaceVariant,
-                                        )
-                                    } else {
-                                        var selectedIndex by remember(trend) { mutableStateOf<Int?>(null) }
-                                        val shown = selectedIndex?.let { trend.getOrNull(it) } ?: trend.last()
-                                        Text(
-                                            text = "${Format.kg(Math.round(shown.e1rm * 10) / 10.0)} kg · ${Format.kg(shown.bestSet.weightKg)} kg × ${shown.bestSet.reps} · ${formatShortDate(shown.sessionStartedAt)}",
-                                            style = MaterialTheme.typography.bodySmall.tabular(),
-                                            color = colors.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        E1rmLineChart(
-                                            points = trend,
-                                            selectedIndex = selectedIndex,
-                                            onSelect = { selectedIndex = it },
-                                            modifier = Modifier.height(160.dp),
-                                        )
-                                    }
-                                }
+                                var selectedIndex by remember(trends, requestedMetric) { mutableStateOf<Int?>(null) }
+                                ExerciseTrendSection(
+                                    trends = trends,
+                                    requestedMetric = requestedMetric,
+                                    onSelectMetric = {
+                                        requestedMetric = it
+                                        selectedIndex = null
+                                    },
+                                    selectedPoint = selectedIndex,
+                                    onSelectPoint = { selectedIndex = it },
+                                    chartHeight = 160.dp,
+                                    emptyMessage = "ยังไม่มีข้อมูลกราฟของท่านี้",
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                )
                             }
                         }
 
+                        val total = history.recent.size
+                        val effectiveShown = shownCount.coerceAtMost(total)
+                        val visibleSessions = remember(history.recent, effectiveShown) {
+                            history.recent.take(effectiveShown)
+                        }
+                        val remaining = total - effectiveShown
+                        val isExpanded = shownCount > INITIAL_HISTORY_LIMIT && total > INITIAL_HISTORY_LIMIT
+
+                        val headerText = when {
+                            isExpanded -> "แสดง $effectiveShown จาก $total รอบ"
+                            total <= INITIAL_HISTORY_LIMIT -> "รอบล่าสุด"
+                            else -> "5 รอบล่าสุด"
+                        }
                         Text(
-                            text = if (history.recent.size < 5) "รอบล่าสุด" else "5 รอบล่าสุด",
-                            style = MaterialTheme.typography.titleSmall,
+                            text = headerText,
+                            style = MaterialTheme.typography.titleSmall.tabular(),
                             color = colors.onSurface,
                         )
 
-                        Surface(
-                            color = colors.surfaceContainerHigh,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                history.recent.forEachIndexed { index, session ->
-                                    if (index > 0) {
-                                        HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.6f))
+                        if (isExpanded) {
+                            val monthGroups = remember(visibleSessions) {
+                                HistoryGrouping.byMonth(visibleSessions) { it.startedAt }
+                            }
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                monthGroups.forEach { group ->
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            text = ThaiDates.month(group.month),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = colors.onSurfaceVariant,
+                                        )
+                                        RecentSessionGroupCard(sessions = group.items)
                                     }
-                                    RecentSessionRow(session = session)
                                 }
+                            }
+                        } else {
+                            RecentSessionGroupCard(sessions = visibleSessions)
+                        }
+
+                        if (remaining > 0) {
+                            val nextBatch = minOf(remaining, HISTORY_PAGE_SIZE)
+                            OutlinedButton(
+                                onClick = { shownCount += HISTORY_PAGE_SIZE },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text("ดูเพิ่มอีก $nextBatch รอบ")
                             }
                         }
                     }
@@ -197,6 +218,25 @@ fun ExerciseHistorySheet(
                 ) {
                     Text("แก้ไขท่า")
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecentSessionGroupCard(sessions: List<RecentSession>) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        color = colors.surfaceContainerHigh,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            sessions.forEachIndexed { index, session ->
+                if (index > 0) {
+                    HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.6f))
+                }
+                RecentSessionRow(session = session)
             }
         }
     }
@@ -267,7 +307,7 @@ private fun HistoryStatTile(
             if (dateMillis != null) {
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = ThaiDates.shortDate(dateMillis),
+                    text = ThaiDates.shortDateWithYear(dateMillis),
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.onSurfaceVariant,
                     maxLines = 1,
@@ -298,7 +338,7 @@ private fun RecentSessionRow(session: RecentSession) {
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
-                    text = ThaiDates.shortDate(session.startedAt),
+                    text = ThaiDates.shortDateWithYear(session.startedAt),
                     style = MaterialTheme.typography.titleSmall,
                     color = colors.onSurface,
                     maxLines = 1,

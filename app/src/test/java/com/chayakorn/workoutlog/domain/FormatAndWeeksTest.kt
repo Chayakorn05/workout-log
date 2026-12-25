@@ -4,6 +4,7 @@ import com.chayakorn.workoutlog.ui.common.ThaiDates
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.YearMonth
 import java.time.ZoneId
@@ -49,5 +50,12 @@ class FormatAndWeeksTest {
         assertTrue(ThaiDates.dayAndTime(millis, zone).contains("2026"))
         assertTrue(ThaiDates.fullDate(millis, zone).contains("2026"))
         assertTrue(ThaiDates.month(YearMonth.of(2026, 11), zone).contains("2026"))
+    }
+
+    @Test fun `short date adds the year only when it is not this year`() {
+        val zone = ZoneId.of("Asia/Bangkok")
+        val millis = LocalDateTime.of(2025, 12, 31, 23, 30).atZone(zone).toInstant().toEpochMilli()
+        assertEquals("31 ธ.ค.", ThaiDates.shortDateWithYear(millis, zone, today = LocalDate.of(2025, 12, 31)))
+        assertEquals("31 ธ.ค. 2025", ThaiDates.shortDateWithYear(millis, zone, today = LocalDate.of(2026, 1, 1)))
     }
 }

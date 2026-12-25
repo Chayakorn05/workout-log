@@ -363,14 +363,15 @@ private fun AnimatedPrItem(exerciseName: String, items: List<NamedRecord>, index
     val colors = MaterialTheme.colorScheme
     val valueTexts = items.map { item ->
         val r = item.record
-        val what = when (r.type) {
-            RecordType.MAX_WEIGHT -> "น้ำหนักสูงสุด"
-            RecordType.E1RM -> "e1RM"
-        }
-        if (r.type == RecordType.E1RM) {
-            "$what ${Format.kg(Math.round(r.previousValue * 10) / 10.0)} → ${Format.kg(Math.round(r.newValue * 10) / 10.0)} kg"
-        } else {
-            "$what ${Format.kg(r.previousValue)} → ${Format.kg(r.newValue)} kg"
+        when (r.type) {
+            RecordType.MAX_WEIGHT ->
+                "น้ำหนักสูงสุด ${Format.kg(r.previousValue)} → ${Format.kg(r.newValue)} kg"
+            RecordType.E1RM ->
+                "e1RM ${Format.kg(Math.round(r.previousValue * 10) / 10.0)} → ${Format.kg(Math.round(r.newValue * 10) / 10.0)} kg"
+            RecordType.REPS -> {
+                val label = r.atWeightKg?.takeIf { it > 0.0 }?.let { "ที่ ${Format.kg(it)} kg ทำได้" } ?: "จำนวนครั้ง"
+                "$label ${Math.round(r.previousValue)} → ${Math.round(r.newValue)} ครั้ง"
+            }
         }
     }
 

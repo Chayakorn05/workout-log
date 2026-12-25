@@ -14,33 +14,96 @@ import org.junit.Test
 
 class AnalyticsTest {
 
-    private fun set(w: Double, r: Int, rir: Double? = 1.0, warm: Boolean = false) =
-        SetLog(sessionId = 1, exerciseId = 1, setOrder = 1, isWarmup = warm, weightKg = w, reps = r, rir = rir)
+    private fun set(
+        w: Double,
+        r: Int,
+        rir: Double? = 1.0,
+        warm: Boolean = false,
+        sessionId: Long = 1,
+        order: Int = 1,
+    ) = SetLog(
+        id = sessionId * 100 + order,
+        sessionId = sessionId,
+        exerciseId = 1,
+        setOrder = order,
+        isWarmup = warm,
+        weightKg = w,
+        reps = r,
+        rir = rir,
+    )
 
-    @Test fun `e1rm trend takes best set per session, sorted, skips sessions without e1rm`() {
+    @Test fun `exerciseTrend E1RM takes best set per session, sorted, skips sessions without e1RM`() {
         val rows = listOf(
-            SetWithSessionTime(set(60.0, 8), 2_000),
-            SetWithSessionTime(set(62.5, 6), 2_000), // 62.5×1.2 = 75 < 60×1.2667 = 76
-            SetWithSessionTime(set(50.0, 10), 1_000),
-            SetWithSessionTime(set(40.0, 15), 3_000), // > 12 ครั้ง -> ไม่มี e1RM
+            SetWithSessionTime(set(60.0, 8, sessionId = 2, order = 1), 2_000),
+            SetWithSessionTime(set(62.5, 6, sessionId = 2, order = 2), 2_000), // 62.5×1.2 = 75 < 60×1.2667 = 76
+            SetWithSessionTime(set(50.0, 10, sessionId = 1, order = 1), 1_000),
+            SetWithSessionTime(set(40.0, 15, sessionId = 3, order = 1), 3_000), // > 12 ครั้ง -> ไม่มี e1RM
         )
-        val trend = Analytics.e1rmTrend(rows)
+        val trend = Analytics.exerciseTrend(rows, ExerciseMetric.E1RM)
         assertEquals(listOf(1_000L, 2_000L), trend.map { it.sessionStartedAt })
-        assertEquals(60.0 * (1 + 8 / 30.0), trend[1].e1rm, 1e-9)
-        assertEquals(60.0, trend[1].bestSet.weightKg, 0.0)
-        assertEquals(trend[1].e1rm - trend[0].e1rm, Analytics.e1rmChange(trend)!!, 1e-9)
-        assertNull(Analytics.e1rmChange(trend.take(1)))
+        assertEquals(60.0 * (1 + 8 / 30.0), trend[1].value, 1e-9)
+        assertEquals(60.0, trend[1].set!!.weightKg, 0.0)
+        assertEquals(2, trend[1].setCount)
+        assertEquals(trend[1].value - trend[0].value, Analytics.trendChange(trend)!!, 1e-9)
+        assertNull(Analytics.trendChange(trend.take(1)))
     }
 
-    @Test fun `e1rmTrend and ExerciseRecords exclude deload sessions`() {
+    @Test fun `exerciseTrend WEIGHT and VOLUME support high-rep sets, break ties by reps, and group by sessionId`() {
         val rows = listOf(
-            SetWithSessionTime(set(60.0, 8), 1_000, sessionIsDeload = false),
-            SetWithSessionTime(set(90.0, 8), 2_000, sessionIsDeload = true),
+            // รอบ 1: มี warm-up + 2 working sets ที่น้ำหนักเท่ากัน (เลือกครั้งมากกว่า)
+            SetWithSessionTime(set(100.0, 5, warm = true, sessionId = 1, order = 1), 1_000),
+            SetWithSessionTime(set(10.0, 15, sessionId = 1, order = 2), 1_000),
+            SetWithSessionTime(set(10.0, 18, sessionId = 1, order = 3), 1_000),
+            // รอบ 2: sessionStartedAt เท่ากับรอบ 1 แต่คนละ sessionId -> แยกเป็น 2 จุด
+            SetWithSessionTime(set(12.5, 14, sessionId = 2, order = 1), 1_000),
+            SetWithSessionTime(set(10.0, 16, sessionId = 2, order = 2), 1_000),
         )
-        val trend = Analytics.e1rmTrend(rows)
-        assertEquals(listOf(1_000L), trend.map { it.sessionStartedAt })
+
+        val weightTrend = Analytics.exerciseTrend(rows, ExerciseMetric.WEIGHT)
+        assertEquals(2, weightTrend.size)
+        assertEquals(10.0, weightTrend[0].value, 1e-9)
+        assertEquals(18, weightTrend[0].set!!.reps)
+        assertEquals(2, weightTrend[0].setCount)
+        assertEquals(12.5, weightTrend[1].value, 1e-9)
+        assertEquals(14, weightTrend[1].set!!.reps)
+        assertEquals(2, weightTrend[1].setCount)
+
+        val volumeTrend = Analytics.exerciseTrend(rows, ExerciseMetric.VOLUME)
+        assertEquals(2, volumeTrend.size)
+        assertNull(volumeTrend[0].set)
+        assertEquals(10.0 * 15 + 10.0 * 18, volumeTrend[0].value, 1e-9)
+        assertEquals(2, volumeTrend[0].setCount)
+        assertNull(volumeTrend[1].set)
+        assertEquals(12.5 * 14 + 10.0 * 16, volumeTrend[1].value, 1e-9)
+        assertEquals(2, volumeTrend[1].setCount)
+    }
+
+    @Test fun `exerciseTrend across all 3 metrics and ExerciseRecords exclude deload sessions`() {
+        val rows = listOf(
+            SetWithSessionTime(set(60.0, 8, sessionId = 1), 1_000, sessionIsDeload = false),
+            SetWithSessionTime(set(90.0, 8, sessionId = 2), 2_000, sessionIsDeload = true),
+        )
+        ExerciseMetric.entries.forEach { metric ->
+            val trend = Analytics.exerciseTrend(rows, metric)
+            assertEquals(listOf(1_000L), trend.map { it.sessionStartedAt })
+        }
         val records = ExerciseRecords.from(rows)
         assertEquals(60.0, records.maxWeight?.value ?: 0.0, 1e-9)
+    }
+
+    @Test fun `effectiveExerciseMetric falls back from E1RM to WEIGHT when no e1RM points exist`() {
+        val highRepRows = listOf(SetWithSessionTime(set(10.0, 15, sessionId = 1), 1_000))
+        val highRepTrends = Analytics.exerciseTrends(highRepRows)
+        assertEquals(ExerciseMetric.WEIGHT, Analytics.effectiveExerciseMetric(null, highRepTrends))
+        assertEquals(ExerciseMetric.WEIGHT, Analytics.effectiveExerciseMetric(ExerciseMetric.E1RM, highRepTrends))
+        assertEquals(ExerciseMetric.VOLUME, Analytics.effectiveExerciseMetric(ExerciseMetric.VOLUME, highRepTrends))
+
+        val normalRows = listOf(SetWithSessionTime(set(60.0, 8, sessionId = 1), 1_000))
+        val normalTrends = Analytics.exerciseTrends(normalRows)
+        assertEquals(ExerciseMetric.E1RM, Analytics.effectiveExerciseMetric(null, normalTrends))
+        assertEquals(ExerciseMetric.E1RM, Analytics.effectiveExerciseMetric(ExerciseMetric.E1RM, normalTrends))
+        assertEquals(ExerciseMetric.WEIGHT, Analytics.effectiveExerciseMetric(ExerciseMetric.WEIGHT, normalTrends))
+        assertEquals(ExerciseMetric.VOLUME, Analytics.effectiveExerciseMetric(ExerciseMetric.VOLUME, normalTrends))
     }
 
     @Test fun `weekly effective sets count primary 1 and secondary 0_5, only effective sets`() {

@@ -166,4 +166,42 @@ class AnalyticsSummaryTest {
         assertEquals(40.0 * 10 + 60.0 * 10 + 80.0 * 10, summary.volumeKg, 1e-9)
         assertEquals(0, summary.prCount)
     }
+
+    @Test fun `volumeChangePercent is null when earliest working set starts after first week of previous window`() {
+        // prevWindowStart = จ. 4 ธ.ค. 2023, prevWindowStart + 1 สัปดาห์ = จ. 11 ธ.ค. 2023 00:00
+        val partialPrev = listOf(
+            row(1L, 1L, millis(2023, 12, 11, 0, 0), weightKg = 100.0, reps = 10), // เริ่มหลังสัปดาห์แรกพอดี -> null
+            row(1L, 2L, millis(2024, 4, 1), weightKg = 100.0, reps = 15),
+        )
+        assertNull(AnalyticsSummary.from(partialPrev, emptyList(), now, zone = bangkok).volumeChangePercent)
+
+        // เติมข้อมูลในสัปดาห์แรกของช่วงก่อนหน้า (อา. 10 ธ.ค. 2023 23:59) -> เทียบได้
+        val fullPrev = listOf(
+            row(1L, 1L, millis(2023, 12, 10, 23, 59), weightKg = 100.0, reps = 10),
+            row(1L, 2L, millis(2024, 4, 1), weightKg = 100.0, reps = 15),
+        )
+        assertEquals(50.0, AnalyticsSummary.from(fullPrev, emptyList(), now, zone = bangkok).volumeChangePercent!!, 1e-9)
+    }
+
+    @Test fun `all range spans from first session week to current week and returns null volumeChangePercent`() {
+        // สัปดาห์แรก จ. 15 เม.ย. 2024 ถึงสัปดาห์นี้ จ. 13 พ.ค. 2024 = 5 สัปดาห์, ซ้อม 5 รอบ -> 1.0/สัปดาห์
+        val sessions = listOf(
+            session(1L, millis(2024, 4, 17)),
+            session(2L, millis(2024, 4, 24)),
+            session(3L, millis(2024, 5, 1)),
+            session(4L, millis(2024, 5, 8)),
+            session(5L, millis(2024, 5, 15)),
+        )
+        val rows = listOf(
+            row(1L, 1L, millis(2024, 4, 17), weightKg = 10.0, reps = 15),
+            row(1L, 2L, millis(2024, 4, 24), weightKg = 10.0, reps = 17), // REPS PR
+            row(1L, 3L, millis(2024, 5, 1), weightKg = 12.5, reps = 15),  // WEIGHT PR
+        )
+        val summary = AnalyticsSummary.from(rows, sessions, now, weeks = null, zone = bangkok)
+        assertEquals(5, summary.sessions)
+        assertEquals(1.0, summary.avgPerWeek, 1e-9)
+        assertEquals(10.0 * 15 + 10.0 * 17 + 12.5 * 15, summary.volumeKg, 1e-9)
+        assertNull(summary.volumeChangePercent)
+        assertEquals(2, summary.prCount)
+    }
 }

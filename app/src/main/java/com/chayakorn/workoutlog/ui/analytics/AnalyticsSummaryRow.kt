@@ -26,7 +26,7 @@ import com.chayakorn.workoutlog.ui.theme.tabular
 import java.util.Locale
 import kotlin.math.abs
 
-/** แถวสรุปภาพรวม 12 สัปดาห์ล่าสุด: จำนวนรอบซ้อม, Volume รวม และจำนวน PR */
+/** แถวสรุปภาพรวมตามช่วงเวลาที่เลือก: จำนวนรอบซ้อม, Volume รวม และจำนวน PR */
 @Composable
 fun AnalyticsSummaryRow(
     summary: AnalyticsSummary,

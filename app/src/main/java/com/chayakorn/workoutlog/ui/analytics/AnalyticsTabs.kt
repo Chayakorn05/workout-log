@@ -45,9 +45,11 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,13 +64,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.chayakorn.workoutlog.data.BodyWeightLog
 import com.chayakorn.workoutlog.domain.Analytics
+import com.chayakorn.workoutlog.domain.AnalyticsRange
 import com.chayakorn.workoutlog.domain.BodyWeightChartPoint
 import com.chayakorn.workoutlog.domain.BodyWeightInput
 import com.chayakorn.workoutlog.domain.BodyWeightRange
 import com.chayakorn.workoutlog.domain.BodyWeightStats
-import com.chayakorn.workoutlog.domain.E1rmPoint
+import com.chayakorn.workoutlog.domain.ExerciseMetric
 import com.chayakorn.workoutlog.domain.ExerciseRecords
 import com.chayakorn.workoutlog.domain.Format
+import com.chayakorn.workoutlog.domain.MonthVolume
+import com.chayakorn.workoutlog.domain.TrendPoint
 import com.chayakorn.workoutlog.domain.WeekVolume
 import com.chayakorn.workoutlog.domain.Weeks
 import com.chayakorn.workoutlog.ui.common.ConfirmDialog
@@ -89,6 +94,41 @@ enum class AnalyticsTab(val label: String) {
     MUSCLES("กล้ามเนื้อ"),
     BODY_WEIGHT("น้ำหนักตัว"),
     ENERGY("แคลอรี"),
+}
+
+/** แถบเลือกช่วงเวลาหลักของหน้า Analytics (3 เดือน / 6 เดือน / ทั้งหมด) */
+@Composable
+fun AnalyticsRangeChips(
+    selectedRange: AnalyticsRange,
+    onSelectRange: (AnalyticsRange) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    LazyRow(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(AnalyticsRange.entries, key = { it.name }) { range ->
+            val isSelected = range == selectedRange
+            Surface(
+                onClick = { onSelectRange(range) },
+                modifier = Modifier.semantics { this.selected = isSelected },
+                color = if (isSelected) colors.primary else colors.surfaceContainerHigh,
+                contentColor = if (isSelected) colors.onPrimary else colors.onSurfaceVariant,
+                shape = RoundedCornerShape(999.dp),
+                border = if (isSelected) null else BorderStroke(1.dp, colors.outlineVariant),
+            ) {
+                Text(
+                    text = range.label,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                )
+            }
+        }
+    }
 }
 
 /** แถบเลือกแท็บแบบเลื่อนแนวนอนได้ (ไม่ตัดคำบนหน้าจอแคบ) */
@@ -163,11 +203,13 @@ private fun EmptyText(text: String) {
 }
 
 // ---------------------------------------------------------------------------
-// แท็บ 1: ความแข็งแรง (e1RM + สถิติส่วนตัว)
+// แท็บ 1: ความแข็งแรง (e1RM / น้ำหนัก / Volume + สถิติส่วนตัว)
 
 @Composable
 fun StrengthTabContent(
     state: AnalyticsUiState,
+    requestedMetric: ExerciseMetric?,
+    onSelectMetric: (ExerciseMetric) -> Unit,
     selectedPoint: Int?,
     onSelectPoint: (Int?) -> Unit,
     showTable: Boolean,
@@ -175,7 +217,8 @@ fun StrengthTabContent(
     onSelectExercise: (Long) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val points = state.trend
+    val activeMetric = Analytics.effectiveExerciseMetric(requestedMetric, state.trends)
+    val activePoints = state.trends[activeMetric].orEmpty()
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -183,11 +226,6 @@ fun StrengthTabContent(
     ) {
         if (!state.isLoading && state.exercises.isEmpty()) {
             AnalyticsContentCard {
-                Text(
-                    "Estimated 1RM = น้ำหนัก × (1 + ครั้ง ÷ 30) · ค่าดีที่สุดของแต่ละรอบ",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                )
                 EmptyText("ยังไม่มีข้อมูล จบการซ้อมอย่างน้อย 1 รอบแล้วกราฟจะขึ้นที่นี่")
             }
             return
@@ -241,33 +279,14 @@ fun StrengthTabContent(
         }
 
         AnalyticsContentCard {
-            Text(
-                "Estimated 1RM = น้ำหนัก × (1 + ครั้ง ÷ 30) · ค่าดีที่สุดของแต่ละรอบ",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant,
-            )
-
-            if (!state.isLoading && points.isEmpty()) {
-                EmptyText("ท่านี้ยังไม่มีเซ็ตที่คำนวณ e1RM ได้ (ต้องไม่เกิน 12 ครั้ง)")
-            } else if (points.isNotEmpty()) {
-                val shown = selectedPoint?.let { points.getOrNull(it) } ?: points.last()
-                Spacer(Modifier.height(8.dp))
-                HeadlineValue(
-                    point = shown,
-                    change = Analytics.e1rmChange(points).takeIf { selectedPoint == null },
-                    firstTime = points.first().sessionStartedAt,
-                )
-
-                E1rmLineChart(
-                    points = points,
-                    selectedIndex = selectedPoint,
-                    onSelect = { onSelectPoint(it) },
-                    modifier = Modifier.padding(top = 8.dp),
-                )
-                Text(
-                    "แตะหรือลากบนกราฟเพื่อดูแต่ละรอบ",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
+            if (!state.isLoading) {
+                ExerciseTrendSection(
+                    trends = state.trends,
+                    requestedMetric = requestedMetric,
+                    onSelectMetric = onSelectMetric,
+                    selectedPoint = selectedPoint,
+                    onSelectPoint = onSelectPoint,
+                    emptyMessage = "ไม่มีข้อมูลใน ${state.range.overline} ลองเลือกช่วงที่ยาวขึ้น",
                 )
             }
 
@@ -275,55 +294,21 @@ fun StrengthTabContent(
                 ExerciseRecordsSection(state.records, modifier = Modifier.padding(top = 12.dp))
             }
 
-            if (points.isNotEmpty()) {
+            if (activePoints.isNotEmpty()) {
                 TextButton(onClick = onToggleTable) {
                     Text(if (showTable) "ซ่อนตาราง" else "ดูเป็นตาราง")
                 }
-                if (showTable) TrendTable(points)
+                if (showTable) TrendTable(activePoints, activeMetric)
             }
         }
     }
 }
 
-@Composable
-private fun HeadlineValue(point: E1rmPoint, change: Double?, firstTime: Long) {
-    val colors = MaterialTheme.colorScheme
-    Row(verticalAlignment = Alignment.Bottom) {
-        Text(
-            Format.kg(Math.round(point.e1rm * 10) / 10.0),
-            style = MaterialTheme.typography.headlineMedium.tabular(),
-            color = colors.onSurface,
-        )
-        Text(
-            " kg",
-            style = MaterialTheme.typography.bodyLarge,
-            color = colors.onSurface,
-            modifier = Modifier.padding(bottom = 4.dp),
-        )
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.padding(bottom = 2.dp)) {
-            Text(
-                "${formatShortDate(point.sessionStartedAt)} · ${Format.kg(point.bestSet.weightKg)} kg × ${point.bestSet.reps}",
-                style = MaterialTheme.typography.bodySmall.tabular(),
-                color = colors.onSurfaceVariant,
-            )
-            change?.let {
-                val sign = if (it >= 0) "+" else "−"
-                Text(
-                    "$sign${Format.kg(Math.round(abs(it) * 10) / 10.0)} kg ตั้งแต่ ${formatShortDate(firstTime)}",
-                    style = MaterialTheme.typography.bodySmall.tabular(),
-                    color = if (it >= 0) colors.primary else colors.onSurfaceVariant,
-                )
-            }
-        }
-    }
-}
-
-/** ตาราง 2x2 แสดงสถิติส่วนตัวของท่าที่เลือก */
+/** ตาราง 2x2 แสดงสถิติส่วนตัวตลอดเวลาของท่าที่เลือก */
 @Composable
 private fun ExerciseRecordsSection(records: ExerciseRecords, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("สถิติส่วนตัว", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+        Text("สถิติส่วนตัว · ทุกช่วงเวลา", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
         Row(
             Modifier.fillMaxWidth().height(IntrinsicSize.Min),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -405,26 +390,43 @@ private fun RecordTile(
 }
 
 @Composable
-private fun TrendTable(points: List<E1rmPoint>) {
+private fun TrendTable(points: List<TrendPoint>, metric: ExerciseMetric) {
     val colors = MaterialTheme.colorScheme
     val muted = colors.onSurfaceVariant
+    val middleHeader = when (metric) {
+        ExerciseMetric.E1RM -> "เซ็ตที่ดีที่สุด"
+        ExerciseMetric.WEIGHT -> "เซ็ตที่หนักที่สุด"
+        ExerciseMetric.VOLUME -> "จำนวนเซ็ต"
+    }
     Column {
         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
             Text("วันที่", style = MaterialTheme.typography.bodySmall, color = muted, modifier = Modifier.weight(1f))
-            Text("เซ็ตที่ดีที่สุด", style = MaterialTheme.typography.bodySmall, color = muted, modifier = Modifier.weight(1f))
-            Text("e1RM", style = MaterialTheme.typography.bodySmall, color = muted, textAlign = TextAlign.End, modifier = Modifier.width(64.dp))
+            Text(middleHeader, style = MaterialTheme.typography.bodySmall, color = muted, modifier = Modifier.weight(1f))
+            Text(metric.label, style = MaterialTheme.typography.bodySmall, color = muted, textAlign = TextAlign.End, modifier = Modifier.width(84.dp))
         }
         HorizontalDivider()
         points.asReversed().forEach { p ->
+            val middleValue = when (metric) {
+                ExerciseMetric.E1RM, ExerciseMetric.WEIGHT ->
+                    p.set?.let { "${Format.kg(it.weightKg)} × ${it.reps}" } ?: "–"
+                ExerciseMetric.VOLUME -> "${p.setCount} เซ็ต"
+            }
+            val rightValue = when (metric) {
+                ExerciseMetric.E1RM -> Format.kg(Math.round(p.value * 10) / 10.0)
+                ExerciseMetric.WEIGHT -> Format.kg(p.value)
+                ExerciseMetric.VOLUME -> Format.volume(p.value)
+            }
             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                 Text(formatShortDate(p.sessionStartedAt), style = MaterialTheme.typography.bodyMedium, color = colors.onSurface, modifier = Modifier.weight(1f))
-                Text("${Format.kg(p.bestSet.weightKg)} × ${p.bestSet.reps}", style = MaterialTheme.typography.bodyMedium.tabular(), color = colors.onSurface, modifier = Modifier.weight(1f))
+                Text(middleValue, style = MaterialTheme.typography.bodyMedium.tabular(), color = colors.onSurface, modifier = Modifier.weight(1f))
                 Text(
-                    Format.kg(Math.round(p.e1rm * 10) / 10.0),
+                    rightValue,
                     style = MaterialTheme.typography.bodyMedium.tabular(),
                     color = colors.onSurface,
                     textAlign = TextAlign.End,
-                    modifier = Modifier.width(64.dp),
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.width(84.dp),
                 )
             }
         }
@@ -432,7 +434,7 @@ private fun TrendTable(points: List<E1rmPoint>) {
 }
 
 // ---------------------------------------------------------------------------
-// แท็บ 2: Volume รายสัปดาห์ (12 สัปดาห์ล่าสุด)
+// แท็บ 2: Volume ตามช่วงเวลา (รายสัปดาห์ หรือ รายเดือนเมื่อช่วง "ทั้งหมด" เกิน 26 สัปดาห์)
 
 @Composable
 fun WeeklyVolumeTabContent(
@@ -442,62 +444,125 @@ fun WeeklyVolumeTabContent(
     showTable: Boolean,
     onToggleTable: () -> Unit,
 ) {
+    val isMonthly = state.isMonthlyVolume
     val weeks = state.weeklyVolumes
+    val months = state.monthlyVolumes
+    val subtitleSuffix = if (isMonthly) "รายเดือน (${state.range.overline})" else state.range.overline
 
     AnalyticsContentCard {
         Text(
-            "ยอดรวม (น้ำหนัก × ครั้ง) ของ Working Sets · 12 สัปดาห์ล่าสุด",
+            "ยอดรวม (น้ำหนัก × ครั้ง) ของ Working Sets · $subtitleSuffix",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
-        if (!state.isLoading && (weeks.isEmpty() || weeks.all { it.volumeKg <= 0.0 && it.sessions == 0 })) {
-            EmptyText("ยังไม่มีข้อมูล จบการซ้อมอย่างน้อย 1 รอบแล้วกราฟจะขึ้นที่นี่")
-            return@AnalyticsContentCard
+        if (isMonthly) {
+            if (!state.isLoading && (months.isEmpty() || months.all { it.volumeKg <= 0.0 && it.sessions == 0 })) {
+                EmptyText("ยังไม่มีข้อมูล จบการซ้อมอย่างน้อย 1 รอบแล้วกราฟจะขึ้นที่นี่")
+                return@AnalyticsContentCard
+            }
+            if (months.isEmpty()) return@AnalyticsContentCard
+
+            val shownIndex = selectedWeek?.takeIf { it in months.indices } ?: months.lastIndex
+            val shown = months[shownIndex]
+            val isCurrentMonth = shownIndex == months.lastIndex
+            val changePct = Analytics.monthlyVolumeChangePercent(months)
+                .takeIf { isCurrentMonth && months.last().volumeKg > 0.0 }
+            val prevAvg = Analytics.previousMonthsAverage(months)
+                .takeIf { isCurrentMonth }
+            VolumePeriodHeadline(
+                volumeKg = shown.volumeKg,
+                periodLabel = ThaiDates.month(shown.month),
+                sessions = shown.sessions,
+                unitLabel = "เดือน",
+                changePercent = changePct,
+                previousAverageKg = prevAvg,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+
+            VolumeBarChart(
+                items = months.map { VolumeBarItem(it.volumeKg, ThaiDates.shortMonth(it.month)) },
+                selectedIndex = selectedWeek,
+                onSelect = { onSelectWeek(it) },
+                contentDescription = "กราฟแท่ง Volume รายเดือน ${months.size} เดือน",
+                modifier = Modifier.padding(top = 8.dp),
+            )
+            Text(
+                "แตะหรือลากบนกราฟเพื่อดูแต่ละเดือน",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            TextButton(onClick = onToggleTable) {
+                Text(if (showTable) "ซ่อนตาราง" else "ดูเป็นตาราง")
+            }
+            if (showTable) MonthlyVolumeTable(months)
+        } else {
+            if (!state.isLoading && (weeks.isEmpty() || weeks.all { it.volumeKg <= 0.0 && it.sessions == 0 })) {
+                EmptyText(
+                    if (state.range == AnalyticsRange.ALL) {
+                        "ยังไม่มีข้อมูล จบการซ้อมอย่างน้อย 1 รอบแล้วกราฟจะขึ้นที่นี่"
+                    } else {
+                        "ไม่มีข้อมูลใน ${state.range.overline} ลองเลือกช่วงที่ยาวขึ้น"
+                    }
+                )
+                return@AnalyticsContentCard
+            }
+            if (weeks.isEmpty()) return@AnalyticsContentCard
+
+            val shownIndex = selectedWeek?.takeIf { it in weeks.indices } ?: weeks.lastIndex
+            val shown = weeks[shownIndex]
+            val isCurrentWeek = shownIndex == weeks.lastIndex
+            val changePct = Analytics.weeklyVolumeChangePercent(weeks)
+                .takeIf { isCurrentWeek && weeks.last().volumeKg > 0.0 }
+            val prevAvg = Analytics.previousWeeksAverage(weeks)
+                .takeIf { isCurrentWeek }
+            val weekEnd = Weeks.weekOf(shown.weekStartMillis).endMillis - 1
+            VolumePeriodHeadline(
+                volumeKg = shown.volumeKg,
+                periodLabel = "${formatShortDate(shown.weekStartMillis)} – ${formatShortDate(weekEnd)}",
+                sessions = shown.sessions,
+                unitLabel = "สัปดาห์",
+                changePercent = changePct,
+                previousAverageKg = prevAvg,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+
+            WeeklyVolumeBarChart(
+                weeks = weeks,
+                selectedIndex = selectedWeek,
+                onSelect = { onSelectWeek(it) },
+                contentDescription = "กราฟแท่ง Volume รายสัปดาห์ ${weeks.size} สัปดาห์",
+                modifier = Modifier.padding(top = 8.dp),
+            )
+            Text(
+                "แตะหรือลากบนกราฟเพื่อดูแต่ละสัปดาห์",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            TextButton(onClick = onToggleTable) {
+                Text(if (showTable) "ซ่อนตาราง" else "ดูเป็นตาราง")
+            }
+            if (showTable) WeeklyVolumeTable(weeks)
         }
-        if (weeks.isEmpty()) return@AnalyticsContentCard
-
-        val shownIndex = selectedWeek?.takeIf { it in weeks.indices } ?: weeks.lastIndex
-        val shown = weeks[shownIndex]
-        val isCurrentWeek = shownIndex == weeks.lastIndex
-        val changePct = Analytics.weeklyVolumeChangePercent(weeks)
-            .takeIf { isCurrentWeek && weeks.last().volumeKg > 0.0 }
-        val prevAvg = Analytics.previousWeeksAverage(weeks)
-            .takeIf { isCurrentWeek }
-        WeeklyVolumeHeadline(shown, changePct, prevAvg, modifier = Modifier.padding(top = 8.dp))
-
-        WeeklyVolumeBarChart(
-            weeks = weeks,
-            selectedIndex = selectedWeek,
-            onSelect = { onSelectWeek(it) },
-            modifier = Modifier.padding(top = 8.dp),
-        )
-        Text(
-            "แตะหรือลากบนกราฟเพื่อดูแต่ละสัปดาห์",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-
-        TextButton(onClick = onToggleTable) {
-            Text(if (showTable) "ซ่อนตาราง" else "ดูเป็นตาราง")
-        }
-        if (showTable) WeeklyVolumeTable(weeks)
     }
 }
 
 @Composable
-private fun WeeklyVolumeHeadline(
-    week: WeekVolume,
+private fun VolumePeriodHeadline(
+    volumeKg: Double,
+    periodLabel: String,
+    sessions: Int,
+    unitLabel: String,
     changePercent: Double?,
     previousAverageKg: Double?,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    val weekEnd = Weeks.weekOf(week.weekStartMillis).endMillis - 1
-    val dateRange = "${formatShortDate(week.weekStartMillis)} – ${formatShortDate(weekEnd)}"
     Row(verticalAlignment = Alignment.Bottom, modifier = modifier) {
         Text(
-            Format.volume(week.volumeKg),
+            Format.volume(volumeKg),
             style = MaterialTheme.typography.headlineMedium.tabular(),
             color = colors.onSurface,
         )
@@ -510,21 +575,61 @@ private fun WeeklyVolumeHeadline(
         Spacer(Modifier.width(12.dp))
         Column(Modifier.padding(bottom = 2.dp)) {
             Text(
-                "$dateRange · ${week.sessions} รอบ",
+                "$periodLabel · $sessions รอบ",
                 style = MaterialTheme.typography.bodySmall.tabular(),
                 color = colors.onSurfaceVariant,
             )
             val positivePct = changePercent?.let { Math.round(it) }?.takeIf { it > 0 }
             when {
                 positivePct != null -> Text(
-                    "+$positivePct% จากค่าเฉลี่ย 4 สัปดาห์",
+                    "+$positivePct% จากค่าเฉลี่ย 4 $unitLabel",
                     style = MaterialTheme.typography.bodySmall.tabular(),
                     color = colors.onSurfaceVariant,
                 )
                 previousAverageKg != null -> Text(
-                    "เฉลี่ย 4 สัปดาห์ก่อน ${Format.compact(previousAverageKg)} kg",
+                    "เฉลี่ย 4 ${unitLabel}ก่อน ${Format.compact(previousAverageKg)} kg",
                     style = MaterialTheme.typography.bodySmall.tabular(),
                     color = colors.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MonthlyVolumeTable(months: List<MonthVolume>) {
+    val colors = MaterialTheme.colorScheme
+    val muted = colors.onSurfaceVariant
+    Column {
+        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+            Text("เดือน", style = MaterialTheme.typography.bodySmall, color = muted, modifier = Modifier.weight(1f))
+            Text("รอบ", style = MaterialTheme.typography.bodySmall, color = muted, textAlign = TextAlign.End, modifier = Modifier.width(44.dp))
+            Text("Volume", style = MaterialTheme.typography.bodySmall, color = muted, textAlign = TextAlign.End, modifier = Modifier.width(104.dp))
+        }
+        HorizontalDivider()
+        months.asReversed().forEach { m ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                Text(
+                    ThaiDates.month(m.month),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    "${m.sessions}",
+                    style = MaterialTheme.typography.bodyMedium.tabular(),
+                    color = colors.onSurface,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.width(44.dp),
+                )
+                Text(
+                    "${Format.volume(m.volumeKg)} kg",
+                    style = MaterialTheme.typography.bodyMedium.tabular(),
+                    color = colors.onSurface,
+                    textAlign = TextAlign.End,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.width(104.dp),
                 )
             }
         }
@@ -768,17 +873,36 @@ fun BodyWeightTabContent(
             }
         }
 
-        // ประวัติรายวัน (ใหม่สุดก่อน)
+        // ประวัติรายวัน (ใหม่สุดก่อน แสดงทีละ 30 วัน)
         AnalyticsContentCard {
-            Text(
-                "ประวัติการบันทึก",
-                style = MaterialTheme.typography.titleMedium,
-                color = colors.onSurface,
-            )
-            Spacer(Modifier.height(8.dp))
+            var shownDays by rememberSaveable { mutableIntStateOf(30) }
             val historyDesc = logs.asReversed()
-            historyDesc.forEachIndexed { index, entry ->
+            val totalDays = historyDesc.size
+            val visibleCount = shownDays.coerceAtMost(totalDays)
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "ประวัติการบันทึก",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.onSurface,
+                )
+                if (totalDays > 30) {
+                    Text(
+                        "แสดง $visibleCount จาก $totalDays วัน",
+                        style = MaterialTheme.typography.bodySmall.tabular(),
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            for (index in 0 until visibleCount) {
+                val entry = historyDesc[index]
                 if (index > 0) HorizontalDivider(color = colors.outlineVariant)
+                // เทียบกับวันก่อนหน้าจริงในรายการเต็ม เพื่อให้แถวสุดท้ายที่แสดงยังมีส่วนต่างถูกต้อง
                 val prev = historyDesc.getOrNull(index + 1)
                 val delta = prev?.let { entry.weightKg - it.weightKg }
                 BodyWeightHistoryRow(
@@ -786,6 +910,16 @@ fun BodyWeightTabContent(
                     deltaKg = delta,
                     onClick = { editEntry = entry },
                 )
+            }
+            if (visibleCount < totalDays) {
+                OutlinedButton(
+                    onClick = { shownDays += 30 },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp),
+                ) {
+                    Text("ดูเพิ่ม")
+                }
             }
         }
     }

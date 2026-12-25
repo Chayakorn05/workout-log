@@ -10,6 +10,7 @@ import org.junit.Test
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.YearMonth
 import java.time.ZoneId
 
 class AnalyticsExtraTest {
@@ -150,6 +151,45 @@ class AnalyticsExtraTest {
         assertNull(Analytics.previousWeeksAverage(zeroPrev))
         assertNull(Analytics.weeklyVolumeChangePercent(zeroPrev))
         assertNull(Analytics.previousWeeksAverage(listOf(WeekVolume(1L, 500.0, 1))))
+    }
+
+    // ---------- monthlyVolume ----------
+
+    @Test fun `monthlyVolume spans cross-year range, fills empty months with zero, and excludes warmups`() {
+        val now = millis(2026, 2, 15)
+        val rows = listOf(
+            groupRow(50.0, 10, sessionId = 1, startedAt = millis(2025, 11, 5)),  // พ.ย. 2025: 500 kg, 1 รอบ
+            groupRow(100.0, 5, sessionId = 1, startedAt = millis(2025, 11, 5), warm = true), // warm-up ไม่นับ
+            groupRow(60.0, 10, sessionId = 2, startedAt = millis(2025, 11, 20)), // พ.ย. 2025: +600 = 1100, 2 รอบ
+            // ธ.ค. 2025 ว่าง -> 0
+            groupRow(80.0, 10, sessionId = 3, startedAt = millis(2026, 1, 10)),  // ม.ค. 2026: 800 kg, 1 รอบ
+            // ก.พ. 2026 (เดือนปัจจุบัน) ว่าง -> 0
+        )
+
+        val result = Analytics.monthlyVolume(rows, nowMillis = now, zone = zone)
+
+        assertEquals(
+            listOf(
+                MonthVolume(YearMonth.of(2025, 11), 1100.0, 2),
+                MonthVolume(YearMonth.of(2025, 12), 0.0, 0),
+                MonthVolume(YearMonth.of(2026, 1), 800.0, 1),
+                MonthVolume(YearMonth.of(2026, 2), 0.0, 0),
+            ),
+            result,
+        )
+        assertEquals(emptyList<MonthVolume>(), Analytics.monthlyVolume(emptyList(), nowMillis = now, zone = zone))
+    }
+
+    @Test fun `monthlyVolumeChangePercent compares latest month against previous months average`() {
+        val months = listOf(
+            MonthVolume(YearMonth.of(2025, 10), 1000.0, 4),
+            MonthVolume(YearMonth.of(2025, 11), 2000.0, 4),
+            MonthVolume(YearMonth.of(2025, 12), 3000.0, 4),
+            MonthVolume(YearMonth.of(2026, 1), 2000.0, 4),
+            MonthVolume(YearMonth.of(2026, 2), 2500.0, 5), // เฉลี่ย 4 เดือนก่อน = 2000 -> +25%
+        )
+        assertEquals(2000.0, Analytics.previousMonthsAverage(months)!!, 1e-9)
+        assertEquals(25.0, Analytics.monthlyVolumeChangePercent(months)!!, 1e-9)
     }
 
     // ---------- ExerciseRecords ----------

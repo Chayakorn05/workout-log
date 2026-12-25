@@ -1747,14 +1747,26 @@ private fun LatestPrCard(
                     )
                 }
                 Column {
-                    val deltaRounded = Math.round(latestPr.deltaE1rm * 10) / 10.0
-                    Text(
-                        "+${Format.kg(deltaRounded)} kg e1RM",
-                        style = MaterialTheme.typography.labelMedium.tabular(),
-                        color = colors.primary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    val deltaText = when {
+                        latestPr.deltaE1rm != null -> {
+                            val deltaRounded = Math.round(latestPr.deltaE1rm * 10) / 10.0
+                            "+${Format.kg(deltaRounded)} kg e1RM"
+                        }
+                        latestPr.deltaWeightKg != null ->
+                            "+${Format.kg(latestPr.deltaWeightKg)} kg"
+                        latestPr.deltaReps != null ->
+                            "+${latestPr.deltaReps} ครั้ง"
+                        else -> null
+                    }
+                    if (deltaText != null) {
+                        Text(
+                            deltaText,
+                            style = MaterialTheme.typography.labelMedium.tabular(),
+                            color = colors.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     Text(
                         ThaiDates.shortDate(latestPr.sessionStartedAt),
                         style = MaterialTheme.typography.labelSmall,

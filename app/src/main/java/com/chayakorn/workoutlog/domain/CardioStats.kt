@@ -1,6 +1,7 @@
 package com.chayakorn.workoutlog.domain
 
 import com.chayakorn.workoutlog.data.CardioLog
+import com.chayakorn.workoutlog.data.CardioType
 import java.time.Instant
 import java.time.ZoneId
 import kotlin.math.roundToInt
@@ -9,6 +10,12 @@ import kotlin.math.roundToInt
 data class CardioWeek(
     val weekStartMillis: Long,
     val minutes: Int,
+)
+
+/** 1 จุดบนกราฟแนวโน้มเพซ (วินาทีต่อกิโลเมตร) */
+data class PacePoint(
+    val startedAt: Long,
+    val secondsPerKm: Int,
 )
 
 /** ตรรกะคำนวณสถิติคาร์ดิโอ (ฟังก์ชันล้วน ทดสอบได้) */
@@ -59,5 +66,27 @@ object CardioStats {
         val distanceKm = log.distanceKm ?: return null
         if (!distanceKm.isFinite() || distanceKm <= 0.0 || log.durationSeconds <= 0) return null
         return (log.durationSeconds / distanceKm).roundToInt()
+    }
+
+    /**
+     * แนวโน้มเพซแยกตามชนิดคาร์ดิโอ เรียงเก่า→ใหม่ (เฉพาะรายการที่มีระยะทาง > 0 และระยะเวลา > 0)
+     * ชนิดที่ไม่มีรายการที่มีระยะทางจะไม่รวมอยู่ในผลลัพธ์
+     */
+    fun paceTrend(logs: List<CardioLog>): Map<CardioType, List<PacePoint>> {
+        if (logs.isEmpty()) return emptyMap()
+        val byType = logs.groupBy { it.type }
+        return buildMap {
+            CardioType.entries.forEach { type ->
+                val points = byType[type].orEmpty()
+                    .mapNotNull { log ->
+                        paceSecondsPerKm(log)?.let { pace -> Triple(log.startedAt, log.id, pace) }
+                    }
+                    .sortedWith(compareBy<Triple<Long, Long, Int>>({ it.first }, { it.second }))
+                    .map { PacePoint(startedAt = it.first, secondsPerKm = it.third) }
+                if (points.isNotEmpty()) {
+                    put(type, points)
+                }
+            }
+        }
     }
 }

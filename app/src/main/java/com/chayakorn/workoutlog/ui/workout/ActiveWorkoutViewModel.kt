@@ -980,10 +980,10 @@ class ActiveWorkoutViewModel(app: Application, savedStateHandle: SavedStateHandl
         job.invokeOnCompletion { if (restructureJob === job) restructureJob = null }
     }
 
-    /** ประวัติ 5 รอบล่าสุดและสถิติ PR ของท่านี้ (ไม่รวมรอบที่กำลังซ้อมอยู่) */
+    /** ประวัติรอบทั้งหมดและสถิติ PR ของท่านี้ (ไม่รวมรอบที่กำลังซ้อมอยู่) */
     fun exerciseHistory(exerciseId: Long): Flow<ExerciseHistory> =
         sessionDao.observeWorkingSetsWithTime(exerciseId)
-            .map { rows -> ExerciseHistory.from(rows) }
+            .map { rows -> ExerciseHistory.from(rows, limit = Int.MAX_VALUE) }
             .flowOn(Dispatchers.Default)
 
     fun onNotesChange(text: String) {

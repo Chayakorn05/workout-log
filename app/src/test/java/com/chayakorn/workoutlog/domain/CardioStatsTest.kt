@@ -90,4 +90,30 @@ class CardioStatsTest {
         assertEquals(300, CardioStats.paceSecondsPerKm(cardio(0L, 1_500, distanceKm = 5.0)))
         assertEquals(360, CardioStats.paceSecondsPerKm(cardio(0L, 1_800, distanceKm = 5.0)))
     }
+
+    @Test
+    fun `paceTrend groups by type, filters valid distance logs, and sorts chronologically`() {
+        val t1 = millis(2026, 6, 1)
+        val t2 = millis(2026, 6, 5)
+        val t3 = millis(2026, 6, 10)
+        val logs = listOf(
+            CardioLog(id = 1L, type = CardioType.RUN, startedAt = t3, durationSeconds = 1_500, intensity = CardioIntensity.HARD, distanceKm = 5.0),
+            CardioLog(id = 2L, type = CardioType.RUN, startedAt = t1, durationSeconds = 1_800, intensity = CardioIntensity.MODERATE, distanceKm = 5.0),
+            CardioLog(id = 3L, type = CardioType.RUN, startedAt = t2, durationSeconds = 1_200, intensity = CardioIntensity.LIGHT, distanceKm = null),
+            CardioLog(id = 4L, type = CardioType.WALK, startedAt = t2, durationSeconds = 1_800, intensity = CardioIntensity.LIGHT, distanceKm = 3.0),
+            CardioLog(id = 5L, type = CardioType.BIKE, startedAt = t2, durationSeconds = 1_800, intensity = CardioIntensity.MODERATE, distanceKm = 0.0),
+        )
+
+        val trends = CardioStats.paceTrend(logs)
+        assertEquals(listOf(CardioType.WALK, CardioType.RUN), trends.keys.toList())
+        assertEquals(
+            listOf(PacePoint(t1, 360), PacePoint(t3, 300)),
+            trends[CardioType.RUN],
+        )
+        assertEquals(
+            listOf(PacePoint(t2, 600)),
+            trends[CardioType.WALK],
+        )
+        assertTrue(CardioStats.paceTrend(emptyList()).isEmpty())
+    }
 }

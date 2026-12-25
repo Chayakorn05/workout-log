@@ -43,9 +43,9 @@ import com.chayakorn.workoutlog.domain.BodyWeightChartPoint
 import com.chayakorn.workoutlog.domain.CardioWeek
 import com.chayakorn.workoutlog.domain.ChartScale
 import com.chayakorn.workoutlog.domain.DayEnergy
-import com.chayakorn.workoutlog.domain.E1rmPoint
 import com.chayakorn.workoutlog.domain.Format
 import com.chayakorn.workoutlog.domain.MuscleVolume
+import com.chayakorn.workoutlog.domain.TrendPoint
 import com.chayakorn.workoutlog.domain.VolumeStatus
 import com.chayakorn.workoutlog.domain.WeekVolume
 import com.chayakorn.workoutlog.ui.common.ThaiDates
@@ -65,28 +65,32 @@ import kotlin.math.min
  */
 val ChartSeriesColor = Color(0xFF6CA436)
 
-fun formatShortDate(millis: Long): String = ThaiDates.shortDate(millis)
+fun formatShortDate(millis: Long): String = ThaiDates.shortDateWithYear(millis)
 
 fun epochDayToMillis(epochDay: Long, zone: ZoneId = ZoneId.systemDefault()): Long =
     LocalDate.ofEpochDay(epochDay).atStartOfDay(zone).toInstant().toEpochMilli()
 
 /**
- * กราฟเส้น e1RM: เส้น 2dp, จุด 8dp มีขอบสีพื้น 2dp, กริดจาง
+ * กราฟเส้นแนวโน้ม (e1RM / น้ำหนัก / Volume / เพซ): เส้น 2dp, จุด 8dp มีขอบสีพื้น 2dp, กริดจาง
  * แตะหรือลากเพื่อเลือกจุด (เส้นแนวตั้ง + จุดใหญ่ขึ้น) รายละเอียดแสดงด้านบนกราฟ
+ * เมื่อจุดแน่น (ระยะเฉลี่ยต่อจุด < 10dp) จะวาดเฉพาะจุดสุดท้ายและจุดที่เลือก
  */
 @Composable
-fun E1rmLineChart(
-    points: List<E1rmPoint>,
+fun TrendLineChart(
+    points: List<TrendPoint>,
     selectedIndex: Int?,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    formatTick: (Double) -> String = Format::kg,
+    contentDescription: String = "",
+    color: Color = ChartSeriesColor,
+    invertY: Boolean = false,
 ) {
+    if (points.isEmpty()) return
     val colors = MaterialTheme.colorScheme
     val labelStyle = MaterialTheme.typography.bodySmall.copy(color = colors.onSurfaceVariant)
-    val goalColor = colors.secondary.copy(alpha = 0.85f)
-    val goalStyle = MaterialTheme.typography.labelSmall.tabular().copy(color = goalColor)
     val measurer = rememberTextMeasurer()
-    val scale = ChartScale.nice(points.minOf { it.e1rm }, points.maxOf { it.e1rm })
+    val scale = ChartScale.nice(points.minOf { it.value }, points.maxOf { it.value })
     val tMin = points.first().sessionStartedAt
     val tMax = points.last().sessionStartedAt
     val surface = colors.surfaceContainerHigh
@@ -99,31 +103,42 @@ fun E1rmLineChart(
         modifier
             .fillMaxWidth()
             .height(220.dp)
+            .semantics {
+                if (contentDescription.isNotEmpty()) {
+                    this.contentDescription = contentDescription
+                }
+            }
             .pointerInput(points) {
                 detectTapGestures { offset ->
-                    onSelect(nearestIndex(offset.x, size.width.toFloat(), ChartLeft.toPx(), ChartRight.toPx(), points.size, ::xFraction))
+                    onSelect(nearestIndex(offset.x, size.width.toFloat(), VolumeChartLeft.toPx(), ChartRight.toPx(), points.size, ::xFraction))
                 }
             }
             .pointerInput(points) {
                 detectHorizontalDragGestures { change, _ ->
-                    onSelect(nearestIndex(change.position.x, size.width.toFloat(), ChartLeft.toPx(), ChartRight.toPx(), points.size, ::xFraction))
+                    onSelect(nearestIndex(change.position.x, size.width.toFloat(), VolumeChartLeft.toPx(), ChartRight.toPx(), points.size, ::xFraction))
                 }
             }
     ) {
-        val left = ChartLeft.toPx()
+        val left = VolumeChartLeft.toPx()
         val right = ChartRight.toPx()
         val top = 8.dp.toPx()
         val bottom = 24.dp.toPx()
-        val plotW = size.width - left - right
-        val plotH = size.height - top - bottom
+        val plotW = (size.width - left - right).coerceAtLeast(0f)
+        val plotH = (size.height - top - bottom).coerceAtLeast(0f)
+        if (plotW <= 0f || plotH <= 0f) return@Canvas
+
         fun x(i: Int) = left + xFraction(i) * plotW
-        fun y(v: Double) = top + plotH - (scale.fraction(v) * plotH).toFloat()
+        fun y(v: Double): Float = if (invertY) {
+            top + (scale.fraction(v) * plotH).toFloat()
+        } else {
+            top + plotH - (scale.fraction(v) * plotH).toFloat()
+        }
 
         // กริดแนวนอน + ป้ายแกน y
         scale.ticks.forEach { tick ->
             val ty = y(tick)
             drawLine(colors.outlineVariant, Offset(left, ty), Offset(left + plotW, ty), strokeWidth = 1.dp.toPx())
-            val layout = measurer.measure(Format.kg(tick), labelStyle)
+            val layout = measurer.measure(formatTick(tick), labelStyle)
             drawText(layout, topLeft = Offset(left - layout.size.width - 6.dp.toPx(), ty - layout.size.height / 2f))
         }
 
@@ -138,39 +153,53 @@ fun E1rmLineChart(
         // ไล่เฉดจางๆ ใต้เส้นกราฟ (alpha <= 0.25) และเส้นข้อมูล
         if (points.size > 1) {
             val linePath = Path().apply {
-                points.indices.forEach { i -> if (i == 0) moveTo(x(i), y(points[i].e1rm)) else lineTo(x(i), y(points[i].e1rm)) }
+                points.indices.forEach { i -> if (i == 0) moveTo(x(i), y(points[i].value)) else lineTo(x(i), y(points[i].value)) }
             }
             val fillPath = Path().apply {
                 moveTo(x(0), top + plotH)
-                points.indices.forEach { i -> lineTo(x(i), y(points[i].e1rm)) }
+                points.indices.forEach { i -> lineTo(x(i), y(points[i].value)) }
                 lineTo(x(points.lastIndex), top + plotH)
                 close()
             }
             drawPath(
                 path = fillPath,
                 brush = Brush.verticalGradient(
-                    colors = listOf(ChartSeriesColor.copy(alpha = 0.20f), ChartSeriesColor.copy(alpha = 0f)),
+                    colors = listOf(color.copy(alpha = 0.20f), color.copy(alpha = 0f)),
                     startY = top,
                     endY = top + plotH,
                 ),
             )
-            drawPath(linePath, ChartSeriesColor, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            drawPath(linePath, color, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
 
+        val clampedSelected = selectedIndex?.takeIf { it in points.indices }
+
         // เส้นแนวตั้งของจุดที่เลือก
-        selectedIndex?.takeIf { it in points.indices }?.let { i ->
+        clampedSelected?.let { i ->
             drawLine(
                 colors.onSurfaceVariant.copy(alpha = 0.6f), Offset(x(i), top), Offset(x(i), top + plotH),
                 strokeWidth = 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)),
             )
         }
 
-        // จุด: วงสีพื้น 2dp รอบจุดสีข้อมูล (ช่วยแยกจุดที่ใกล้กัน)
-        points.indices.forEach { i ->
-            val c = Offset(x(i), y(points[i].e1rm))
-            val r = if (i == selectedIndex) 6.dp.toPx() else 4.dp.toPx()
+        // จุด: เมื่อจุดแน่น (เฉลี่ย < 10dp ต่อจุด) วาดเฉพาะจุดสุดท้ายและจุดที่เลือก
+        val dense = points.size > 1 && (plotW / (points.size - 1)) < 10.dp.toPx()
+        val dotIndices = if (dense) {
+            buildList {
+                if (clampedSelected != points.lastIndex) add(points.lastIndex)
+                if (clampedSelected != null) add(clampedSelected)
+            }
+        } else {
+            buildList {
+                points.indices.forEach { if (it != clampedSelected) add(it) }
+                if (clampedSelected != null) add(clampedSelected)
+            }
+        }
+        dotIndices.forEach { i ->
+            val c = Offset(x(i), y(points[i].value))
+            val r = if (i == clampedSelected) 6.dp.toPx() else 4.dp.toPx()
             drawCircle(surface, radius = r + 2.dp.toPx(), center = c)
-            drawCircle(ChartSeriesColor, radius = r, center = c)
+            drawCircle(color, radius = r, center = c)
         }
     }
 }
@@ -193,39 +222,44 @@ private fun barIndexAt(px: Float, width: Float, left: Float, right: Float, count
     return (((px - left) / plotW) * count).toInt().coerceIn(0, count - 1)
 }
 
+/** แท่งข้อมูล 1 ช่วงสำหรับ [VolumeBarChart] (รายสัปดาห์หรือรายเดือน) */
+data class VolumeBarItem(
+    val volumeKg: Double,
+    val axisLabel: String,
+)
+
 /**
- * กราฟแท่งแนวตั้ง Volume รายสัปดาห์: หัวแท่งมน 4dp ฐานตรง, กริดแนวนอนจาง + ป้ายแกน y แบบย่อ
- * แตะหรือลากเพื่อเลือกสัปดาห์ (ไฮไลต์แท่งที่เลือก แท่งอื่นจางลง)
+ * กราฟแท่งแนวตั้ง Volume (รายสัปดาห์หรือรายเดือน): หัวแท่งมน 4dp ฐานตรง, กริดแนวนอนจาง + ป้ายแกน y แบบย่อ
+ * แตะหรือลากเพื่อเลือกช่วง (ไฮไลต์แท่งที่เลือก แท่งอื่นจางลง)
  */
 @Composable
-fun WeeklyVolumeBarChart(
-    weeks: List<WeekVolume>,
+fun VolumeBarChart(
+    items: List<VolumeBarItem>,
     selectedIndex: Int?,
     onSelect: (Int) -> Unit,
+    contentDescription: String,
     modifier: Modifier = Modifier,
 ) {
-    if (weeks.isEmpty()) return
+    if (items.isEmpty()) return
     val colors = MaterialTheme.colorScheme
     val labelStyle = MaterialTheme.typography.bodySmall.copy(color = colors.onSurfaceVariant)
-    val goalColor = colors.secondary.copy(alpha = 0.85f)
-    val goalStyle = MaterialTheme.typography.labelSmall.tabular().copy(color = goalColor)
     val measurer = rememberTextMeasurer()
-    val maxVol = weeks.maxOf { it.volumeKg }
+    val maxVol = items.maxOf { it.volumeKg }
     val scale = ChartScale.nice(0.0, maxVol.coerceAtLeast(1.0))
 
     Canvas(
         modifier
             .fillMaxWidth()
             .height(200.dp)
-            .semantics { contentDescription = "กราฟแท่ง Volume รายสัปดาห์ ${weeks.size} สัปดาห์ล่าสุด" }
-            .pointerInput(weeks) {
+            .semantics { this.contentDescription = contentDescription }
+            .pointerInput(items) {
                 detectTapGestures { offset ->
-                    onSelect(barIndexAt(offset.x, size.width.toFloat(), VolumeChartLeft.toPx(), ChartRight.toPx(), weeks.size))
+                    onSelect(barIndexAt(offset.x, size.width.toFloat(), VolumeChartLeft.toPx(), ChartRight.toPx(), items.size))
                 }
             }
-            .pointerInput(weeks) {
+            .pointerInput(items) {
                 detectHorizontalDragGestures { change, _ ->
-                    onSelect(barIndexAt(change.position.x, size.width.toFloat(), VolumeChartLeft.toPx(), ChartRight.toPx(), weeks.size))
+                    onSelect(barIndexAt(change.position.x, size.width.toFloat(), VolumeChartLeft.toPx(), ChartRight.toPx(), items.size))
                 }
             }
     ) {
@@ -247,22 +281,22 @@ fun WeeklyVolumeBarChart(
             drawText(layout, topLeft = Offset(left - layout.size.width - 6.dp.toPx(), ty - layout.size.height / 2f))
         }
 
-        // ป้ายแกน x: เฉพาะสัปดาห์แรกและสัปดาห์นี้
-        val first = measurer.measure(formatShortDate(weeks.first().weekStartMillis), labelStyle)
+        // ป้ายแกน x: ช่วงแรกและช่วงล่าสุด
+        val first = measurer.measure(items.first().axisLabel, labelStyle)
         drawText(first, topLeft = Offset(left, size.height - first.size.height))
-        if (weeks.size > 1) {
-            val last = measurer.measure(formatShortDate(weeks.last().weekStartMillis), labelStyle)
+        if (items.size > 1) {
+            val last = measurer.measure(items.last().axisLabel, labelStyle)
             drawText(last, topLeft = Offset(left + plotW - last.size.width, size.height - last.size.height))
         }
 
-        // แท่งข้อมูลรายสัปดาห์ (หัวมน 4dp ฐานตรง)
-        val slotW = plotW / weeks.size
+        // แท่งข้อมูล (หัวมน 4dp ฐานตรง)
+        val slotW = plotW / items.size
         val gap = min(6.dp.toPx(), slotW * 0.35f)
         val barW = (slotW - gap).coerceAtLeast(2.dp.toPx())
         val bottomY = top + plotH
         val cornerPx = 4.dp.toPx()
 
-        weeks.indices.forEach { i ->
+        items.indices.forEach { i ->
             val slotLeft = left + i * slotW
             if (i == selectedIndex) {
                 drawRect(
@@ -271,7 +305,7 @@ fun WeeklyVolumeBarChart(
                     size = Size(slotW, plotH),
                 )
             }
-            val topY = y(weeks[i].volumeKg)
+            val topY = y(items[i].volumeKg)
             val barH = (bottomY - topY).coerceAtLeast(0f)
             if (barH > 0f) {
                 val barLeft = slotLeft + (slotW - barW) / 2f
@@ -299,6 +333,24 @@ fun WeeklyVolumeBarChart(
             }
         }
     }
+}
+
+/** กราฟแท่งแนวตั้ง Volume รายสัปดาห์ (ตัวช่วยห่อ [VolumeBarChart]) */
+@Composable
+fun WeeklyVolumeBarChart(
+    weeks: List<WeekVolume>,
+    selectedIndex: Int?,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    contentDescription: String = "กราฟแท่ง Volume รายสัปดาห์ ${weeks.size} สัปดาห์",
+) {
+    VolumeBarChart(
+        items = weeks.map { VolumeBarItem(it.volumeKg, formatShortDate(it.weekStartMillis)) },
+        selectedIndex = selectedIndex,
+        onSelect = onSelect,
+        contentDescription = contentDescription,
+        modifier = modifier,
+    )
 }
 
 /** ความกว้างคอลัมน์ของกราฟแท่ง (ให้แถบโซนเป้าต่อเนื่องกับแต่ละแถวตรงกันพอดี) */

@@ -325,7 +325,7 @@ fun ExerciseLibraryScreen(
                 exerciseName = ex.name,
                 history = detail?.history,
                 subtitle = subtitle,
-                trend = detail?.trend,
+                trends = detail?.trends,
                 onEdit = {
                     detailExerciseId = null
                     onOpenExercise(ex.id)

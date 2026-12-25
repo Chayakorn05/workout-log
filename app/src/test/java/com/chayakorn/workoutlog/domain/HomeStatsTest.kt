@@ -209,13 +209,28 @@ class HomeStatsTest {
         assertNull(HomeStats.latestPr(rows))
     }
 
-    @Test fun `latestPr ignores sets over 12 reps without valid e1RM`() {
+    @Test fun `latestPr counts weight and reps PRs for exercises without prior e1RM`() {
         val rows = listOf(
             row(1L, "Lateral Raise", sessionId = 1L, sessionStartedAt = 1_000L, weightKg = 10.0, reps = 15),
-            row(1L, "Lateral Raise", sessionId = 2L, sessionStartedAt = 2_000L, weightKg = 12.5, reps = 10),
+            row(1L, "Lateral Raise", sessionId = 2L, sessionStartedAt = 2_000L, weightKg = 10.0, reps = 17),
+            row(1L, "Lateral Raise", sessionId = 3L, sessionStartedAt = 3_000L, weightKg = 12.5, reps = 10),
         )
-        // รอบแรกไม่มี e1RM ที่คำนวณได้ จึงไม่มีฐานเดิมให้เทียบ -> รอบสองตั้งฐานเท่านั้น ไม่ใช่ PR
-        assertNull(HomeStats.latestPr(rows))
+        // รอบ 2 เป็น REPS PR (+2), รอบ 3 หนักขึ้นเป็น WEIGHT PR (+2.5) และเป็นตัวล่าสุด
+        val pr = HomeStats.latestPr(rows)
+        assertNotNull(pr)
+        assertEquals(12.5, pr!!.weightKg, 1e-9)
+        assertEquals(10, pr.reps)
+        assertNull(pr.deltaE1rm)
+        assertEquals(2.5, pr.deltaWeightKg!!, 1e-9)
+        assertNull(pr.deltaReps)
+
+        // กรณีจบที่รอบ 2 -> ได้ REPS PR (+2) และ e1rm = null
+        val repsPr = HomeStats.latestPr(rows.take(2))
+        assertNotNull(repsPr)
+        assertNull(repsPr!!.e1rm)
+        assertNull(repsPr.deltaE1rm)
+        assertNull(repsPr.deltaWeightKg)
+        assertEquals(2, repsPr.deltaReps)
     }
 
     @Test fun `latestPr picks newest PR across all exercises with accurate delta`() {
@@ -237,7 +252,7 @@ class HomeStatsTest {
         assertEquals(80.0, pr.weightKg, 1e-9)
         assertEquals(7, pr.reps)
         assertEquals(4_000L, pr.sessionStartedAt)
-        assertEquals(80.0 * (1 + 7 / 30.0) - 80.0 * (1 + 6 / 30.0), pr.deltaE1rm, 1e-9)
+        assertEquals(80.0 * (1 + 7 / 30.0) - 80.0 * (1 + 6 / 30.0), pr.deltaE1rm!!, 1e-9)
     }
 
     @Test fun `latestPr ignores deload sessions both as PRs and as first session`() {

@@ -11,6 +11,7 @@ import com.chayakorn.workoutlog.data.CardioType
 import com.chayakorn.workoutlog.data.Exercise
 import com.chayakorn.workoutlog.data.SessionSpan
 import com.chayakorn.workoutlog.domain.Analytics
+import com.chayakorn.workoutlog.domain.AnalyticsRange
 import com.chayakorn.workoutlog.domain.AnalyticsSummary
 import com.chayakorn.workoutlog.domain.BodyWeightChartPoint
 import com.chayakorn.workoutlog.domain.BodyWeightRange
@@ -18,12 +19,15 @@ import com.chayakorn.workoutlog.domain.BodyWeightStats
 import com.chayakorn.workoutlog.domain.CardioStats
 import com.chayakorn.workoutlog.domain.CardioWeek
 import com.chayakorn.workoutlog.domain.DayEnergy
-import com.chayakorn.workoutlog.domain.E1rmPoint
 import com.chayakorn.workoutlog.domain.Energy
+import com.chayakorn.workoutlog.domain.ExerciseMetric
 import com.chayakorn.workoutlog.domain.ExerciseRecords
+import com.chayakorn.workoutlog.domain.MonthVolume
 import com.chayakorn.workoutlog.domain.MuscleVolume
+import com.chayakorn.workoutlog.domain.PacePoint
 import com.chayakorn.workoutlog.domain.Sex
 import com.chayakorn.workoutlog.domain.TimeRange
+import com.chayakorn.workoutlog.domain.TrendPoint
 import com.chayakorn.workoutlog.domain.WeekVolume
 import com.chayakorn.workoutlog.domain.Weeks
 import kotlinx.coroutines.Dispatchers
@@ -41,6 +45,7 @@ import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 import kotlin.math.roundToInt
 
 /** พลังงานสุทธิรวมของ 1 สัปดาห์ (เริ่มวันจันทร์ 00:00) */
@@ -52,20 +57,17 @@ data class WeekEnergy(
     val totalKcal: Double get() = strengthKcal + cardioKcal
 }
 
-/** สถิติเพซของคาร์ดิโอ 1 ชนิด (วินาทีต่อกิโลเมตร) */
-data class CardioPaceRecord(
-    val bestPaceSecPerKm: Int,
-    val latestPaceSecPerKm: Int,
-)
-
 data class AnalyticsUiState(
     val isLoading: Boolean = true,
+    val range: AnalyticsRange = AnalyticsRange.MONTHS_3,
     val summary: AnalyticsSummary = AnalyticsSummary(),
     val exercises: List<Exercise> = emptyList(),
     val selectedExerciseId: Long? = null,
-    val trend: List<E1rmPoint> = emptyList(),
+    val trends: Map<ExerciseMetric, List<TrendPoint>> = emptyMap(),
     val records: ExerciseRecords = ExerciseRecords(),
     val weeklyVolumes: List<WeekVolume> = emptyList(),
+    val monthlyVolumes: List<MonthVolume> = emptyList(),
+    val isMonthlyVolume: Boolean = false,
     val week: TimeRange? = null,
     val weekOffset: Int = 0,
     val volumes: List<MuscleVolume> = emptyList(),
@@ -83,12 +85,12 @@ data class AnalyticsUiState(
     val cardioWeeks: List<CardioWeek> = emptyList(),
     val cardioGoalMinutes: Int = AppPrefs.DEFAULT_WEEKLY_CARDIO_GOAL_MINUTES,
     val bmrKcal: Int? = null,
-    val bestPace: Map<CardioType, CardioPaceRecord> = emptyMap(),
+    val paceTrends: Map<CardioType, List<PacePoint>> = emptyMap(),
 ) {
     val selectedExercise: Exercise? get() = exercises.firstOrNull { it.id == selectedExerciseId }
 }
 
-private const val WEEKLY_VOLUME_WEEKS = 12
+private const val ENERGY_WEEKS = 12
 
 /** แท็บ Analytics (requirement ข้อ 3.6) */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -100,6 +102,12 @@ class AnalyticsViewModel(app: Application) : AndroidViewModel(app) {
     private val bodyWeightDao = db.bodyWeightDao()
     private val cardioDao = db.cardioDao()
     private val prefs = AppPrefs(app)
+
+    private data class VolumeBundle(
+        val weekly: List<WeekVolume>,
+        val monthly: List<MonthVolume>,
+        val isMonthly: Boolean,
+    )
 
     private data class BodyWeightBundle(
         val logs: List<BodyWeightLog>,
@@ -139,9 +147,10 @@ class AnalyticsViewModel(app: Application) : AndroidViewModel(app) {
         val cardioWeeks: List<CardioWeek>,
         val cardioGoalMinutes: Int,
         val bmrKcal: Int?,
-        val bestPace: Map<CardioType, CardioPaceRecord>,
+        val paceTrends: Map<CardioType, List<PacePoint>>,
     )
 
+    private val range = MutableStateFlow(AnalyticsRange.MONTHS_3)
     private val selectedId = MutableStateFlow<Long?>(null)
     private val baseWeek = MutableStateFlow(Weeks.weekOf(System.currentTimeMillis()))
     /** 0 = สัปดาห์นี้, -1 = สัปดาห์ที่แล้ว ... */
@@ -157,22 +166,66 @@ class AnalyticsViewModel(app: Application) : AndroidViewModel(app) {
         id?.takeIf { sel -> list.any { it.id == sel } } ?: list.firstOrNull()?.id
     }
 
-    /** ข้อมูลของท่าที่เลือก: กราฟ e1RM + สถิติส่วนตัว ใช้ flow เดิมร่วมกันเพื่อไม่ query ซ้ำ */
-    private val exerciseStats = effectiveSelection.flatMapLatest { id ->
-        if (id == null) flowOf(emptyList<E1rmPoint>() to ExerciseRecords())
-        else sessionDao.observeWorkingSetsWithTime(id).map { rows ->
-            Analytics.e1rmTrend(rows) to ExerciseRecords.from(rows)
-        }
+    private val exerciseRows = effectiveSelection.flatMapLatest { id ->
+        if (id == null) flowOf(emptyList())
+        else sessionDao.observeWorkingSetsWithTime(id)
     }
 
-    /** Volume รายสัปดาห์ 12 สัปดาห์ล่าสุด (รวมสัปดาห์นี้) */
-    private val weeklyVolumes = baseWeek.flatMapLatest { current ->
+    /** ข้อมูลของท่าที่เลือก: กราฟ 3 ตัวชี้วัด (ตามช่วงเวลา) + สถิติส่วนตัว (ทุกช่วงเวลา) */
+    private val exerciseStats = combine(exerciseRows, range, baseWeek) { rows, selectedRange, current ->
         val zone = ZoneId.systemDefault()
-        val from = Instant.ofEpochMilli(current.startMillis).atZone(zone).toLocalDate()
-            .minusWeeks((WEEKLY_VOLUME_WEEKS - 1).toLong())
-            .atStartOfDay(zone).toInstant().toEpochMilli()
-        sessionDao.observeWorkingSetsInRange(from, current.endMillis)
-            .map { rows -> Analytics.weeklyVolume(rows, WEEKLY_VOLUME_WEEKS, current.startMillis, zone) }
+        val rangeStart = selectedRange.startMillis(current.startMillis, zone)
+        val filtered = if (rangeStart == null) {
+            rows
+        } else {
+            rows.filter { it.sessionStartedAt >= rangeStart && it.sessionStartedAt < current.endMillis }
+        }
+        Analytics.exerciseTrends(filtered) to ExerciseRecords.from(rows)
+    }
+
+    /** Volume ตามช่วงเวลา: 3/6 เดือนเป็นรายสัปดาห์, ทั้งหมดไม่เกิน 26 สัปดาห์เป็นรายสัปดาห์ เกินกว่านั้นรวมเป็นรายเดือน */
+    private val volumeBundle = combine(baseWeek, range, ::Pair).flatMapLatest { (current, selectedRange) ->
+        val zone = ZoneId.systemDefault()
+        val from = selectedRange.startMillis(current.startMillis, zone) ?: 0L
+        sessionDao.observeWorkingSetsInRange(from, current.endMillis).map { rows ->
+            val weeks = selectedRange.weeks
+            if (weeks != null) {
+                VolumeBundle(
+                    weekly = Analytics.weeklyVolume(rows, weeks, current.startMillis, zone),
+                    monthly = emptyList(),
+                    isMonthly = false,
+                )
+            } else {
+                val working = rows.filter { !it.set.isWarmup }
+                if (working.isEmpty()) {
+                    VolumeBundle(emptyList(), emptyList(), isMonthly = false)
+                } else {
+                    val firstStartedAt = working.minOf { it.sessionStartedAt }
+                    val firstMonday = Instant.ofEpochMilli(Weeks.weekOf(firstStartedAt, zone).startMillis)
+                        .atZone(zone)
+                        .toLocalDate()
+                    val currentMonday = Instant.ofEpochMilli(current.startMillis)
+                        .atZone(zone)
+                        .toLocalDate()
+                    val spanWeeks = (ChronoUnit.WEEKS.between(firstMonday, currentMonday) + 1L)
+                        .coerceAtLeast(1L)
+                        .toInt()
+                    if (spanWeeks <= Analytics.ALL_VOLUME_MAX_WEEKS) {
+                        VolumeBundle(
+                            weekly = Analytics.weeklyVolume(rows, spanWeeks, current.startMillis, zone),
+                            monthly = emptyList(),
+                            isMonthly = false,
+                        )
+                    } else {
+                        VolumeBundle(
+                            weekly = emptyList(),
+                            monthly = Analytics.monthlyVolume(rows, current.endMillis - 1L, zone),
+                            isMonthly = true,
+                        )
+                    }
+                }
+            }
+        }
     }
 
     private val weekRange = combine(baseWeek, weekOffset) { base, offset ->
@@ -197,12 +250,13 @@ class AnalyticsViewModel(app: Application) : AndroidViewModel(app) {
         sessionDao.observeAllFinishedWorkingSets(),
         sessionDao.observeFinishedSessions(),
         baseWeek,
-    ) { workingSets, sessions, current ->
+        range,
+    ) { workingSets, sessions, current, selectedRange ->
         AnalyticsSummary.from(
             workingSets = workingSets,
             finishedSessions = sessions,
             nowMillis = current.startMillis,
-            weeks = WEEKLY_VOLUME_WEEKS,
+            weeks = selectedRange.weeks,
             zone = ZoneId.systemDefault(),
         )
     }
@@ -277,7 +331,7 @@ class AnalyticsViewModel(app: Application) : AndroidViewModel(app) {
         )
 
         val currentMonday = Instant.ofEpochMilli(timing.currentWeek.startMillis).atZone(zone).toLocalDate()
-        val firstMonday = currentMonday.minusWeeks((WEEKLY_VOLUME_WEEKS - 1).toLong())
+        val firstMonday = currentMonday.minusWeeks((ENERGY_WEEKS - 1).toLong())
         val lastSunday = currentMonday.plusDays(6)
         val rangeDays = Energy.daily(
             spans = raw.spans,
@@ -301,7 +355,7 @@ class AnalyticsViewModel(app: Application) : AndroidViewModel(app) {
 
         val cardioWeeks = CardioStats.weeklyMinutes(
             logs = raw.cardios,
-            weeks = WEEKLY_VOLUME_WEEKS,
+            weeks = ENERGY_WEEKS,
             nowMillis = timing.currentWeek.startMillis,
             zone = zone,
         )
@@ -316,23 +370,7 @@ class AnalyticsViewModel(app: Application) : AndroidViewModel(app) {
             currentYear = currentYear,
         )?.roundToInt()
 
-        val byType = raw.cardios.groupBy { it.type }
-        val bestPace = buildMap<CardioType, CardioPaceRecord> {
-            CardioType.entries.forEach { type ->
-                val withPace = byType[type].orEmpty().mapNotNull { log ->
-                    CardioStats.paceSecondsPerKm(log)?.let { pace -> log.startedAt to pace }
-                }
-                if (withPace.isNotEmpty()) {
-                    put(
-                        type,
-                        CardioPaceRecord(
-                            bestPaceSecPerKm = withPace.minOf { it.second },
-                            latestPaceSecPerKm = withPace.maxBy { it.first }.second,
-                        ),
-                    )
-                }
-            }
-        }
+        val paceTrends = CardioStats.paceTrend(raw.cardios)
 
         EnergyBundle(
             days = energyDays,
@@ -342,24 +380,27 @@ class AnalyticsViewModel(app: Application) : AndroidViewModel(app) {
             cardioWeeks = cardioWeeks,
             cardioGoalMinutes = ep.cardioGoalMinutes,
             bmrKcal = bmrKcal,
-            bestPace = bestPace,
+            paceTrends = paceTrends,
         )
     }
 
     val uiState: StateFlow<AnalyticsUiState> = combine(
         combine(exercises, effectiveSelection, exerciseStats) { list, sel, stats -> Triple(list, sel, stats) },
-        combine(summary, weeklyVolumes, ::Pair),
+        combine(range, summary, volumeBundle) { selectedRange, sum, vol -> Triple(selectedRange, sum, vol) },
         combine(weekRange, weekOffset, volumes) { range, offset, v -> Triple(range, offset, v) },
         bodyWeightBundle,
         energyBundle,
-    ) { (list, sel, stats), (sum, weekly), (range, offset, v), bw, energy ->
+    ) { (list, sel, stats), (selectedRange, sum, vol), (week, offset, v), bw, energy ->
         AnalyticsUiState(
             isLoading = false,
+            range = selectedRange,
             summary = sum,
             exercises = list, selectedExerciseId = sel,
-            trend = stats.first, records = stats.second,
-            weeklyVolumes = weekly,
-            week = range, weekOffset = offset, volumes = v,
+            trends = stats.first, records = stats.second,
+            weeklyVolumes = vol.weekly,
+            monthlyVolumes = vol.monthly,
+            isMonthlyVolume = vol.isMonthly,
+            week = week, weekOffset = offset, volumes = v,
             bodyWeights = bw.logs,
             goalWeightKg = bw.goalWeightKg,
             bodyWeightRange = bw.range,
@@ -374,10 +415,14 @@ class AnalyticsViewModel(app: Application) : AndroidViewModel(app) {
             cardioWeeks = energy.cardioWeeks,
             cardioGoalMinutes = energy.cardioGoalMinutes,
             bmrKcal = energy.bmrKcal,
-            bestPace = energy.bestPace,
+            paceTrends = energy.paceTrends,
         )
     }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AnalyticsUiState())
+
+    fun selectRange(newRange: AnalyticsRange) {
+        range.value = newRange
+    }
 
     fun selectExercise(id: Long) {
         selectedId.value = id

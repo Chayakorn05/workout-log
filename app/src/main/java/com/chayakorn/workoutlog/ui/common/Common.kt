@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import com.chayakorn.workoutlog.ui.theme.Dimens
 import java.time.DayOfWeek
 import java.time.Instant
+import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -218,8 +219,10 @@ object ThaiDates {
     private val fullDateFormatter = DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", thai)
     private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm", thai)
     private val shortDateFormatter = DateTimeFormatter.ofPattern("d MMM", thai)
+    private val shortDateYearFormatter = DateTimeFormatter.ofPattern("d MMM yyyy", thai)
     private val shortDateTimeFormatter = DateTimeFormatter.ofPattern("d MMM HH:mm", thai)
     private val monthFormatter = DateTimeFormatter.ofPattern("MMMM yyyy", thai)
+    private val shortMonthFormatter = DateTimeFormatter.ofPattern("MMM yyyy", thai)
 
     fun dayAndTime(millis: Long, zone: ZoneId = ZoneId.systemDefault()): String =
         dayAndTimeFormatter.format(Instant.ofEpochMilli(millis).atZone(zone))
@@ -233,11 +236,25 @@ object ThaiDates {
     fun shortDate(millis: Long, zone: ZoneId = ZoneId.systemDefault()): String =
         shortDateFormatter.format(Instant.ofEpochMilli(millis).atZone(zone))
 
+    /** เหมือน [shortDate] แต่ต่อท้ายด้วยปีเมื่อไม่ใช่ปีเดียวกับ [today] (กราฟและสถิติที่ย้อนข้ามปี) */
+    fun shortDateWithYear(
+        millis: Long,
+        zone: ZoneId = ZoneId.systemDefault(),
+        today: LocalDate = LocalDate.now(zone),
+    ): String {
+        val date = Instant.ofEpochMilli(millis).atZone(zone)
+        return if (date.year == today.year) shortDateFormatter.format(date) else shortDateYearFormatter.format(date)
+    }
+
     fun shortDateTime(millis: Long, zone: ZoneId = ZoneId.systemDefault()): String =
         shortDateTimeFormatter.format(Instant.ofEpochMilli(millis).atZone(zone))
 
     fun month(month: YearMonth, zone: ZoneId = ZoneId.systemDefault()): String =
         monthFormatter.format(month.atDay(1).atStartOfDay(zone))
+
+    /** ชื่อเดือนย่อภาษาไทย + ปี เช่น "พ.ค. 2026" (ใช้กับแกน x ของกราฟรายเดือน) */
+    fun shortMonth(month: YearMonth, zone: ZoneId = ZoneId.systemDefault()): String =
+        shortMonthFormatter.format(month.atDay(1).atStartOfDay(zone))
 
     /** ชื่อวันภาษาไทย + วันที่ย่อ เช่น "ศุกร์ 5 ธ.ค." */
     fun dayAndShortDate(millis: Long, zone: ZoneId = ZoneId.systemDefault()): String {

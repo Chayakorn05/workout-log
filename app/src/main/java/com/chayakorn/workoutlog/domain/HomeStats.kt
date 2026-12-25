@@ -13,9 +13,11 @@ data class LatestPr(
     val exerciseName: String,
     val weightKg: Double,
     val reps: Int,
-    val e1rm: Double,
-    val deltaE1rm: Double,
+    val e1rm: Double?,
+    val deltaE1rm: Double?,
     val sessionStartedAt: Long,
+    val deltaWeightKg: Double? = null,
+    val deltaReps: Int? = null,
 )
 
 /** การคำนวณสถิติและค่าสรุปสำหรับหน้า Home (ฟังก์ชันล้วน ทดสอบได้) */
@@ -23,7 +25,6 @@ object HomeStats {
 
     private const val DEFAULT_WORK_SECONDS_PER_SET = 45
     private const val MAX_RECENT_SESSIONS_FOR_DURATION = 3
-    private const val EPSILON = 1e-9
 
     /**
      * ประมาณระยะเวลาซ้อมของตาราง (นาที):
@@ -85,9 +86,10 @@ object HomeStats {
     )
 
     /**
-     * หา PR ล่าสุดข้ามทุกท่าจาก working sets ของรอบที่จบแล้ว:
-     * เซ็ตล่าสุด (ตามเวลาเริ่มรอบ) ที่ e1RM มากกว่าทุก working set ก่อนหน้าของท่าเดียวกันอย่างแท้จริง
-     * โดยไม่นับรอบแรกสุดที่เล่นท่านั้น (รอบแรกสุดเป็นเพียงฐานเปรียบเทียบ)
+     * หา PR ล่าสุดข้ามทุกท่าจาก working sets ของรอบปกติที่จบแล้ว โดยใช้กติกาจาก [PrTracker]:
+     * - รอบแรกสุดของท่าไม่นับเป็น PR (ใช้เป็นฐาน)
+     * - ท่าที่มีฐาน e1RM และเซ็ตมี e1RM เทียบด้วย e1RM; นอกนั้นเทียบด้วยน้ำหนักสูงสุดหรือจำนวนครั้งที่น้ำหนักสูงสุด
+     * - เลือกเซ็ตที่ทำลายสถิติตัวล่าสุดตามเวลาเริ่มรอบ, เวลาบันทึก, ลำดับเซ็ต และ id
      */
     fun latestPr(rows: List<WorkingSetRecordRow>): LatestPr? {
         val working = rows.filter { !it.set.isWarmup && !it.sessionIsDeload }
@@ -104,37 +106,31 @@ object HomeStats {
                     { it.set.id },
                 )
             )
-            val firstSessionId = sorted.first().set.sessionId
-            var bestE1rmSoFar: Double? = null
+            val tracker = PrTracker()
+            var currentSessionId: Long? = null
 
             for (row in sorted) {
-                val e1rm = WorkoutMath.e1rm(row.set) ?: continue
-                if (row.set.sessionId == firstSessionId) {
-                    if (bestE1rmSoFar == null || e1rm > bestE1rmSoFar) {
-                        bestE1rmSoFar = e1rm
-                    }
-                } else {
-                    val prev = bestE1rmSoFar
-                    if (prev == null) {
-                        bestE1rmSoFar = e1rm
-                    } else if (e1rm > prev + EPSILON) {
-                        candidates += PrCandidate(
-                            pr = LatestPr(
-                                exerciseId = row.set.exerciseId,
-                                exerciseName = row.exerciseName,
-                                weightKg = row.set.weightKg,
-                                reps = row.set.reps,
-                                e1rm = e1rm,
-                                deltaE1rm = e1rm - prev,
-                                sessionStartedAt = row.sessionStartedAt,
-                            ),
-                            loggedAt = row.set.loggedAt,
-                            setOrder = row.set.setOrder,
-                            setId = row.set.id,
-                        )
-                        bestE1rmSoFar = e1rm
-                    }
+                if (row.set.sessionId != currentSessionId) {
+                    currentSessionId = row.set.sessionId
+                    tracker.startSession()
                 }
+                val hit = tracker.offer(row.set) ?: continue
+                candidates += PrCandidate(
+                    pr = LatestPr(
+                        exerciseId = row.set.exerciseId,
+                        exerciseName = row.exerciseName,
+                        weightKg = row.set.weightKg,
+                        reps = row.set.reps,
+                        e1rm = WorkoutMath.e1rm(row.set),
+                        deltaE1rm = hit.deltaE1rm,
+                        sessionStartedAt = row.sessionStartedAt,
+                        deltaWeightKg = hit.deltaWeightKg,
+                        deltaReps = hit.deltaReps,
+                    ),
+                    loggedAt = row.set.loggedAt,
+                    setOrder = row.set.setOrder,
+                    setId = row.set.id,
+                )
             }
         }
 

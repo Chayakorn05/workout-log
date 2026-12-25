@@ -24,11 +24,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.chayakorn.workoutlog.domain.ExerciseMetric
 import com.chayakorn.workoutlog.ui.common.ScreenHeader
 import com.chayakorn.workoutlog.ui.common.rememberReducedMotion
 import com.chayakorn.workoutlog.ui.theme.Dimens
 
-/** แท็บ Analytics แบบ Dashboard: แถวสรุป 12 สัปดาห์ + แท็บย่อย ความแข็งแรง / Volume / กล้ามเนื้อ / น้ำหนักตัว / แคลอรี */
+/** แท็บ Analytics แบบ Dashboard: ช่วงเวลา + แถวสรุป + แท็บย่อย ความแข็งแรง / Volume / กล้ามเนื้อ / น้ำหนักตัว / แคลอรี */
 @Composable
 fun AnalyticsScreen(
     requestedTab: AnalyticsTab? = null,
@@ -39,9 +40,10 @@ fun AnalyticsScreen(
     val reducedMotion = rememberReducedMotion()
 
     var selectedTab by rememberSaveable { mutableStateOf(requestedTab ?: AnalyticsTab.STRENGTH) }
-    var selectedPoint by rememberSaveable(state.selectedExerciseId) { mutableStateOf<Int?>(null) }
+    var selectedMetric by rememberSaveable { mutableStateOf<ExerciseMetric?>(null) }
+    var selectedPoint by rememberSaveable(state.selectedExerciseId, state.range) { mutableStateOf<Int?>(null) }
     var showStrengthTable by rememberSaveable { mutableStateOf(false) }
-    var selectedWeek by rememberSaveable { mutableStateOf<Int?>(null) }
+    var selectedWeek by rememberSaveable(state.range) { mutableStateOf<Int?>(null) }
     var showVolumeTable by rememberSaveable { mutableStateOf(false) }
     var selectedWeightPoint by rememberSaveable { mutableStateOf<Int?>(null) }
     var selectedEnergyDay by rememberSaveable(state.energyWeekStartMillis) { mutableStateOf<Int?>(null) }
@@ -62,7 +64,7 @@ fun AnalyticsScreen(
     Scaffold(
         topBar = {
             ScreenHeader(
-                overline = "12 สัปดาห์ล่าสุด",
+                overline = state.range.overline,
                 title = "Analytics",
             )
         }
@@ -77,6 +79,16 @@ fun AnalyticsScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(Dimens.CardSpacing),
         ) {
+            item {
+                AnalyticsRangeChips(
+                    selectedRange = state.range,
+                    onSelectRange = { newRange ->
+                        selectedPoint = null
+                        selectedWeek = null
+                        viewModel.selectRange(newRange)
+                    },
+                )
+            }
             item {
                 AnalyticsSummaryRow(summary = state.summary)
             }
@@ -101,6 +113,11 @@ fun AnalyticsScreen(
                     when (tab) {
                         AnalyticsTab.STRENGTH -> StrengthTabContent(
                             state = state,
+                            requestedMetric = selectedMetric,
+                            onSelectMetric = {
+                                selectedMetric = it
+                                selectedPoint = null
+                            },
                             selectedPoint = selectedPoint,
                             onSelectPoint = { selectedPoint = it },
                             showTable = showStrengthTable,

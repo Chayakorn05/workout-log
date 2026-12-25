@@ -96,4 +96,14 @@ class ExerciseHistoryTest {
         assertEquals(480.0, history.recent.single().volumeKg, 1e-9)
         assertEquals(60.0, history.records.maxWeight?.value ?: 0.0, 1e-9)
     }
+
+    @Test fun `high limit returns all sessions beyond default 5 sorted newest first`() {
+        val rows = (1L..18L).map { s ->
+            row(sessionId = s, startedAt = s * 10_000L, weightKg = 50.0 + s, reps = 8)
+        }
+
+        val history = ExerciseHistory.from(rows, limit = Int.MAX_VALUE)
+        assertEquals(18, history.recent.size)
+        assertEquals((18L downTo 1L).toList(), history.recent.map { it.sessionId })
+    }
 }
