@@ -43,6 +43,7 @@ fun ExerciseTrendSection(
     modifier: Modifier = Modifier,
     chartHeight: Dp = 220.dp,
     emptyMessage: String = "ยังไม่มีข้อมูลของท่านี้",
+    goalValue: Double? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val hasAnyData = trends.values.any { it.isNotEmpty() }
@@ -118,8 +119,9 @@ fun ExerciseTrendSection(
             firstTime = points.first().sessionStartedAt,
         )
 
-        val chartDescription = remember(activeMetric, points) {
-            ChartDescriptions.exerciseTrend(activeMetric, points)
+        val effectiveGoal = goalValue?.takeIf { activeMetric == ExerciseMetric.WEIGHT && it > 0.0 }
+        val chartDescription = remember(activeMetric, points, effectiveGoal) {
+            ChartDescriptions.exerciseTrend(activeMetric, points, goalWeightKg = effectiveGoal)
         }
         TrendLineChart(
             points = points,
@@ -127,12 +129,17 @@ fun ExerciseTrendSection(
             onSelect = { onSelectPoint(it) },
             formatTick = if (activeMetric == ExerciseMetric.VOLUME) Format::compact else Format::kg,
             contentDescription = chartDescription,
+            goalValue = effectiveGoal,
             modifier = Modifier
                 .padding(top = 8.dp)
                 .height(chartHeight),
         )
         Text(
-            text = "แตะหรือลากบนกราฟเพื่อดูแต่ละรอบ",
+            text = if (effectiveGoal != null) {
+                "แตะหรือลากบนกราฟเพื่อดูแต่ละรอบ · เส้นประ = เป้า"
+            } else {
+                "แตะหรือลากบนกราฟเพื่อดูแต่ละรอบ"
+            },
             style = MaterialTheme.typography.bodySmall,
             color = colors.onSurfaceVariant,
         )

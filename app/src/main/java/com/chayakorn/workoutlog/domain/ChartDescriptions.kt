@@ -11,16 +11,26 @@ import kotlin.math.roundToInt
 object ChartDescriptions {
 
     /** คำอธิบายกราฟแนวโน้มของท่า (e1RM / น้ำหนัก / Volume) */
-    fun exerciseTrend(metric: ExerciseMetric, points: List<TrendPoint>): String {
+    fun exerciseTrend(
+        metric: ExerciseMetric,
+        points: List<TrendPoint>,
+        goalWeightKg: Double? = null,
+    ): String {
         if (points.isEmpty()) return ""
         val latest = formatExerciseValue(metric, points.last().value)
-        if (points.size == 1) {
-            return "กราฟแนวโน้ม ${metric.label} 1 รอบ ค่า $latest กิโลกรัม"
+        val base = if (points.size == 1) {
+            "กราฟแนวโน้ม ${metric.label} 1 รอบ ค่า $latest กิโลกรัม"
+        } else {
+            val start = formatExerciseValue(metric, points.first().value)
+            val min = formatExerciseValue(metric, points.minOf { it.value })
+            val max = formatExerciseValue(metric, points.maxOf { it.value })
+            "กราฟแนวโน้ม ${metric.label} ${points.size} รอบ เริ่ม $start ล่าสุด $latest กิโลกรัม ต่ำสุด $min สูงสุด $max"
         }
-        val start = formatExerciseValue(metric, points.first().value)
-        val min = formatExerciseValue(metric, points.minOf { it.value })
-        val max = formatExerciseValue(metric, points.maxOf { it.value })
-        return "กราฟแนวโน้ม ${metric.label} ${points.size} รอบ เริ่ม $start ล่าสุด $latest กิโลกรัม ต่ำสุด $min สูงสุด $max"
+        return if (metric == ExerciseMetric.WEIGHT && goalWeightKg != null && goalWeightKg > 0.0) {
+            "$base เป้า ${Format.kg(goalWeightKg)} กิโลกรัม"
+        } else {
+            base
+        }
     }
 
     /** คำอธิบายกราฟแท่ง Volume รายสัปดาห์ */
@@ -50,6 +60,19 @@ object ChartDescriptions {
         val min = Format.kg(points.minOf { it.weightKg })
         val max = Format.kg(points.maxOf { it.weightKg })
         return "กราฟแนวโน้มน้ำหนักตัว ${points.size} วัน เริ่ม $start ล่าสุด $latest กิโลกรัม ต่ำสุด $min สูงสุด $max"
+    }
+
+    /** คำอธิบายกราฟแนวโน้มสัดส่วนร่างกาย */
+    fun measurementTrend(typeLabel: String, points: List<TrendPoint>): String {
+        if (points.isEmpty()) return ""
+        val latest = Format.kg(points.last().value)
+        if (points.size == 1) {
+            return "กราฟแนวโน้ม$typeLabel 1 วัน ค่า $latest เซนติเมตร"
+        }
+        val start = Format.kg(points.first().value)
+        val min = Format.kg(points.minOf { it.value })
+        val max = Format.kg(points.maxOf { it.value })
+        return "กราฟแนวโน้ม$typeLabel ${points.size} วัน เริ่ม $start ล่าสุด $latest เซนติเมตร ต่ำสุด $min สูงสุด $max"
     }
 
     /** แปลงเพซ (วินาทีต่อกิโลเมตร) เป็นคำอ่านภาษาไทย เช่น "5 นาที 53 วินาทีต่อกิโลเมตร" */

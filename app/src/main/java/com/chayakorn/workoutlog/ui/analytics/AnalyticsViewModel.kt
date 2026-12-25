@@ -1,14 +1,19 @@
 package com.chayakorn.workoutlog.ui.analytics
 
+import com.chayakorn.workoutlog.data.SetWithSessionTime
+import kotlinx.coroutines.flow.distinctUntilChanged
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.chayakorn.workoutlog.data.AppDatabase
 import com.chayakorn.workoutlog.data.AppPrefs
+import com.chayakorn.workoutlog.data.BodyMeasurement
 import com.chayakorn.workoutlog.data.BodyWeightLog
 import com.chayakorn.workoutlog.data.CardioLog
 import com.chayakorn.workoutlog.data.CardioType
 import com.chayakorn.workoutlog.data.Exercise
+import com.chayakorn.workoutlog.data.ExerciseGoal
+import com.chayakorn.workoutlog.data.MeasurementType
 import com.chayakorn.workoutlog.data.SessionSpan
 import com.chayakorn.workoutlog.domain.Analytics
 import com.chayakorn.workoutlog.domain.AnalyticsRange
@@ -20,6 +25,8 @@ import com.chayakorn.workoutlog.domain.CardioStats
 import com.chayakorn.workoutlog.domain.CardioWeek
 import com.chayakorn.workoutlog.domain.DayEnergy
 import com.chayakorn.workoutlog.domain.Energy
+import com.chayakorn.workoutlog.domain.ExerciseGoalProgress
+import com.chayakorn.workoutlog.domain.ExerciseGoals
 import com.chayakorn.workoutlog.domain.ExerciseMetric
 import com.chayakorn.workoutlog.domain.ExerciseRecords
 import com.chayakorn.workoutlog.domain.MonthVolume
@@ -65,6 +72,7 @@ data class AnalyticsUiState(
     val selectedExerciseId: Long? = null,
     val trends: Map<ExerciseMetric, List<TrendPoint>> = emptyMap(),
     val records: ExerciseRecords = ExerciseRecords(),
+    val selectedExerciseGoalProgress: ExerciseGoalProgress? = null,
     val weeklyVolumes: List<WeekVolume> = emptyList(),
     val monthlyVolumes: List<MonthVolume> = emptyList(),
     val isMonthlyVolume: Boolean = false,
@@ -78,6 +86,7 @@ data class AnalyticsUiState(
     val bodyWeightWeeklyChangeKg: Double? = null,
     val bodyWeightLatestAvgKg: Double? = null,
     val bodyWeightTodayEpochDay: Long = LocalDate.now().toEpochDay(),
+    val measurements: List<BodyMeasurement> = emptyList(),
     val energyDays: List<DayEnergy> = emptyList(),
     val energyWeekStartMillis: Long? = null,
     val energyWeekOffset: Int = 0,
@@ -101,7 +110,23 @@ class AnalyticsViewModel(app: Application) : AndroidViewModel(app) {
     private val routineDao = db.routineDao()
     private val bodyWeightDao = db.bodyWeightDao()
     private val cardioDao = db.cardioDao()
+    private val exerciseGoalDao = db.exerciseGoalDao()
+    private val measurementDao = db.bodyMeasurementDao()
     private val prefs = AppPrefs(app)
+
+    /** แถวและเป้าของท่าเดียวกันเสมอ กันค่าของท่าเดิมค้างตอนสลับท่า */
+    private data class SelectedExerciseData(
+        val exerciseId: Long?,
+        val rows: List<SetWithSessionTime>,
+        val goal: ExerciseGoal?,
+    )
+
+    private data class ExerciseStatsBundle(
+        val exerciseId: Long?,
+        val trends: Map<ExerciseMetric, List<TrendPoint>>,
+        val records: ExerciseRecords,
+        val goalProgress: ExerciseGoalProgress?,
+    )
 
     private data class VolumeBundle(
         val weekly: List<WeekVolume>,
@@ -117,6 +142,7 @@ class AnalyticsViewModel(app: Application) : AndroidViewModel(app) {
         val weeklyChangeKg: Double?,
         val latestAvgKg: Double?,
         val todayEpochDay: Long,
+        val measurements: List<BodyMeasurement>,
     )
 
     private data class EnergyRawData(
@@ -166,13 +192,18 @@ class AnalyticsViewModel(app: Application) : AndroidViewModel(app) {
         id?.takeIf { sel -> list.any { it.id == sel } } ?: list.firstOrNull()?.id
     }
 
-    private val exerciseRows = effectiveSelection.flatMapLatest { id ->
-        if (id == null) flowOf(emptyList())
-        else sessionDao.observeWorkingSetsWithTime(id)
+    private val selectedExerciseData = effectiveSelection.distinctUntilChanged().flatMapLatest { id ->
+        if (id == null) {
+            flowOf(SelectedExerciseData(null, emptyList(), null))
+        } else {
+            combine(sessionDao.observeWorkingSetsWithTime(id), exerciseGoalDao.observe(id)) { rows, goal ->
+                SelectedExerciseData(id, rows, goal)
+            }
+        }
     }
 
-    /** ข้อมูลของท่าที่เลือก: กราฟ 3 ตัวชี้วัด (ตามช่วงเวลา) + สถิติส่วนตัว (ทุกช่วงเวลา) */
-    private val exerciseStats = combine(exerciseRows, range, baseWeek) { rows, selectedRange, current ->
+    /** ข้อมูลของท่าที่เลือก: กราฟ 3 ตัวชี้วัด (ตามช่วงเวลา) + สถิติส่วนตัวและเป้าน้ำหนัก (ทุกช่วงเวลา) */
+    private val exerciseStats = combine(selectedExerciseData, range, baseWeek) { (exerciseId, rows, goal), selectedRange, current ->
         val zone = ZoneId.systemDefault()
         val rangeStart = selectedRange.startMillis(current.startMillis, zone)
         val filtered = if (rangeStart == null) {
@@ -180,7 +211,12 @@ class AnalyticsViewModel(app: Application) : AndroidViewModel(app) {
         } else {
             rows.filter { it.sessionStartedAt >= rangeStart && it.sessionStartedAt < current.endMillis }
         }
-        Analytics.exerciseTrends(filtered) to ExerciseRecords.from(rows)
+        ExerciseStatsBundle(
+            exerciseId = exerciseId,
+            trends = Analytics.exerciseTrends(filtered),
+            records = ExerciseRecords.from(rows),
+            goalProgress = goal?.let { ExerciseGoals.progress(it, rows) },
+        )
     }
 
     /** Volume ตามช่วงเวลา: 3/6 เดือนเป็นรายสัปดาห์, ทั้งหมดไม่เกิน 26 สัปดาห์เป็นรายสัปดาห์ เกินกว่านั้นรวมเป็นรายเดือน */
@@ -262,13 +298,15 @@ class AnalyticsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private val bodyWeightLogs = bodyWeightDao.observeAll()
+    private val measurements = measurementDao.observeAll()
 
     private val bodyWeightBundle = combine(
         bodyWeightLogs,
         prefs.observeGoalWeightKg(),
         bodyWeightRange,
         todayEpochDay,
-    ) { logs, goalKg, range, today ->
+        measurements,
+    ) { logs, goalKg, range, today, measurementList ->
         val sorted = logs.sortedBy { it.epochDay }
         val chartPoints = BodyWeightStats.chartPoints(sorted, today, range.days)
         val latestAvg = BodyWeightStats.movingAverage(sorted, windowDays = 7).lastOrNull()?.averageKg
@@ -281,6 +319,7 @@ class AnalyticsViewModel(app: Application) : AndroidViewModel(app) {
             weeklyChangeKg = weeklyChange,
             latestAvgKg = latestAvg,
             todayEpochDay = today,
+            measurements = measurementList,
         )
     }
 
@@ -385,18 +424,19 @@ class AnalyticsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     val uiState: StateFlow<AnalyticsUiState> = combine(
-        combine(exercises, effectiveSelection, exerciseStats) { list, sel, stats -> Triple(list, sel, stats) },
+        combine(exercises, exerciseStats, ::Pair),
         combine(range, summary, volumeBundle) { selectedRange, sum, vol -> Triple(selectedRange, sum, vol) },
         combine(weekRange, weekOffset, volumes) { range, offset, v -> Triple(range, offset, v) },
         bodyWeightBundle,
         energyBundle,
-    ) { (list, sel, stats), (selectedRange, sum, vol), (week, offset, v), bw, energy ->
+    ) { (list, stats), (selectedRange, sum, vol), (week, offset, v), bw, energy ->
         AnalyticsUiState(
             isLoading = false,
             range = selectedRange,
             summary = sum,
-            exercises = list, selectedExerciseId = sel,
-            trends = stats.first, records = stats.second,
+            exercises = list, selectedExerciseId = stats.exerciseId,
+            trends = stats.trends, records = stats.records,
+            selectedExerciseGoalProgress = stats.goalProgress,
             weeklyVolumes = vol.weekly,
             monthlyVolumes = vol.monthly,
             isMonthlyVolume = vol.isMonthly,
@@ -408,6 +448,7 @@ class AnalyticsViewModel(app: Application) : AndroidViewModel(app) {
             bodyWeightWeeklyChangeKg = bw.weeklyChangeKg,
             bodyWeightLatestAvgKg = bw.latestAvgKg,
             bodyWeightTodayEpochDay = bw.todayEpochDay,
+            measurements = bw.measurements,
             energyDays = energy.days,
             energyWeekStartMillis = energy.weekStartMillis,
             energyWeekOffset = energy.weekOffset,
@@ -467,5 +508,42 @@ class AnalyticsViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setGoalWeight(goalKg: Double?) {
         prefs.goalWeightKg = goalKg
+    }
+
+    fun saveExerciseGoal(exerciseId: Long, weightKg: Double, reps: Int) {
+        viewModelScope.launch(Dispatchers.IO) {
+            exerciseGoalDao.upsert(
+                ExerciseGoal(
+                    exerciseId = exerciseId,
+                    weightKg = weightKg,
+                    reps = reps,
+                )
+            )
+        }
+    }
+
+    fun deleteExerciseGoal(exerciseId: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            exerciseGoalDao.delete(exerciseId)
+        }
+    }
+
+    fun saveMeasurement(type: MeasurementType, epochDay: Long, valueCm: Double) {
+        viewModelScope.launch(Dispatchers.IO) {
+            measurementDao.upsert(
+                BodyMeasurement(
+                    type = type,
+                    epochDay = epochDay,
+                    valueCm = valueCm,
+                    loggedAt = System.currentTimeMillis(),
+                )
+            )
+        }
+    }
+
+    fun deleteMeasurement(type: MeasurementType, epochDay: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            measurementDao.deleteByDay(type, epochDay)
+        }
     }
 }

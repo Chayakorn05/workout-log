@@ -1,5 +1,6 @@
 package com.chayakorn.workoutlog.ui.analytics
 
+import androidx.compose.runtime.key
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -66,6 +67,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.chayakorn.workoutlog.data.BodyWeightLog
+import com.chayakorn.workoutlog.data.MeasurementType
 import com.chayakorn.workoutlog.domain.Analytics
 import com.chayakorn.workoutlog.domain.AnalyticsRange
 import com.chayakorn.workoutlog.domain.BodyWeightChartPoint
@@ -97,7 +99,7 @@ enum class AnalyticsTab(val label: String) {
     STRENGTH("ความแข็งแรง"),
     VOLUME("Volume"),
     MUSCLES("กล้ามเนื้อ"),
-    BODY_WEIGHT("น้ำหนักตัว"),
+    BODY_WEIGHT("ร่างกาย"),
     ENERGY("แคลอรี"),
 }
 
@@ -220,6 +222,8 @@ fun StrengthTabContent(
     showTable: Boolean,
     onToggleTable: () -> Unit,
     onSelectExercise: (Long) -> Unit,
+    onSaveExerciseGoal: (exerciseId: Long, weightKg: Double, reps: Int) -> Unit = { _, _, _ -> },
+    onDeleteExerciseGoal: (exerciseId: Long) -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val activeMetric = Analytics.effectiveExerciseMetric(requestedMetric, state.trends)
@@ -283,6 +287,17 @@ fun StrengthTabContent(
             }
         }
 
+        if (!state.isLoading && state.selectedExerciseId != null) {
+            // key: dialog ที่เปิดค้างของท่าเดิมต้องไม่ติดมากับท่าใหม่
+            key(state.selectedExerciseId) {
+                ExerciseGoalCard(
+                    progress = state.selectedExerciseGoalProgress,
+                    onSave = { weightKg, reps -> onSaveExerciseGoal(state.selectedExerciseId, weightKg, reps) },
+                    onDelete = { onDeleteExerciseGoal(state.selectedExerciseId) },
+                )
+            }
+        }
+
         AnalyticsContentCard {
             if (!state.isLoading) {
                 ExerciseTrendSection(
@@ -292,6 +307,7 @@ fun StrengthTabContent(
                     selectedPoint = selectedPoint,
                     onSelectPoint = onSelectPoint,
                     emptyMessage = "ไม่มีข้อมูลใน ${state.range.overline} ลองเลือกช่วงที่ยาวขึ้น",
+                    goalValue = state.selectedExerciseGoalProgress?.goal?.weightKg,
                 )
             }
 
@@ -733,12 +749,16 @@ fun MuscleSetsTabContent(
 @Composable
 fun BodyWeightTabContent(
     state: AnalyticsUiState,
+    selectedMeasurementType: MeasurementType?,
+    onSelectMeasurementType: (MeasurementType?) -> Unit,
     selectedPoint: Int?,
     onSelectPoint: (Int?) -> Unit,
     onSelectRange: (BodyWeightRange) -> Unit,
     onSaveWeight: (epochDay: Long, weightKg: Double) -> Unit,
     onDeleteWeight: (epochDay: Long) -> Unit,
     onSetGoal: (Double?) -> Unit,
+    onSaveMeasurement: (type: MeasurementType, epochDay: Long, valueCm: Double) -> Unit = { _, _, _ -> },
+    onDeleteMeasurement: (type: MeasurementType, epochDay: Long) -> Unit = { _, _ -> },
 ) {
     val colors = MaterialTheme.colorScheme
     val logs = state.bodyWeights
@@ -800,6 +820,37 @@ fun BodyWeightTabContent(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(Dimens.CardSpacing),
     ) {
+        // แถวเลือกข้อมูลในแท็บร่างกาย: น้ำหนัก + สัดส่วนร่างกาย 5 ประเภท
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            WorkoutFilterChip(
+                selected = selectedMeasurementType == null,
+                onClick = { onSelectMeasurementType(null) },
+                label = "น้ำหนัก",
+            )
+            MeasurementType.entries.forEach { type ->
+                WorkoutFilterChip(
+                    selected = selectedMeasurementType == type,
+                    onClick = { onSelectMeasurementType(type) },
+                    label = type.label,
+                )
+            }
+        }
+
+        if (selectedMeasurementType != null) {
+            MeasurementTabContent(
+                type = selectedMeasurementType,
+                allMeasurements = state.measurements,
+                todayEpochDay = state.bodyWeightTodayEpochDay,
+                onSave = onSaveMeasurement,
+                onDelete = onDeleteMeasurement,
+            )
+            return@Column
+        }
+
         // การ์ดเป้าหมายน้ำหนักตัว
         BodyWeightGoalCard(
             latestKg = latest?.weightKg,

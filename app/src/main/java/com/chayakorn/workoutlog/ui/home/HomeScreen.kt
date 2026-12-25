@@ -101,6 +101,8 @@ import com.chayakorn.workoutlog.domain.BodyWeightStats
 import com.chayakorn.workoutlog.domain.DeloadAdvice
 import com.chayakorn.workoutlog.domain.Format
 import com.chayakorn.workoutlog.domain.LatestPr
+import com.chayakorn.workoutlog.domain.MonthlySummary
+import com.chayakorn.workoutlog.domain.MonthlySummaryText
 import com.chayakorn.workoutlog.domain.MovingAveragePoint
 import com.chayakorn.workoutlog.domain.ProgressionAlert
 import com.chayakorn.workoutlog.domain.RoutineRotation
@@ -123,6 +125,7 @@ import com.chayakorn.workoutlog.ui.theme.WarningColor
 import com.chayakorn.workoutlog.ui.theme.tabular
 import kotlinx.coroutines.delay
 import java.time.LocalDate
+import java.time.YearMonth
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -139,6 +142,7 @@ fun HomeScreen(
     onOpenAnalytics: () -> Unit,
     onOpenBodyWeightAnalytics: () -> Unit = onOpenAnalytics,
     onOpenEnergyAnalytics: () -> Unit = onOpenAnalytics,
+    onOpenMonthlySummary: (YearMonth) -> Unit = {},
     viewModel: HomeViewModel = viewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -277,6 +281,15 @@ fun HomeScreen(
                         },
                         onOpenSettings = onOpenAbout,
                         onSnooze = viewModel::snoozeBackupReminder,
+                    )
+                }
+            }
+            state.monthlySummaryCard?.let { summary ->
+                item(key = "monthly_summary_${summary.month}") {
+                    MonthlySummaryHomeCard(
+                        summary = summary,
+                        onOpen = { onOpenMonthlySummary(summary.month) },
+                        onDismiss = { viewModel.dismissMonthlySummary(summary.month) },
                     )
                 }
             }
@@ -531,6 +544,70 @@ private fun BackupReminderCard(
                     colors = ButtonDefaults.textButtonColors(contentColor = colors.onSurfaceVariant),
                 ) {
                     Text("ไว้ทีหลัง", style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+    }
+}
+
+/** การ์ดแจ้งว่าสรุปผลการซ้อมเดือนก่อนพร้อมแล้ว แสดงเฉพาะวันที่ 1–7 ของเดือน */
+@Composable
+private fun MonthlySummaryHomeCard(
+    summary: MonthlySummary,
+    onOpen: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    WorkoutCard(
+        borderColor = colors.secondary,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            colors.secondary.copy(alpha = 0.14f),
+                            colors.surfaceContainerHigh,
+                        )
+                    )
+                )
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = MonthlySummaryText.homeCardTitle(summary.month),
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.secondary,
+            )
+            Text(
+                text = MonthlySummaryText.homeCardSubtitle(summary),
+                style = MaterialTheme.typography.bodyMedium.tabular(),
+                color = colors.onSurfaceVariant,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Button(
+                    onClick = onOpen,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.secondary,
+                        contentColor = colors.onSecondary,
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text("ดูสรุป", style = MaterialTheme.typography.labelLarge)
+                }
+                TextButton(
+                    onClick = onDismiss,
+                    colors = ButtonDefaults.textButtonColors(contentColor = colors.onSurfaceVariant),
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text("ปิด", style = MaterialTheme.typography.labelLarge)
                 }
             }
         }

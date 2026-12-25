@@ -1,5 +1,6 @@
 package com.chayakorn.workoutlog.ui.analytics
 
+import com.chayakorn.workoutlog.data.MeasurementType
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -29,7 +30,7 @@ import com.chayakorn.workoutlog.ui.common.ScreenHeader
 import com.chayakorn.workoutlog.ui.common.rememberReducedMotion
 import com.chayakorn.workoutlog.ui.theme.Dimens
 
-/** แท็บ Analytics แบบ Dashboard: ช่วงเวลา + แถวสรุป + แท็บย่อย ความแข็งแรง / Volume / กล้ามเนื้อ / น้ำหนักตัว / แคลอรี */
+/** แท็บ Analytics แบบ Dashboard: ช่วงเวลา + แถวสรุป + แท็บย่อย ความแข็งแรง / Volume / กล้ามเนื้อ / ร่างกาย / แคลอรี */
 @Composable
 fun AnalyticsScreen(
     requestedTab: AnalyticsTab? = null,
@@ -45,6 +46,8 @@ fun AnalyticsScreen(
     var showStrengthTable by rememberSaveable { mutableStateOf(false) }
     var selectedWeek by rememberSaveable(state.range) { mutableStateOf<Int?>(null) }
     var showVolumeTable by rememberSaveable { mutableStateOf(false) }
+    // null = น้ำหนัก
+    var selectedMeasurement by rememberSaveable { mutableStateOf<MeasurementType?>(null) }
     var selectedWeightPoint by rememberSaveable { mutableStateOf<Int?>(null) }
     var selectedEnergyDay by rememberSaveable(state.energyWeekStartMillis) { mutableStateOf<Int?>(null) }
     var selectedCardioWeek by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -52,6 +55,8 @@ fun AnalyticsScreen(
     LaunchedEffect(requestedTab) {
         if (requestedTab != null) {
             selectedTab = requestedTab
+            // การ์ดน้ำหนักบน Home ต้องพามาที่น้ำหนัก ไม่ใช่สัดส่วนที่ดูค้างไว้
+            if (requestedTab == AnalyticsTab.BODY_WEIGHT) selectedMeasurement = null
             onConsumeRequestedTab()
         }
     }
@@ -123,6 +128,8 @@ fun AnalyticsScreen(
                             showTable = showStrengthTable,
                             onToggleTable = { showStrengthTable = !showStrengthTable },
                             onSelectExercise = viewModel::selectExercise,
+                            onSaveExerciseGoal = viewModel::saveExerciseGoal,
+                            onDeleteExerciseGoal = viewModel::deleteExerciseGoal,
                         )
                         AnalyticsTab.VOLUME -> WeeklyVolumeTabContent(
                             state = state,
@@ -137,12 +144,16 @@ fun AnalyticsScreen(
                         )
                         AnalyticsTab.BODY_WEIGHT -> BodyWeightTabContent(
                             state = state,
+                            selectedMeasurementType = selectedMeasurement,
+                            onSelectMeasurementType = { selectedMeasurement = it },
                             selectedPoint = selectedWeightPoint,
                             onSelectPoint = { selectedWeightPoint = it },
                             onSelectRange = viewModel::selectBodyWeightRange,
                             onSaveWeight = viewModel::saveBodyWeight,
                             onDeleteWeight = viewModel::deleteBodyWeight,
                             onSetGoal = viewModel::setGoalWeight,
+                            onSaveMeasurement = viewModel::saveMeasurement,
+                            onDeleteMeasurement = viewModel::deleteMeasurement,
                         )
                         AnalyticsTab.ENERGY -> EnergyTabContent(
                             state = state,

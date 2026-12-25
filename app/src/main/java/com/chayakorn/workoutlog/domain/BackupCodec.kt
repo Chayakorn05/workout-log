@@ -1,11 +1,14 @@
 package com.chayakorn.workoutlog.domain
 
 import com.chayakorn.workoutlog.data.AppPrefs
+import com.chayakorn.workoutlog.data.BodyMeasurement
 import com.chayakorn.workoutlog.data.BodyWeightLog
 import com.chayakorn.workoutlog.data.CardioIntensity
 import com.chayakorn.workoutlog.data.CardioLog
 import com.chayakorn.workoutlog.data.CardioType
 import com.chayakorn.workoutlog.data.Exercise
+import com.chayakorn.workoutlog.data.ExerciseGoal
+import com.chayakorn.workoutlog.data.MeasurementType
 import com.chayakorn.workoutlog.data.MuscleGroup
 import com.chayakorn.workoutlog.data.Routine
 import com.chayakorn.workoutlog.data.RoutineExercise
@@ -56,6 +59,10 @@ data class BackupData(
     val settings: BackupSettings? = null,
     /** null = ไฟล์จากเวอร์ชันเก่าที่ไม่มีส่วนนี้ ตอนกู้คืนต้องคงคาร์ดิโอเดิมในเครื่องไว้ */
     val cardioLogs: List<CardioLog>? = null,
+    /** null = ไฟล์จากเวอร์ชันเก่าที่ไม่มีส่วนนี้ ตอนกู้คืนให้จับคู่เป้าเดิมตามชื่อท่า */
+    val exerciseGoals: List<ExerciseGoal>? = null,
+    /** null = ไฟล์จากเวอร์ชันเก่าที่ไม่มีส่วนนี้ ตอนกู้คืนต้องคงสัดส่วนเดิมในเครื่องไว้ */
+    val bodyMeasurements: List<BodyMeasurement>? = null,
 ) {
     companion object {
         const val CURRENT_VERSION = 1
@@ -158,6 +165,26 @@ object BackupCodec {
                         w.nullableIntField("machineKcal", c.machineKcal)
                         w.field("note", c.note)
                         w.field("loggedAt", c.loggedAt)
+                    }
+                }
+            }
+            data.exerciseGoals?.let { goals ->
+                w.arrayField("exerciseGoals", goals) { g ->
+                    w.obj {
+                        w.field("exerciseId", g.exerciseId)
+                        w.field("weightKg", g.weightKg)
+                        w.field("reps", g.reps)
+                        w.field("createdAt", g.createdAt)
+                    }
+                }
+            }
+            data.bodyMeasurements?.let { measurements ->
+                w.arrayField("bodyMeasurements", measurements) { m ->
+                    w.obj {
+                        w.field("type", m.type.name)
+                        w.field("epochDay", m.epochDay)
+                        w.field("valueCm", m.valueCm)
+                        w.field("loggedAt", m.loggedAt)
                     }
                 }
             }
@@ -377,6 +404,42 @@ object BackupCodec {
                 )
             }
 
+            val exerciseGoals = root.optArray("exerciseGoals")?.mapIndexed { i, item ->
+                val o = item.asObj("exerciseGoals[$i]")
+                val exerciseId = o.reqLong("exerciseId")
+                val weightKg = o.reqDouble("weightKg")
+                val reps = o.reqInt("reps")
+                val createdAt = o.reqLong("createdAt")
+                requireRule(exerciseId > 0) { "รหัสท่าของ exerciseGoals[$i] ไม่ถูกต้อง" }
+                requireRule(weightKg.isFinite() && weightKg > 0.0 && weightKg <= ExerciseGoals.MAX_WEIGHT_KG) { "น้ำหนักเป้าหมายของ exerciseGoals[$i] ไม่ถูกต้อง" }
+                requireRule(reps in 1..ExerciseGoals.MAX_REPS) { "จำนวนครั้งของ exerciseGoals[$i] ไม่ถูกต้อง" }
+                requireRule(createdAt >= 0) { "เวลาสร้างของ exerciseGoals[$i] ไม่ถูกต้อง" }
+                ExerciseGoal(
+                    exerciseId = exerciseId,
+                    weightKg = weightKg,
+                    reps = reps,
+                    createdAt = createdAt,
+                )
+            }
+
+            val bodyMeasurements = root.optArray("bodyMeasurements")?.mapIndexed { i, item ->
+                val o = item.asObj("bodyMeasurements[$i]")
+                val type = parseMeasurementType(o.reqString("type"), "bodyMeasurements[$i].type")
+                val epochDay = o.reqLong("epochDay")
+                val valueCm = o.reqDouble("valueCm")
+                val loggedAt = o.reqLong("loggedAt")
+                requireRule(valueCm.isFinite() && valueCm in 10.0..300.0) {
+                    "ค่าสัดส่วนของ bodyMeasurements[$i] ไม่ถูกต้อง"
+                }
+                requireRule(loggedAt >= 0) { "เวลาบันทึกของ bodyMeasurements[$i] ไม่ถูกต้อง" }
+                BodyMeasurement(
+                    type = type,
+                    epochDay = epochDay,
+                    valueCm = valueCm,
+                    loggedAt = loggedAt,
+                )
+            }
+
             val settings = root["settings"]?.asObj("settings")?.let { o ->
                 val goalWeightKg = o.optDouble("goalWeightKg")
                 requireRule(
@@ -442,6 +505,21 @@ object BackupCodec {
                     "พบรหัสคาร์ดิโอซ้ำกันในไฟล์สำรอง"
                 }
             }
+            if (exerciseGoals != null) {
+                requireRule(exerciseGoals.map { it.exerciseId }.toSet().size == exerciseGoals.size) {
+                    "พบเป้าน้ำหนักซ้ำกันในไฟล์สำรอง"
+                }
+                exerciseGoals.forEach { g ->
+                    requireRule(g.exerciseId in exerciseIds) {
+                        "พบเป้าน้ำหนัก (exerciseId=${g.exerciseId}) ที่อ้างอิงท่าที่ไม่มีอยู่จริง"
+                    }
+                }
+            }
+            if (bodyMeasurements != null) {
+                requireRule(bodyMeasurements.map { it.type to it.epochDay }.toSet().size == bodyMeasurements.size) {
+                    "พบวันที่บันทึกสัดส่วนประเภทเดียวกันซ้ำกันในไฟล์สำรอง"
+                }
+            }
 
             // ตรวจความเชื่อมโยง Foreign Key ข้ามตาราง
             routineExercises.forEach { re ->
@@ -473,6 +551,8 @@ object BackupCodec {
                 bodyWeights = bodyWeights,
                 settings = settings,
                 cardioLogs = cardioLogs,
+                exerciseGoals = exerciseGoals,
+                bodyMeasurements = bodyMeasurements,
             ) to null
         } catch (e: BackupParseException) {
             null to e.message
@@ -507,6 +587,12 @@ object BackupCodec {
 
     private fun parseCardioIntensity(raw: String): CardioIntensity =
         runCatching { CardioIntensity.valueOf(raw) }.getOrDefault(CardioIntensity.MODERATE)
+
+    private fun parseMeasurementType(raw: String, field: String): MeasurementType = try {
+        MeasurementType.valueOf(raw)
+    } catch (_: IllegalArgumentException) {
+        throw BackupParseException("ไม่รู้จักประเภทสัดส่วน \"$raw\" ที่ $field")
+    }
 
     private inline fun requireRule(condition: Boolean, message: () -> String) {
         if (!condition) throw BackupParseException(message())

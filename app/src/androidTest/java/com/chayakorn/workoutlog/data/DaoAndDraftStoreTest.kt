@@ -640,4 +640,53 @@ class DaoAndDraftStoreTest {
         val counts = sDao.observeWorkingSetCounts().first().associate { it.sessionId to it.workingSets }
         assertEquals(mapOf(s1 to 2), counts)
     }
+
+    @Test
+    fun exerciseGoalDao_and_bodyMeasurementDao_basicOperations() = runBlocking {
+        val exId = db.exerciseDao().insert(exercise("Bench Press"))
+        val goalDao = db.exerciseGoalDao()
+        val goal = ExerciseGoal(exerciseId = exId, weightKg = 100.0, reps = 8, createdAt = 1_000L)
+        goalDao.upsert(goal)
+        assertEquals(goal, goalDao.observe(exId).first())
+        assertEquals(listOf(goal), goalDao.getAll())
+        goalDao.delete(exId)
+        assertNull(goalDao.observe(exId).first())
+
+        val mDao = db.bodyMeasurementDao()
+        mDao.upsert(BodyMeasurement(type = MeasurementType.WAIST, epochDay = 20_000L, valueCm = 80.0, loggedAt = 1_000L))
+        mDao.upsert(BodyMeasurement(type = MeasurementType.WAIST, epochDay = 20_000L, valueCm = 79.5, loggedAt = 2_000L))
+        mDao.upsert(BodyMeasurement(type = MeasurementType.CHEST, epochDay = 19_999L, valueCm = 98.0, loggedAt = 1_500L))
+        val all = mDao.observeAll().first()
+        assertEquals(2, all.size)
+        assertEquals(19_999L, all[0].epochDay)
+        assertEquals(79.5, all[1].valueCm, 0.0)
+        mDao.deleteByDay(MeasurementType.WAIST, 20_000L)
+        assertEquals(1, mDao.getAll().size)
+    }
+
+    @Test
+    fun restore_oldFileKeepsGoalsByNameAndMeasurements_newFileReplacesThem() = runBlocking {
+        val exId = db.exerciseDao().insert(exercise("Bench Press"))
+        val goneId = db.exerciseDao().insert(exercise("Gone"))
+        db.exerciseGoalDao().upsert(ExerciseGoal(exId, 100.0, 8, 1_000L))
+        db.exerciseGoalDao().upsert(ExerciseGoal(goneId, 50.0, 8, 1_000L))
+        db.bodyMeasurementDao().upsert(BodyMeasurement(type = MeasurementType.WAIST, epochDay = 20_000L, valueCm = 80.0))
+        val full = BackupManager.export(db, "test")
+        assertEquals(2, full.exerciseGoals!!.size)
+        assertEquals(1, full.bodyMeasurements!!.size)
+
+        // ไฟล์เก่า: id ของท่าเปลี่ยน ชื่อต่างแค่ตัวพิมพ์ และไม่มีท่า Gone
+        val old = full.copy(
+            exercises = listOf(exercise("bench press").copy(id = 77)),
+            exerciseGoals = null,
+            bodyMeasurements = null,
+        )
+        BackupManager.restore(db, old)
+        assertEquals(listOf(ExerciseGoal(77, 100.0, 8, 1_000L)), db.exerciseGoalDao().getAll())
+        assertEquals(1, db.bodyMeasurementDao().getAll().size)
+
+        BackupManager.restore(db, full.copy(bodyMeasurements = emptyList()))
+        assertEquals(full.exerciseGoals, db.exerciseGoalDao().getAll())
+        assertEquals(0, db.bodyMeasurementDao().getAll().size)
+    }
 }

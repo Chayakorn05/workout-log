@@ -68,6 +68,7 @@ import com.chayakorn.workoutlog.data.Exercise
 import com.chayakorn.workoutlog.data.MuscleGroup
 import com.chayakorn.workoutlog.domain.ExerciseLibraryStat
 import com.chayakorn.workoutlog.domain.Format
+import com.chayakorn.workoutlog.ui.analytics.ExerciseGoalCard
 import com.chayakorn.workoutlog.ui.common.ConfirmDialog
 import com.chayakorn.workoutlog.ui.common.MuscleGroupFilterRow
 import com.chayakorn.workoutlog.ui.common.NumberField
@@ -330,6 +331,14 @@ fun ExerciseLibraryScreen(
                     detailExerciseId = null
                     onOpenExercise(ex.id)
                 },
+                goalContent = {
+                    ExerciseGoalCard(
+                        progress = detail?.goalProgress,
+                        onSave = { weightKg, reps -> viewModel.saveGoal(ex.id, weightKg, reps) },
+                        onDelete = { viewModel.deleteGoal(ex.id) },
+                    )
+                },
+                goalWeightKg = detail?.goalProgress?.goal?.weightKg,
                 onDismiss = { detailExerciseId = null },
             )
         }

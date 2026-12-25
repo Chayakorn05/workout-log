@@ -200,3 +200,31 @@ data class CardioLog(
     val note: String = "",
     val loggedAt: Long = System.currentTimeMillis(),
 )
+
+/** เป้าน้ำหนักและจำนวนครั้งต่อท่า (1 ท่ามีได้ 1 เป้า) */
+@Entity(
+    tableName = "exercise_goals",
+    foreignKeys = [
+        ForeignKey(Exercise::class, ["id"], ["exerciseId"], onDelete = ForeignKey.CASCADE),
+    ],
+)
+data class ExerciseGoal(
+    @PrimaryKey val exerciseId: Long,
+    val weightKg: Double,
+    val reps: Int,
+    val createdAt: Long = System.currentTimeMillis(),
+)
+
+/** บันทึกสัดส่วนร่างกาย (1 ประเภทต่อ 1 วัน ตามดัชนี unique บน (type, epochDay)) */
+@Entity(
+    tableName = "body_measurements",
+    indices = [Index(value = ["type", "epochDay"], unique = true)],
+)
+data class BodyMeasurement(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val type: MeasurementType,
+    /** วันที่ตาม LocalDate.toEpochDay() ของเขตเวลาเครื่อง */
+    val epochDay: Long,
+    val valueCm: Double,
+    val loggedAt: Long = System.currentTimeMillis(),
+)

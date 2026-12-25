@@ -27,6 +27,8 @@ import com.chayakorn.workoutlog.domain.DeloadAdvisor
 import com.chayakorn.workoutlog.domain.Energy
 import com.chayakorn.workoutlog.domain.HomeStats
 import com.chayakorn.workoutlog.domain.LatestPr
+import com.chayakorn.workoutlog.domain.MonthlySummaries
+import com.chayakorn.workoutlog.domain.MonthlySummary
 import com.chayakorn.workoutlog.domain.MovingAveragePoint
 import com.chayakorn.workoutlog.domain.ProgressionAlert
 import com.chayakorn.workoutlog.domain.ProgressionAlerts
@@ -54,6 +56,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
 import kotlin.math.roundToInt
 
@@ -103,6 +106,7 @@ data class HomeUiState(
     val sex: Sex? = null,
     val backupReminder: BackupReminderInfo? = null,
     val backupMessage: String? = null,
+    val monthlySummaryCard: MonthlySummary? = null,
 ) {
     /** เปิดใช้งานรอบสลับเมื่อมีตารางในรอบอย่างน้อย 2 ตาราง */
     val isRotationActive: Boolean get() = rotation.size >= 2
@@ -491,23 +495,52 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     private val backupReminder = combine(
         finishedSessions,
-        cardioLogs,
-        bodyWeightLogs,
+        combine(cardioLogs, bodyWeightLogs, db.bodyMeasurementDao().observeAll()) { cardios, weights, measurements ->
+            cardios.map { it.loggedAt } + weights.map { it.loggedAt } + measurements.map { it.loggedAt }
+        },
         backupPrefsBundle,
         todayMillis,
-    ) { sessions, cardios, weights, bp, now ->
+    ) { sessions, otherLoggedAt, bp, now ->
         BackupReminder.evaluate(
             lastBackupAt = bp.lastBackupAt,
             autoFailed = bp.autoFailed,
             sessionEndedAt = sessions.mapNotNull { it.endedAt },
-            otherLoggedAt = cardios.map { it.loggedAt } + weights.map { it.loggedAt },
+            otherLoggedAt = otherLoggedAt,
             snoozeUntilEpochDay = bp.snoozeUntilEpochDay,
             nowMillis = now,
             zone = ZoneId.systemDefault(),
         )
     }
 
-    private val backupBundle = combine(backupReminder, backupMessageFlow, ::Pair)
+    private val monthlySummaryCard = combine(
+        finishedSessions,
+        cardioLogs,
+        allFinishedWorkingSets,
+        prefs.observeMonthlySummarySeenMonth(),
+        todayMillis,
+    ) { sessions, cardios, workingSets, seenMonth, now ->
+        val zone = ZoneId.systemDefault()
+        val cardMonth = MonthlySummaries.homeCardMonth(
+            nowMillis = now,
+            seenMonth = seenMonth,
+            finishedSessions = sessions,
+            cardioLogs = cardios,
+            zone = zone,
+        ) ?: return@combine null
+        // คำนวณ MonthlySummaries.build เฉพาะตอนที่ต้องแสดงการ์ด
+        MonthlySummaries.build(
+            month = cardMonth,
+            workingSets = workingSets,
+            finishedSessions = sessions,
+            cardioLogs = cardios,
+            goals = emptyList(),
+            exerciseNames = emptyMap(),
+            nowMillis = now,
+            zone = zone,
+        )
+    }
+
+    private val backupBundle = combine(backupReminder, backupMessageFlow, monthlySummaryCard, ::Triple)
 
     val uiState: StateFlow<HomeUiState> = combine(
         routineSummaryBundle,
@@ -515,7 +548,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         extrasBundle,
         secondaryHomeBundle,
         backupBundle,
-    ) { routineBundle, weekBundle, extras, secondary, (reminder, backupMsg) ->
+    ) { routineBundle, weekBundle, extras, secondary, (reminder, backupMsg, monthlyCard) ->
         val sel = routineBundle.selection
         val bw = secondary.bodyWeight
         val deload = secondary.deload
@@ -560,6 +593,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             sex = energy.sex,
             backupReminder = reminder,
             backupMessage = backupMsg,
+            monthlySummaryCard = monthlyCard,
         )
     }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
@@ -681,6 +715,11 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             }
             backupMessageFlow.value = resultMessage
         }
+    }
+
+    /** ปิดการ์ดสรุปรายเดือนบนหน้า Home */
+    fun dismissMonthlySummary(month: YearMonth) {
+        prefs.monthlySummarySeenMonth = month.toString()
     }
 
     fun clearBackupMessage() {

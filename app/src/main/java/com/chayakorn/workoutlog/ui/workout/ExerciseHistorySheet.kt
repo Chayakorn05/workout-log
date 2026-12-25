@@ -64,6 +64,8 @@ fun ExerciseHistorySheet(
     subtitle: String = "ประวัติและสถิติ (ไม่รวมรอบนี้)",
     trends: Map<ExerciseMetric, List<TrendPoint>>? = null,
     onEdit: (() -> Unit)? = null,
+    goalContent: (@Composable () -> Unit)? = null,
+    goalWeightKg: Double? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -117,6 +119,7 @@ fun ExerciseHistorySheet(
                         }
                     }
                     history.recent.isEmpty() -> {
+                        goalContent?.invoke()
                         Text(
                             text = "ยังไม่มีประวัติของท่านี้",
                             style = MaterialTheme.typography.bodyMedium,
@@ -125,6 +128,7 @@ fun ExerciseHistorySheet(
                         )
                     }
                     else -> {
+                        goalContent?.invoke()
                         HistoryRecordRow(records = history.records)
 
                         if (trends != null) {
@@ -145,6 +149,7 @@ fun ExerciseHistorySheet(
                                     onSelectPoint = { selectedIndex = it },
                                     chartHeight = 160.dp,
                                     emptyMessage = "ยังไม่มีข้อมูลกราฟของท่านี้",
+                                    goalValue = goalWeightKg,
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                                 )
                             }

@@ -538,4 +538,54 @@ class MigrationTest {
         assertEquals(1, cardioDao.getAll().size)
         room.close()
     }
+
+    @Test
+    fun migrate10To11_addsExerciseGoalsAndBodyMeasurementsAndKeepsData() {
+        helper.createDatabase(dbName, 10).apply {
+            execSQL("INSERT INTO routines (id, name, description, isActive, createdAt, rotationOrder) VALUES (1, 'Full Body', '', 1, 100, NULL)")
+            execSQL(
+                "INSERT INTO exercises (id, name, targetMuscle, primaryGroup, secondaryGroup, equipment, " +
+                    "defaultIncrementKg, defaultRestSeconds, formNotes, isArchived) " +
+                    "VALUES (1, 'RDL', 'Hamstrings', 'HAMSTRINGS', 'GLUTES', 'Barbell', 5.0, 150, '', 0)"
+            )
+            execSQL("INSERT INTO workout_sessions (id, routineId, startedAt, endedAt, notes, isDeload) VALUES (1, 1, 1000, 2000, 'ok', 0)")
+            execSQL(
+                "INSERT INTO set_logs (id, sessionId, exerciseId, setOrder, isWarmup, weightKg, reps, rir, note, loggedAt) " +
+                    "VALUES (1, 1, 1, 1, 0, 80.0, 8, 2.0, '', 1500)"
+            )
+            close()
+        }
+
+        val db = helper.runMigrationsAndValidate(
+            dbName,
+            11,
+            true,
+            AppDatabase.MIGRATION_4_5,
+            AppDatabase.MIGRATION_5_6,
+        )
+        db.query("SELECT weightKg, reps FROM set_logs WHERE id = 1").use {
+            assertTrue(it.moveToFirst())
+            assertEquals(80.0, it.getDouble(0), 0.0)
+            assertEquals(8, it.getInt(1))
+        }
+
+        // ทดสอบเขียนตารางใหม่ exercise_goals และ body_measurements
+        db.execSQL("INSERT INTO exercise_goals (exerciseId, weightKg, reps, createdAt) VALUES (1, 100.0, 8, 5000)")
+        db.query("SELECT exerciseId, weightKg, reps FROM exercise_goals").use {
+            assertTrue(it.moveToFirst())
+            assertEquals(1L, it.getLong(0))
+            assertEquals(100.0, it.getDouble(1), 0.0)
+            assertEquals(8, it.getInt(2))
+        }
+
+        db.execSQL("INSERT INTO body_measurements (type, epochDay, valueCm, loggedAt) VALUES ('WAIST', 20000, 80.5, 5000)")
+        var duplicateRejected = false
+        try {
+            db.execSQL("INSERT INTO body_measurements (type, epochDay, valueCm, loggedAt) VALUES ('WAIST', 20000, 81.0, 6000)")
+        } catch (_: SQLiteConstraintException) {
+            duplicateRejected = true
+        }
+        assertTrue(duplicateRejected)
+        db.close()
+    }
 }

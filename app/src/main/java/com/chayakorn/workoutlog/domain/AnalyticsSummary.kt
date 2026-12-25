@@ -114,7 +114,7 @@ data class AnalyticsSummary(
          * นับจำนวน PR ในช่วง [windowStart, windowEnd) (ถ้า [windowStart] เป็น null นับทั้งหมดก่อน [windowEnd]):
          * ใช้กติกาเดียวกับ [PrTracker] และ [HomeStats.latestPr] โดยนับสูงสุด 1 PR ต่อท่าต่อ 1 รอบการซ้อม
          */
-        private fun countPrEvents(
+        internal fun countPrEvents(
             working: List<WorkingSetRecordRow>,
             windowStart: Long?,
             windowEnd: Long,

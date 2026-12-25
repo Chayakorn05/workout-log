@@ -164,4 +164,39 @@ class ChartDescriptionsTest {
             ChartDescriptions.cardioWeeklyMinutes(weeks, goalMinutes = 150),
         )
     }
+
+    @Test fun `exerciseTrend appends goal only for WEIGHT metric`() {
+        val points = listOf(
+            TrendPoint(1_000L, 50.0, null, 3),
+            TrendPoint(2_000L, 62.5, null, 3),
+        )
+        assertEquals(
+            "กราฟแนวโน้ม น้ำหนัก 2 รอบ เริ่ม 50 ล่าสุด 62.5 กิโลกรัม ต่ำสุด 50 สูงสุด 62.5 เป้า 70 กิโลกรัม",
+            ChartDescriptions.exerciseTrend(ExerciseMetric.WEIGHT, points, goalWeightKg = 70.0),
+        )
+        assertEquals(
+            "กราฟแนวโน้ม e1RM 2 รอบ เริ่ม 50 ล่าสุด 62.5 กิโลกรัม ต่ำสุด 50 สูงสุด 62.5",
+            ChartDescriptions.exerciseTrend(ExerciseMetric.E1RM, points, goalWeightKg = 70.0),
+        )
+    }
+
+    @Test fun `measurementTrend formats empty, single, and multi-day series`() {
+        assertEquals("", ChartDescriptions.measurementTrend("รอบเอว", emptyList()))
+
+        val single = listOf(TrendPoint(1_000L, 83.5, null, 1))
+        assertEquals(
+            "กราฟแนวโน้มรอบเอว 1 วัน ค่า 83.5 เซนติเมตร",
+            ChartDescriptions.measurementTrend("รอบเอว", single),
+        )
+
+        val multi = listOf(
+            TrendPoint(1_000L, 86.0, null, 1),
+            TrendPoint(2_000L, 82.5, null, 1),
+            TrendPoint(3_000L, 83.5, null, 1),
+        )
+        assertEquals(
+            "กราฟแนวโน้มรอบเอว 3 วัน เริ่ม 86 ล่าสุด 83.5 เซนติเมตร ต่ำสุด 82.5 สูงสุด 86",
+            ChartDescriptions.measurementTrend("รอบเอว", multi),
+        )
+    }
 }

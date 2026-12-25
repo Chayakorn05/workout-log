@@ -46,6 +46,8 @@ import com.chayakorn.workoutlog.ui.history.HistoryScreen
 import com.chayakorn.workoutlog.ui.history.SessionDetailScreen
 import com.chayakorn.workoutlog.ui.history.SessionDetailViewModel
 import com.chayakorn.workoutlog.ui.home.HomeScreen
+import com.chayakorn.workoutlog.ui.monthly.MonthlySummaryScreen
+import com.chayakorn.workoutlog.ui.monthly.MonthlySummaryViewModel
 import com.chayakorn.workoutlog.ui.routines.RoutineEditorScreen
 import com.chayakorn.workoutlog.ui.routines.RoutineEditorViewModel
 import com.chayakorn.workoutlog.ui.routines.RoutinesScreen
@@ -54,6 +56,7 @@ import com.chayakorn.workoutlog.ui.summary.SummaryViewModel
 import com.chayakorn.workoutlog.ui.workout.ActiveWorkoutScreen
 import com.chayakorn.workoutlog.ui.workout.ActiveWorkoutViewModel
 import kotlinx.coroutines.flow.first
+import java.time.YearMonth
 
 /** ชื่อเส้นทาง (route) ของทุกหน้า */
 object Routes {
@@ -69,12 +72,14 @@ object Routes {
     const val EXERCISE_LIBRARY = "exercises"
     const val EXERCISE_EDITOR = "exercise/{exerciseId}"
     const val SESSION_DETAIL = "history/{sessionId}"
+    const val MONTHLY_SUMMARY = "month/{month}"
 
     fun activeWorkout(sessionId: Long) = "workout/$sessionId"
     fun routineEditor(routineId: Long) = "routine/$routineId"
     /** exerciseId = 0 คือสร้างท่าใหม่ */
     fun exerciseEditor(exerciseId: Long = 0) = "exercise/$exerciseId"
     fun sessionDetail(sessionId: Long) = "history/$sessionId"
+    fun monthlySummary(month: YearMonth) = "month/$month"
     fun summary(sessionId: Long) = "summary/$sessionId"
 }
 
@@ -154,6 +159,9 @@ fun AppNavigation(
                         pendingAnalyticsTab = AnalyticsTab.ENERGY
                         navController.navigateToTab(Routes.ANALYTICS)
                     },
+                    onOpenMonthlySummary = { month ->
+                        navController.navigate(Routes.monthlySummary(month))
+                    },
                 )
             }
             composable(Routes.ROUTINES) {
@@ -185,7 +193,16 @@ fun AppNavigation(
                 ExerciseEditorScreen(onDone = { navController.popBackStack() })
             }
             composable(Routes.HISTORY) {
-                HistoryScreen(onOpenSession = { id -> navController.navigate(Routes.sessionDetail(id)) })
+                HistoryScreen(
+                    onOpenSession = { id -> navController.navigate(Routes.sessionDetail(id)) },
+                    onOpenMonthlySummary = { month -> navController.navigate(Routes.monthlySummary(month)) },
+                )
+            }
+            composable(
+                Routes.MONTHLY_SUMMARY,
+                arguments = listOf(navArgument(MonthlySummaryViewModel.ARG_MONTH) { type = NavType.StringType }),
+            ) {
+                MonthlySummaryScreen(onBack = { navController.popBackStack() })
             }
             composable(
                 Routes.SESSION_DETAIL,

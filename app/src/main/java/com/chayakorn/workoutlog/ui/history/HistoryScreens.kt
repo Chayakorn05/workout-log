@@ -112,9 +112,13 @@ import kotlin.math.roundToInt
 private val THAI_WEEKDAYS = listOf("จ", "อ", "พ", "พฤ", "ศ", "ส", "อา")
 
 /** แท็บ History (requirement ข้อ 3.5) รองรับมุมมองรายการและปฏิทิน */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun HistoryScreen(onOpenSession: (Long) -> Unit, viewModel: HistoryViewModel = viewModel()) {
+fun HistoryScreen(
+    onOpenSession: (Long) -> Unit,
+    onOpenMonthlySummary: (YearMonth) -> Unit = {},
+    viewModel: HistoryViewModel = viewModel(),
+) {
     val groups by viewModel.groups.collectAsStateWithLifecycle()
     val entries by viewModel.entries.collectAsStateWithLifecycle()
     val weeklyStreak by viewModel.weeklyStreak.collectAsStateWithLifecycle()
@@ -177,6 +181,7 @@ fun HistoryScreen(onOpenSession: (Long) -> Unit, viewModel: HistoryViewModel = v
                     weeklyStreak = weeklyStreak,
                     onOpenSession = onOpenSession,
                     onOpenCardio = { editingCardio = it },
+                    onOpenMonthlySummary = onOpenMonthlySummary,
                     modifier = Modifier.weight(1f),
                 )
             } else {
@@ -200,23 +205,38 @@ fun HistoryScreen(onOpenSession: (Long) -> Unit, viewModel: HistoryViewModel = v
                             val monthStrength = group.items.count { it is HistoryEntry.Strength }
                             val monthCardio = group.items.count { it is HistoryEntry.Cardio }
                             val monthSuffix = buildString {
-                                append(" · ${Format.grouped(monthStrength.toLong())} ครั้ง")
+                                append("${Format.grouped(monthStrength.toLong())} ครั้ง")
                                 if (monthCardio > 0) append(" · คาร์ดิโอ ${Format.grouped(monthCardio.toLong())}")
                             }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(top = 10.dp, bottom = 2.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 6.dp),
                             ) {
-                                Text(
-                                    ThaiDates.month(group.month),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                Text(
-                                    monthSuffix,
-                                    style = MaterialTheme.typography.bodySmall.tabular(),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                                FlowRow(
+                                    modifier = Modifier.weight(1f),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        ThaiDates.month(group.month),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        monthSuffix,
+                                        style = MaterialTheme.typography.bodySmall.tabular(),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                TextButton(
+                                    onClick = { onOpenMonthlySummary(group.month) },
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                ) {
+                                    Text("ดูสรุป", style = MaterialTheme.typography.labelLarge)
+                                }
                             }
                         }
                         items(group.items, key = { it.listKey() }) { entry ->
@@ -257,6 +277,7 @@ private fun HistoryCalendarContent(
     weeklyStreak: Int,
     onOpenSession: (Long) -> Unit,
     onOpenCardio: (HistoryEntry.Cardio) -> Unit,
+    onOpenMonthlySummary: (YearMonth) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val zone = remember { ZoneId.systemDefault() }
@@ -391,6 +412,21 @@ private fun HistoryCalendarContent(
             }
         }
 
+        val hasInMonth = strengthCountsByDay.keys.any { YearMonth.from(it) == displayedMonth } ||
+            hasCardioInMonth
+        if (hasInMonth) {
+            item(key = "calendar_monthly_summary") {
+                OutlinedButton(
+                    onClick = { onOpenMonthlySummary(displayedMonth) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp),
+                ) {
+                    Text("ดูสรุปเดือนนี้", style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+
         val dayItems = selectedDate?.let { entriesByDate[it].orEmpty() }.orEmpty()
         if (selectedDate != null && dayItems.isNotEmpty()) {
             item {
@@ -410,8 +446,6 @@ private fun HistoryCalendarContent(
             }
         } else {
             item {
-                val hasInMonth = strengthCountsByDay.keys.any { YearMonth.from(it) == displayedMonth } ||
-                    hasCardioInMonth
                 Text(
                     if (hasInMonth) "แตะวันที่มีวงกลมเพื่อดูรายการซ้อมของวันนั้น"
                     else "ยังไม่มีประวัติการซ้อมในเดือนนี้",

@@ -21,4 +21,10 @@ class Converters {
 
     @TypeConverter
     fun stringToCardioIntensity(value: String?): CardioIntensity? = value?.let { CardioIntensity.valueOf(it) }
+
+    @TypeConverter
+    fun measurementTypeToString(type: MeasurementType?): String? = type?.name
+
+    @TypeConverter
+    fun stringToMeasurementType(value: String?): MeasurementType? = value?.let { MeasurementType.valueOf(it) }
 }

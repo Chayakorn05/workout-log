@@ -90,12 +90,17 @@ fun TrendLineChart(
     contentDescription: String = "",
     color: Color = ChartSeriesColor,
     invertY: Boolean = false,
+    goalValue: Double? = null,
 ) {
     if (points.isEmpty()) return
     val colors = MaterialTheme.colorScheme
     val labelStyle = MaterialTheme.typography.bodySmall.copy(color = colors.onSurfaceVariant)
     val measurer = rememberTextMeasurer()
-    val scale = ChartScale.nice(points.minOf { it.value }, points.maxOf { it.value })
+    val minVal = if (goalValue != null) minOf(points.minOf { it.value }, goalValue) else points.minOf { it.value }
+    val maxVal = if (goalValue != null) maxOf(points.maxOf { it.value }, goalValue) else points.maxOf { it.value }
+    val scale = ChartScale.nice(minVal, maxVal)
+    val goalColor = colors.secondary.copy(alpha = 0.85f)
+    val goalStyle = MaterialTheme.typography.labelSmall.tabular().copy(color = goalColor)
     val tMin = points.first().sessionStartedAt
     val tMax = points.last().sessionStartedAt
     val surface = colors.surfaceContainerHigh
@@ -153,6 +158,33 @@ fun TrendLineChart(
         if (points.size > 1) {
             val last = measurer.measure(formatShortDate(tMax), labelStyle)
             drawText(last, topLeft = Offset(left + plotW - last.size.width, size.height - last.size.height))
+        }
+
+        // เส้นประเป้าหมาย (ถ้ามี) + ป้ายกำกับ
+        if (goalValue != null) {
+            val gy = y(goalValue)
+            drawLine(
+                color = goalColor,
+                start = Offset(left, gy),
+                end = Offset(left + plotW, gy),
+                strokeWidth = 1.5.dp.toPx(),
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f)),
+            )
+            val goalLayout = measurer.measure("เป้า ${formatTick(goalValue)}", goalStyle)
+            val labelY = if (gy - goalLayout.size.height - 4.dp.toPx() >= top) {
+                gy - goalLayout.size.height - 3.dp.toPx()
+            } else {
+                gy + 3.dp.toPx()
+            }
+            // วางป้ายฝั่งที่เส้นข้อมูลอยู่ห่างจากเส้นเป้ามากกว่า ป้ายจะได้ไม่ทับกราฟ
+            val labelOnLeft = points.size > 1 &&
+                abs(y(points.first().value) - gy) > abs(y(points.last().value) - gy)
+            val labelX = if (labelOnLeft) {
+                left + 2.dp.toPx()
+            } else {
+                left + plotW - goalLayout.size.width - 2.dp.toPx()
+            }
+            drawText(goalLayout, topLeft = Offset(labelX, labelY))
         }
 
         // ไล่เฉดจางๆ ใต้เส้นกราฟ (alpha <= 0.25) และเส้นข้อมูล

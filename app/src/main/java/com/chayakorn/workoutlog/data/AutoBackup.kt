@@ -115,7 +115,13 @@ object AutoBackup {
             prefs.autoBackupFailed = true
             return@withLock Result.failure(e)
         }
-        if (exported.sessions.isEmpty() && exported.cardioLogs.orEmpty().isEmpty() && exported.bodyWeights.isEmpty()) {
+        if (
+            exported.sessions.isEmpty() &&
+            exported.cardioLogs.orEmpty().isEmpty() &&
+            exported.bodyWeights.isEmpty() &&
+            exported.bodyMeasurements.orEmpty().isEmpty() &&
+            exported.exerciseGoals.orEmpty().isEmpty()
+        ) {
             return@withLock Result.success(null)
         }
 

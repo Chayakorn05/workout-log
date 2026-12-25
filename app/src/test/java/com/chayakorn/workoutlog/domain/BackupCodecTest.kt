@@ -1,10 +1,13 @@
 package com.chayakorn.workoutlog.domain
 
+import com.chayakorn.workoutlog.data.BodyMeasurement
 import com.chayakorn.workoutlog.data.BodyWeightLog
 import com.chayakorn.workoutlog.data.CardioIntensity
 import com.chayakorn.workoutlog.data.CardioLog
 import com.chayakorn.workoutlog.data.CardioType
 import com.chayakorn.workoutlog.data.Exercise
+import com.chayakorn.workoutlog.data.ExerciseGoal
+import com.chayakorn.workoutlog.data.MeasurementType
 import com.chayakorn.workoutlog.data.MuscleGroup
 import com.chayakorn.workoutlog.data.Routine
 import com.chayakorn.workoutlog.data.RoutineExercise
@@ -480,5 +483,87 @@ class BackupCodecTest {
         assertNull(sanitized!!.settings!!.weeklyCardioGoalMinutes)
         assertEquals(BackupProfile(null, null, null), sanitized.settings!!.profile)
         assertEquals(outOfRange.setLogs, sanitized.setLogs)
+    }
+
+    @Test
+    fun `round-trips exerciseGoals and bodyMeasurements and legacy json decodes to null`() {
+        val legacyJson = BackupCodec.encode(sampleBackup())
+        assertTrue(!legacyJson.contains("\"exerciseGoals\""))
+        assertTrue(!legacyJson.contains("\"bodyMeasurements\""))
+        val (legacyDecoded, legacyErr) = BackupCodec.decode(legacyJson)
+        assertNull(legacyErr)
+        assertNull(legacyDecoded!!.exerciseGoals)
+        assertNull(legacyDecoded.bodyMeasurements)
+
+        val full = sampleBackup().copy(
+            exerciseGoals = listOf(
+                ExerciseGoal(exerciseId = 1L, weightKg = 100.0, reps = 8, createdAt = 1_000L),
+            ),
+            bodyMeasurements = listOf(
+                BodyMeasurement(type = MeasurementType.WAIST, epochDay = 20_000L, valueCm = 80.5, loggedAt = 2_000L),
+                BodyMeasurement(type = MeasurementType.CHEST, epochDay = 20_000L, valueCm = 98.0, loggedAt = 2_000L),
+            ),
+        )
+        val (decoded, err) = BackupCodec.decode(BackupCodec.encode(full))
+        assertNull(err)
+        assertEquals(full, decoded)
+    }
+
+    @Test
+    fun `rejects invalid exerciseGoals and bodyMeasurements`() {
+        // exerciseGoal: unknown exerciseId, duplicate exerciseId, non-positive weight, bad reps
+        val unknownGoalEx = sampleBackup().copy(
+            exerciseGoals = listOf(ExerciseGoal(exerciseId = 999L, weightKg = 80.0, reps = 8, createdAt = 1L)),
+        )
+        assertNull(BackupCodec.decode(BackupCodec.encode(unknownGoalEx)).first)
+
+        val dupGoal = sampleBackup().copy(
+            exerciseGoals = listOf(
+                ExerciseGoal(exerciseId = 1L, weightKg = 80.0, reps = 8, createdAt = 1L),
+                ExerciseGoal(exerciseId = 1L, weightKg = 90.0, reps = 5, createdAt = 2L),
+            ),
+        )
+        assertNull(BackupCodec.decode(BackupCodec.encode(dupGoal)).first)
+
+        val badGoalWeight = sampleBackup().copy(
+            exerciseGoals = listOf(ExerciseGoal(exerciseId = 1L, weightKg = 0.0, reps = 8, createdAt = 1L)),
+        )
+        assertNull(BackupCodec.decode(BackupCodec.encode(badGoalWeight)).first)
+
+        val badGoalReps = sampleBackup().copy(
+            exerciseGoals = listOf(ExerciseGoal(exerciseId = 1L, weightKg = 80.0, reps = 101, createdAt = 1L)),
+        )
+        assertNull(BackupCodec.decode(BackupCodec.encode(badGoalReps)).first)
+
+        // bodyMeasurement: unknown type, out-of-range valueCm, duplicate (type, epochDay)
+        val validM = sampleBackup().copy(
+            bodyMeasurements = listOf(
+                BodyMeasurement(type = MeasurementType.WAIST, epochDay = 20_000L, valueCm = 80.0, loggedAt = 1L),
+            ),
+        )
+        val unknownType = BackupCodec.encode(validM).replace("\"WAIST\"", "\"NECK\"")
+        assertNull(BackupCodec.decode(unknownType).first)
+
+        val tooSmall = sampleBackup().copy(
+            bodyMeasurements = listOf(
+                BodyMeasurement(type = MeasurementType.ARM, epochDay = 20_000L, valueCm = 9.9, loggedAt = 1L),
+            ),
+        )
+        assertNull(BackupCodec.decode(BackupCodec.encode(tooSmall)).first)
+
+        val tooLarge = sampleBackup().copy(
+            bodyMeasurements = listOf(
+                BodyMeasurement(type = MeasurementType.HIPS, epochDay = 20_000L, valueCm = 300.1, loggedAt = 1L),
+            ),
+        )
+        assertNull(BackupCodec.decode(BackupCodec.encode(tooLarge)).first)
+
+        val dupMeasurement = sampleBackup().copy(
+            bodyMeasurements = listOf(
+                BodyMeasurement(type = MeasurementType.WAIST, epochDay = 20_000L, valueCm = 80.0, loggedAt = 1L),
+                BodyMeasurement(type = MeasurementType.WAIST, epochDay = 20_000L, valueCm = 81.0, loggedAt = 2L),
+            ),
+        )
+        assertNull(BackupCodec.decode(BackupCodec.encode(dupMeasurement)).first)
     }
 }

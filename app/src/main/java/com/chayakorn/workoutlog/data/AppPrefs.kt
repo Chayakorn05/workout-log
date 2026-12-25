@@ -244,6 +244,14 @@ class AppPrefs(context: Context) {
     fun observeBackupSnoozeUntilEpochDay(): Flow<Long?> =
         observeNullableLong(KEY_BACKUP_SNOOZE_UNTIL_EPOCH_DAY) { backupSnoozeUntilEpochDay }
 
+    /** เดือนที่ผู้ใช้เปิดดูหรือปิดการ์ดสรุปรายเดือนแล้ว (รูปแบบ "yyyy-MM"; ไม่ใส่ในไฟล์สำรอง) */
+    var monthlySummarySeenMonth: String?
+        get() = prefs.getString(KEY_MONTHLY_SUMMARY_SEEN_MONTH, null)
+        set(value) = putOrRemoveString(KEY_MONTHLY_SUMMARY_SEEN_MONTH, value)
+
+    fun observeMonthlySummarySeenMonth(): Flow<String?> =
+        observeKey(KEY_MONTHLY_SUMMARY_SEEN_MONTH) { monthlySummarySeenMonth }
+
     private fun putOrRemoveLong(key: String, value: Long?) {
         val editor = prefs.edit()
         if (value == null) editor.remove(key) else editor.putLong(key, value)
@@ -302,5 +310,6 @@ class AppPrefs(context: Context) {
         private const val KEY_LAST_AUTO_BACKUP_HASH = "lastAutoBackupHash"
         private const val KEY_AUTO_BACKUP_FAILED = "autoBackupFailed"
         private const val KEY_BACKUP_SNOOZE_UNTIL_EPOCH_DAY = "backupSnoozeUntilEpochDay"
+        private const val KEY_MONTHLY_SUMMARY_SEEN_MONTH = "monthlySummarySeenMonth"
     }
 }

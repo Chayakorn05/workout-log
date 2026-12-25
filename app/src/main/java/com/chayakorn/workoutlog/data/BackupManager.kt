@@ -4,7 +4,7 @@ import androidx.room.withTransaction
 import com.chayakorn.workoutlog.domain.BackupData
 import com.chayakorn.workoutlog.domain.BackupSettings
 
-/** อ่านและกู้คืนข้อมูลทั้ง 7 ตารางภายใต้ transaction เดียว */
+/** อ่านและกู้คืนข้อมูลทุกตารางที่สำรองได้ภายใต้ transaction เดียว */
 object BackupManager {
 
     suspend fun export(
@@ -28,6 +28,8 @@ object BackupManager {
             bodyWeights = bwDao.getAll(),
             settings = settings,
             cardioLogs = cardioDao.getAll(),
+            exerciseGoals = db.exerciseGoalDao().getAll(),
+            bodyMeasurements = db.bodyMeasurementDao().getAll(),
         )
     }
 
@@ -35,6 +37,14 @@ object BackupManager {
         db.withTransaction {
             val dao = db.backupDao()
             val bwDao = db.bodyWeightDao()
+            val goalDao = db.exerciseGoalDao()
+            // ไฟล์เวอร์ชันเก่าไม่มีเป้าน้ำหนักต่อท่า: จำเป้าเดิมไว้ก่อน เพราะการลบท่าจะลบเป้าตามไปด้วย
+            val goalsToKeep = if (data.exerciseGoals == null) {
+                val names = dao.getAllExercises().associate { it.id to it.name.trim().lowercase() }
+                goalDao.getAll().mapNotNull { goal -> names[goal.exerciseId]?.let { it to goal } }
+            } else {
+                emptyList()
+            }
             // ลบย้อนลำดับ Foreign Key เพื่อป้องกัน RESTRICT / CASCADE ชนกัน
             dao.clearAllDrafts()
             dao.clearAllSetLogs()
@@ -58,6 +68,19 @@ object BackupManager {
                 cardioDao.deleteAll()
                 if (cardioLogs.isNotEmpty()) {
                     cardioDao.insertAll(cardioLogs)
+                }
+            }
+            // จับคู่ด้วยชื่อท่าแบบไม่สนตัวพิมพ์ เพราะ id ในไฟล์อาจไม่ตรงกับในเครื่อง
+            val newIds = data.exercises.associate { it.name.trim().lowercase() to it.id }
+            val goals = data.exerciseGoals
+                ?: goalsToKeep.mapNotNull { (name, goal) -> newIds[name]?.let { goal.copy(exerciseId = it) } }
+            if (goals.isNotEmpty()) goalDao.insertAll(goals)
+            // null = ไฟล์เวอร์ชันเก่าที่ไม่มีส่วนสัดส่วนร่างกาย -> คงข้อมูลเดิมในเครื่องไว้
+            data.bodyMeasurements?.let { measurements ->
+                val measurementDao = db.bodyMeasurementDao()
+                measurementDao.deleteAll()
+                if (measurements.isNotEmpty()) {
+                    measurementDao.insertAll(measurements.map { it.copy(id = 0) })
                 }
             }
         }
