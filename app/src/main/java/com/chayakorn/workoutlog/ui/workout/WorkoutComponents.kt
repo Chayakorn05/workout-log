@@ -203,7 +203,9 @@ fun ExerciseCard(
                     Text(
                         "${block.position}",
                         style = MaterialTheme.typography.labelLarge.tabular().let {
-                            it.copy(fontSize = fitNumberFontSize("${block.position}", it.fontSize, 22.dp))
+                            val fitted = fitNumberFontSize("${block.position}", it.fontSize, 22.dp)
+                            // ย่อความสูงบรรทัดด้วย ไม่ให้เกินกรอบ 26dp ที่ตัวอักษรใหญ่
+                            it.copy(fontSize = fitted, lineHeight = fitted)
                         },
                         maxLines = 1,
                         softWrap = false,
@@ -1171,7 +1173,10 @@ private fun NumberField(
                 if (value.isEmpty()) {
                     Text(
                         placeholder,
-                        style = placeholderStyle.copy(fontSize = fitNumberFontSize(placeholder, placeholderStyle.fontSize, width - 8.dp)),
+                        style = placeholderStyle.copy(
+                            fontSize = fitNumberFontSize(placeholder, placeholderStyle.fontSize, width - 10.dp),
+                            letterSpacing = 0.sp,
+                        ),
                         color = colors.onSurfaceVariant.copy(alpha = 0.6f),
                         textAlign = TextAlign.Center,
                         maxLines = 1,

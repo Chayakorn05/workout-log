@@ -6,7 +6,7 @@
 แนะนำการเพิ่มน้ำหนักแบบ Double Progression อัตโนมัติ ทำงานออฟไลน์ 100% · ใช้มือเดียวได้ · โหมดมืดเป็นค่าเริ่มต้น
 
 ## สถานะ
-เวอร์ชันปัจจุบัน: **1.24.0** (25 ธ.ค. 2026)
+เวอร์ชันปัจจุบัน: **1.25.0** (26 ธ.ค. 2026)
 
 | เฟส | งาน | สถานะ |
 |---|---|---|
@@ -26,6 +26,7 @@
 | – | บันทึกคาร์ดิโอและแคลอรีที่เผาผลาญ (v1.15.0) | ✅ |
 | – | สำรองข้อมูลอัตโนมัติ (v1.17.0) | ✅ |
 | – | เป้าน้ำหนักต่อท่า สรุปรายเดือน และสัดส่วนร่างกาย (v1.24.0) | ✅ |
+| – | กรองประวัติตามท่าหรือตาราง และส่งออก CSV (v1.25.0) | ✅ |
 
 รายละเอียดแต่ละเฟส: [docs/PROGRESS.md](docs/PROGRESS.md) · แผนพัฒนาต่อ: [docs/ROADMAP.md](docs/ROADMAP.md) · แผนปรับปรุง: [docs/IMPROVEMENT_PLAN.md](docs/IMPROVEMENT_PLAN.md)
 
@@ -47,7 +48,7 @@
 | UI | Jetpack Compose + Material 3 |
 | ฐานข้อมูล | Room (SQLite ในเครื่อง) |
 | สถาปัตยกรรม | ViewModel + Flow (MVVM) |
-| เทสต์ | JUnit 4: unit test 303 ข้อ (`app/src/test`) และ instrumented test 40 ข้อ (`app/src/androidTest`) |
+| เทสต์ | JUnit 4: unit test 320 ข้อ (`app/src/test`) และ instrumented test 41 ข้อ (`app/src/androidTest`) |
 
 ## โครงสร้างโค้ด
 ```
