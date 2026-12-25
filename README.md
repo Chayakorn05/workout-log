@@ -6,6 +6,8 @@
 แนะนำการเพิ่มน้ำหนักแบบ Double Progression อัตโนมัติ ทำงานออฟไลน์ 100% · ใช้มือเดียวได้ · โหมดมืดเป็นค่าเริ่มต้น
 
 ## สถานะ
+เวอร์ชันปัจจุบัน: **1.24.0** (25 ธ.ค. 2026)
+
 | เฟส | งาน | สถานะ |
 |---|---|---|
 | 1 | ฐานข้อมูลใหม่ · ข้อมูลตั้งต้น 14 ท่า · สูตรคำนวณ + unit test | ✅ |
@@ -19,10 +21,15 @@
 | – | ตัวช่วย Warm-up + คำนวณแผ่นน้ำหนัก (v1.5.0) | ✅ |
 | – | Patch v1.1.1 (ความเสถียร + แก้บั๊ก UX + คุณภาพโค้ด) | ✅ |
 | – | Feature v1.2.0 (Backup/Restore JSON, แก้ไขเซ็ตย้อนหลัง, กู้คืนท่า, กลุ่มกล้ามเนื้อรอง) | ✅ |
+| – | หน้า Home แบบใหม่และหน้าซ้อมแบบกระชับ (v1.6.0) | ✅ |
+| – | Widget หน้าจอหลัก "รอบซ้อมถัดไป" (v1.13.0) | ✅ |
+| – | บันทึกคาร์ดิโอและแคลอรีที่เผาผลาญ (v1.15.0) | ✅ |
+| – | สำรองข้อมูลอัตโนมัติ (v1.17.0) | ✅ |
+| – | เป้าน้ำหนักต่อท่า สรุปรายเดือน และสัดส่วนร่างกาย (v1.24.0) | ✅ |
 
 รายละเอียดแต่ละเฟส: [docs/PROGRESS.md](docs/PROGRESS.md) · แผนพัฒนาต่อ: [docs/ROADMAP.md](docs/ROADMAP.md) · แผนปรับปรุง: [docs/IMPROVEMENT_PLAN.md](docs/IMPROVEMENT_PLAN.md)
 
-v1.3.0:
+ภาพจาก v1.3.0 – v1.10.0:
 
 <img src="docs/screenshots/subpage-session-detail.png" width="200"> <img src="docs/screenshots/subpage-exercise-library.png" width="200"> <img src="docs/screenshots/subpage-routine-editor.png" width="200"> <img src="docs/screenshots/subpage-settings.png" width="200"> <img src="docs/screenshots/v1100-home-deload.png" width="200"> <img src="docs/screenshots/v1100-workout-deload.png" width="200"> <img src="docs/screenshots/v190-home-bodyweight.png" width="200"> <img src="docs/screenshots/v190-analytics-bodyweight.png" width="200"> <img src="docs/screenshots/v180-analytics-strength.png" width="200"> <img src="docs/screenshots/v180-analytics-muscles.png" width="200"> <img src="docs/screenshots/v170-focus.png" width="200"> <img src="docs/screenshots/v170-rest-ring.png" width="200"> <img src="docs/screenshots/v170-summary-pr.png" width="200"> <img src="docs/screenshots/v160-home-bento.png" width="200"> <img src="docs/screenshots/v160-workout-compact.png" width="200"> <img src="docs/screenshots/v160-routines.png" width="200"> <img src="docs/screenshots/v160-history.png" width="200"> <img src="docs/screenshots/v150-weekly-volume.png" width="200"> <img src="docs/screenshots/v150-personal-records.png" width="200"> <img src="docs/screenshots/v150-warmup-helper.png" width="200"> <img src="docs/screenshots/v150-warmup-rows.png" width="200"> <img src="docs/screenshots/v140-home-rotation.png" width="200"> <img src="docs/screenshots/v140-routines-rotation.png" width="200"> <img src="docs/screenshots/v130-home.png" width="200"> <img src="docs/screenshots/v130-workout.png" width="200"> <img src="docs/screenshots/v130-rir-picker.png" width="200"> <img src="docs/screenshots/v130-summary.png" width="200">
 <img src="docs/screenshots/v130-e1rm.png" width="200"> <img src="docs/screenshots/v130-weekly-sets.png" width="200"> <img src="docs/screenshots/v130-history.png" width="200"> <img src="docs/screenshots/v130-calendar.png" width="200">
@@ -40,7 +47,7 @@ v1.3.0:
 | UI | Jetpack Compose + Material 3 |
 | ฐานข้อมูล | Room (SQLite ในเครื่อง) |
 | สถาปัตยกรรม | ViewModel + Flow (MVVM) |
-| เทสต์ | JUnit 4 (`app/src/test`) |
+| เทสต์ | JUnit 4: unit test 303 ข้อ (`app/src/test`) และ instrumented test 40 ข้อ (`app/src/androidTest`) |
 
 ## โครงสร้างโค้ด
 ```
@@ -66,7 +73,7 @@ app/src/main/java/com/chayakorn/workoutlog/
 │   ├── ExerciseDao.kt        # คลังท่า
 │   ├── RoutineDao.kt         # ตารางฝึก
 │   ├── SessionDao.kt         # รอบการซ้อม + เซ็ต
-│   ├── BackupDao.kt          # อ่าน/เขียนทั้ง 5 ตารางสำหรับสำรองข้อมูล
+│   ├── BackupDao.kt          # อ่าน/เขียน 5 ตารางหลักสำหรับสำรองข้อมูล
 │   ├── BackupManager.kt      # Export/Restore ภายใต้ transaction เดียว
 │   ├── SeedData.kt           # ตาราง "Full Body (Science-Based)" 14 ท่า
 │   ├── DraftStore.kt         # บันทึกค่าที่กรอกค้างระหว่างซ้อม (ตามลำดับ ไม่หายเมื่อกด back)
