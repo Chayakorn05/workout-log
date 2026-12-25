@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -43,6 +44,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -50,6 +54,7 @@ import androidx.compose.ui.unit.sp
 import com.chayakorn.workoutlog.domain.Format
 import com.chayakorn.workoutlog.domain.NextSetInfo
 import com.chayakorn.workoutlog.domain.RestTimerState
+import com.chayakorn.workoutlog.domain.SpokenText
 import com.chayakorn.workoutlog.ui.common.WorkoutCard
 import com.chayakorn.workoutlog.ui.common.rememberReducedMotion
 import com.chayakorn.workoutlog.ui.theme.Dimens
@@ -170,9 +175,10 @@ fun RestOverlay(
                 }
             }
 
+            val remainingMillis = state.remainingMillis(now)
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    Format.countdown(state.remainingMillis(now)),
+                    Format.countdown(remainingMillis),
                     style = MaterialTheme.typography.displayLarge.tabular().copy(
                         fontSize = 54.sp,
                         lineHeight = 60.sp,
@@ -180,6 +186,9 @@ fun RestOverlay(
                     ),
                     color = colors.onSurface,
                     maxLines = 1,
+                    modifier = Modifier.clearAndSetSemantics {
+                        contentDescription = SpokenText.restRemaining(remainingMillis)
+                    },
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
@@ -200,18 +209,40 @@ fun RestOverlay(
             FilledTonalButton(
                 onClick = onMinus,
                 shape = RoundedCornerShape(14.dp),
-                contentPadding = PaddingValues(vertical = 14.dp),
-                modifier = Modifier.weight(1f).height(52.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 52.dp)
+                    .semantics {
+                        contentDescription = SpokenText.adjustRest(-RestTimerState.ADJUST_STEP_SECONDS)
+                    },
             ) {
-                Text("−15", style = MaterialTheme.typography.titleMedium.tabular())
+                Text(
+                    "−15",
+                    style = MaterialTheme.typography.titleMedium.tabular(),
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.clearAndSetSemantics {},
+                )
             }
             FilledTonalButton(
                 onClick = onPlus,
                 shape = RoundedCornerShape(14.dp),
-                contentPadding = PaddingValues(vertical = 14.dp),
-                modifier = Modifier.weight(1f).height(52.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 52.dp)
+                    .semantics {
+                        contentDescription = SpokenText.adjustRest(RestTimerState.ADJUST_STEP_SECONDS)
+                    },
             ) {
-                Text("+15", style = MaterialTheme.typography.titleMedium.tabular())
+                Text(
+                    "+15",
+                    style = MaterialTheme.typography.titleMedium.tabular(),
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.clearAndSetSemantics {},
+                )
             }
             Button(
                 onClick = onSkip,
@@ -220,10 +251,15 @@ fun RestOverlay(
                     containerColor = colors.primary,
                     contentColor = colors.onPrimary,
                 ),
-                contentPadding = PaddingValues(vertical = 14.dp),
-                modifier = Modifier.weight(1f).height(52.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp),
+                modifier = Modifier.weight(1f).heightIn(min = 52.dp),
             ) {
-                Text("ข้าม", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "ข้าม",
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    softWrap = false,
+                )
             }
         }
 

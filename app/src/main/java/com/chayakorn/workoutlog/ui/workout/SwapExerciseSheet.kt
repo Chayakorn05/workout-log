@@ -25,8 +25,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -54,6 +52,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.chayakorn.workoutlog.data.MuscleGroup
 import com.chayakorn.workoutlog.domain.ExerciseSuggestions
+import com.chayakorn.workoutlog.ui.common.WorkoutFilterChip
 import com.chayakorn.workoutlog.ui.theme.Dimens
 import com.chayakorn.workoutlog.ui.theme.tabular
 
@@ -216,7 +215,7 @@ fun SwapExerciseSheet(
                         ) {
                             Text(
                                 text = if (trimmedQuery.isNotEmpty()) "+ สร้าง \"$trimmedQuery\"" else "+ สร้างท่าใหม่",
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
@@ -330,19 +329,13 @@ fun SwapExerciseSheet(
                             style = MaterialTheme.typography.labelLarge,
                             color = colors.onSurfaceVariant,
                         )
-                        val chipColors = FilterChipDefaults.filterChipColors(
-                            containerColor = colors.surfaceContainerHigh,
-                            labelColor = colors.onSurfaceVariant,
-                            selectedContainerColor = colors.primaryContainer,
-                            selectedLabelColor = colors.onPrimaryContainer,
-                        )
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             MuscleGroup.entries.forEach { group ->
                                 val selected = selectedGroup == group
-                                FilterChip(
+                                WorkoutFilterChip(
                                     selected = selected,
                                     onClick = {
                                         if (!creating) {
@@ -351,8 +344,11 @@ fun SwapExerciseSheet(
                                         }
                                     },
                                     enabled = !creating,
-                                    label = { Text(group.displayName) },
-                                    colors = chipColors,
+                                    label = group.displayName,
+                                    containerColor = colors.surfaceContainerHigh,
+                                    labelColor = colors.onSurfaceVariant,
+                                    selectedContainerColor = colors.primaryContainer,
+                                    selectedLabelColor = colors.onPrimaryContainer,
                                 )
                             }
                         }
@@ -450,7 +446,7 @@ private fun CandidateSectionList(
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = colors.onSurface,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Spacer(Modifier.height(2.dp))
@@ -458,7 +454,7 @@ private fun CandidateSectionList(
                         text = subtitle,
                         style = MaterialTheme.typography.bodySmall.tabular(),
                         color = colors.onSurfaceVariant,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }

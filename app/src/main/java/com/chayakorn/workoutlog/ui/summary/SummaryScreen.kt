@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -67,6 +68,7 @@ import com.chayakorn.workoutlog.domain.RecordType
 import com.chayakorn.workoutlog.domain.SessionSummary
 import com.chayakorn.workoutlog.ui.common.AnimatedNumberText
 import com.chayakorn.workoutlog.ui.common.ConfettiBurst
+import com.chayakorn.workoutlog.ui.common.ResponsiveValueUnit
 import com.chayakorn.workoutlog.ui.common.SessionNotesField
 import com.chayakorn.workoutlog.ui.common.WorkoutCard
 import com.chayakorn.workoutlog.ui.common.rememberReducedMotion
@@ -92,7 +94,7 @@ fun SummaryScreen(onDone: () -> Unit, viewModel: SummaryViewModel = viewModel())
                     .navigationBarsPadding()
                     .padding(Dimens.ScreenPadding)
                     .fillMaxWidth()
-                    .height(Dimens.BigButtonHeight),
+                    .heightIn(min = Dimens.BigButtonHeight),
             ) { Text("เสร็จสิ้น", style = MaterialTheme.typography.titleLarge) }
         },
     ) { padding ->
@@ -295,7 +297,7 @@ private fun SummaryHeader(
                     subtitle,
                     style = MaterialTheme.typography.bodyMedium.tabular(),
                     color = colors.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -397,7 +399,7 @@ private fun AnimatedPrItem(exerciseName: String, items: List<NamedRecord>, index
                     exerciseName,
                     style = MaterialTheme.typography.titleSmall,
                     color = colors.onSurface,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 valueTexts.forEach { valueText ->
@@ -422,6 +424,7 @@ private fun StatsBentoGrid(s: SessionSummary) {
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(Dimens.CardSpacing),
     ) {
+        val statValueStyle = MaterialTheme.typography.headlineSmall.tabular().copy(fontWeight = FontWeight.Bold)
         Row(
             modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
             horizontalArrangement = Arrangement.spacedBy(Dimens.CardSpacing),
@@ -430,21 +433,20 @@ private fun StatsBentoGrid(s: SessionSummary) {
                 label = "Volume",
                 modifier = Modifier.weight(1f).fillMaxHeight(),
                 valueContent = {
-                    Row(verticalAlignment = Alignment.Bottom) {
+                    ResponsiveValueUnit(
+                        unit = "kg",
+                        unitStyle = MaterialTheme.typography.bodySmall,
+                        unitBottomPadding = 4.dp,
+                        unitSpacing = 4.dp,
+                    ) {
                         AnimatedNumberText(
                             targetValue = s.totalVolumeKg,
                             formatter = Format::volume,
-                            style = MaterialTheme.typography.headlineSmall.tabular().copy(fontWeight = FontWeight.Bold),
+                            style = statValueStyle,
                             color = colors.onSurface,
                             maxLines = 1,
                             softWrap = false,
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            "kg",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onSurfaceVariant,
-                            modifier = Modifier.padding(bottom = 4.dp),
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 },
@@ -460,7 +462,7 @@ private fun StatsBentoGrid(s: SessionSummary) {
                             "$pctText จากครั้งก่อน",
                             style = MaterialTheme.typography.labelMedium.tabular(),
                             color = if (rounded > 0) colors.primary else colors.onSurfaceVariant,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
@@ -470,20 +472,19 @@ private fun StatsBentoGrid(s: SessionSummary) {
                 label = "Working Sets",
                 modifier = Modifier.weight(1f).fillMaxHeight(),
                 valueContent = {
-                    Row(verticalAlignment = Alignment.Bottom) {
+                    ResponsiveValueUnit(
+                        unit = "เซ็ต",
+                        unitStyle = MaterialTheme.typography.bodySmall,
+                        unitBottomPadding = 4.dp,
+                        unitSpacing = 4.dp,
+                    ) {
                         AnimatedNumberText(
                             targetValue = s.workingSets,
-                            style = MaterialTheme.typography.headlineSmall.tabular().copy(fontWeight = FontWeight.Bold),
+                            style = statValueStyle,
                             color = colors.onSurface,
                             maxLines = 1,
                             softWrap = false,
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            "เซ็ต",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onSurfaceVariant,
-                            modifier = Modifier.padding(bottom = 4.dp),
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 },
@@ -499,10 +500,10 @@ private fun StatsBentoGrid(s: SessionSummary) {
                 valueContent = {
                     Text(
                         Format.duration(s.durationMillis),
-                        style = MaterialTheme.typography.headlineSmall.tabular().copy(fontWeight = FontWeight.Bold),
+                        style = statValueStyle,
                         color = colors.onSurface,
-                        maxLines = 1,
-                        softWrap = false,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 },
             )
@@ -510,20 +511,19 @@ private fun StatsBentoGrid(s: SessionSummary) {
                 label = "จำนวนท่า",
                 modifier = Modifier.weight(1f).fillMaxHeight(),
                 valueContent = {
-                    Row(verticalAlignment = Alignment.Bottom) {
+                    ResponsiveValueUnit(
+                        unit = "ท่า",
+                        unitStyle = MaterialTheme.typography.bodySmall,
+                        unitBottomPadding = 4.dp,
+                        unitSpacing = 4.dp,
+                    ) {
                         AnimatedNumberText(
                             targetValue = s.exerciseCount,
-                            style = MaterialTheme.typography.headlineSmall.tabular().copy(fontWeight = FontWeight.Bold),
+                            style = statValueStyle,
                             color = colors.onSurface,
                             maxLines = 1,
                             softWrap = false,
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            "ท่า",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onSurfaceVariant,
-                            modifier = Modifier.padding(bottom = 4.dp),
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 },
@@ -549,7 +549,7 @@ private fun StatCard(
                 label,
                 style = MaterialTheme.typography.labelMedium,
                 color = colors.onSurfaceVariant,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.height(8.dp))

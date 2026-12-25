@@ -6,10 +6,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -27,12 +24,6 @@ fun MuscleGroupFilterRow(
 ) {
     if (groups.isEmpty()) return
     val colors = MaterialTheme.colorScheme
-    val chipColors = FilterChipDefaults.filterChipColors(
-        containerColor = colors.surfaceContainerHigh,
-        labelColor = colors.onSurfaceVariant,
-        selectedContainerColor = colors.primaryContainer,
-        selectedLabelColor = colors.onPrimaryContainer,
-    )
     LazyRow(
         contentPadding = contentPadding,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -40,32 +31,26 @@ fun MuscleGroupFilterRow(
     ) {
         item(key = "all") {
             val isSelected = selected == null
-            FilterChip(
+            WorkoutFilterChip(
                 selected = isSelected,
                 onClick = { onSelect(null) },
-                label = { Text("ทั้งหมด", maxLines = 1, softWrap = false) },
-                colors = chipColors,
-                border = FilterChipDefaults.filterChipBorder(
-                    enabled = true,
-                    selected = isSelected,
-                    borderColor = colors.outlineVariant,
-                    selectedBorderColor = colors.primary.copy(alpha = 0.5f),
-                ),
+                label = "ทั้งหมด",
+                containerColor = colors.surfaceContainerHigh,
+                labelColor = colors.onSurfaceVariant,
+                selectedContainerColor = colors.primaryContainer,
+                selectedLabelColor = colors.onPrimaryContainer,
             )
         }
         items(groups, key = { it.name }) { group ->
             val isSelected = selected == group
-            FilterChip(
+            WorkoutFilterChip(
                 selected = isSelected,
                 onClick = { onSelect(if (isSelected) null else group) },
-                label = { Text(group.thaiLabel(), maxLines = 1, softWrap = false) },
-                colors = chipColors,
-                border = FilterChipDefaults.filterChipBorder(
-                    enabled = true,
-                    selected = isSelected,
-                    borderColor = colors.outlineVariant,
-                    selectedBorderColor = colors.primary.copy(alpha = 0.5f),
-                ),
+                label = group.thaiLabel(),
+                containerColor = colors.surfaceContainerHigh,
+                labelColor = colors.onSurfaceVariant,
+                selectedContainerColor = colors.primaryContainer,
+                selectedLabelColor = colors.onPrimaryContainer,
             )
         }
     }

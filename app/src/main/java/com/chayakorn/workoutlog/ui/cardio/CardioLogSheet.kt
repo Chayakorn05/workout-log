@@ -511,7 +511,7 @@ fun CardioLogSheet(
                             label = {
                                 Text(
                                     intensity.displayName,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             },
@@ -929,7 +929,7 @@ private fun PickerFieldChip(
                 text = text,
                 style = MaterialTheme.typography.bodyMedium.tabular(),
                 color = colors.onSurface,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }

@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -129,7 +129,7 @@ fun ExercisePickerSheet(
                     text = "เพิ่มท่าจากคลัง",
                     style = MaterialTheme.typography.titleLarge,
                     color = colors.onSurface,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
@@ -252,7 +252,7 @@ fun ExercisePickerSheet(
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = colors.onSurface,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             if (ex.targetMuscle.isNotBlank()) {
@@ -260,7 +260,7 @@ fun ExercisePickerSheet(
                                     text = ex.targetMuscle,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.onSurfaceVariant,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
@@ -281,7 +281,7 @@ fun ExercisePickerSheet(
                     .fillMaxWidth()
                     .padding(horizontal = Dimens.ScreenPadding)
                     .padding(top = 4.dp)
-                    .height(52.dp),
+                    .heightIn(min = 52.dp),
             ) {
                 Text(
                     text = if (activeSelectedIds.isEmpty()) "เลือกท่าที่จะเพิ่ม"

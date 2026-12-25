@@ -293,7 +293,7 @@ private fun HistoryStatTile(
                 text = title,
                 style = MaterialTheme.typography.labelSmall,
                 color = colors.onSurfaceVariant,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.height(4.dp))
@@ -310,7 +310,7 @@ private fun HistoryStatTile(
                     text = ThaiDates.shortDateWithYear(dateMillis),
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -341,7 +341,7 @@ private fun RecentSessionRow(session: RecentSession) {
                     text = ThaiDates.shortDateWithYear(session.startedAt),
                     style = MaterialTheme.typography.titleSmall,
                     color = colors.onSurface,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (session.isDeload) {

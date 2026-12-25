@@ -121,7 +121,7 @@ class AutoBackupTest {
         prefs.lastAutoBackupAt = System.currentTimeMillis()
         AutoBackup.runIfDue(context)
         waitUntil { !prefs.autoBackupFailed }
-        assertEquals(8, autoFiles().size)
+        waitUntil { autoFiles().size == 8 } // ไฟล์เก่าถูกลบหลังล้างธงผิดพลาด จึงต้องรอแยก
     }
 
     @Test

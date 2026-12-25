@@ -53,6 +53,7 @@ import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.math.roundToInt
 
@@ -71,6 +72,7 @@ data class HomeUiState(
     val estimatedMinutes: Int = 0,
     val muscleGroups: List<MuscleGroup> = emptyList(),
     val weekDays: List<WeekDayStatus> = emptyList(),
+    val cardioDaysThisWeek: Set<LocalDate> = emptySet(),
     val sessionsThisWeek: Int = 0,
     val weeklyGoal: Int = AppPrefs.DEFAULT_WEEKLY_GOAL,
     val effectiveSetsThisWeek: Int = 0,
@@ -182,6 +184,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         val todayEnergy: DayEnergy?,
         val bmrKcal: Int?,
         val cardioMinutesThisWeek: Int,
+        val cardioDaysThisWeek: Set<LocalDate>,
         val cardioGoalMinutes: Int,
         val lastCardioType: CardioType,
         val cardioTimerStartedAt: Long?,
@@ -447,10 +450,15 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             sex = profile.sex,
             currentYear = todayDate.year,
         )?.roundToInt()
+        val weekRange = Weeks.weekOf(now, zone)
+        val cardioDaysThisWeek = cardios.asSequence()
+            .filter { it.startedAt >= weekRange.startMillis && it.startedAt < weekRange.endMillis }
+            .mapTo(mutableSetOf()) { Instant.ofEpochMilli(it.startedAt).atZone(zone).toLocalDate() }
         EnergyCardioBundle(
             todayEnergy = todayEnergy,
             bmrKcal = bmrKcal,
             cardioMinutesThisWeek = CardioStats.weekMinutes(cardios, nowMillis = now, zone = zone),
+            cardioDaysThisWeek = cardioDaysThisWeek,
             cardioGoalMinutes = cardioPrefs.goalMinutes,
             lastCardioType = cardios.maxByOrNull { it.loggedAt }?.type ?: CardioType.TREADMILL,
             cardioTimerStartedAt = cardioPrefs.timerStartedAt,
@@ -523,6 +531,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             estimatedMinutes = routineBundle.estimatedMinutes,
             muscleGroups = HomeStats.muscleGroups(routineBundle.items),
             weekDays = weekBundle.weekDays,
+            cardioDaysThisWeek = energy.cardioDaysThisWeek,
             sessionsThisWeek = weekBundle.sessionsThisWeek,
             weeklyGoal = weekBundle.weeklyGoal,
             effectiveSetsThisWeek = weekBundle.effectiveSetsThisWeek,

@@ -211,7 +211,7 @@ fun AboutScreen(onBack: () -> Unit, viewModel: AboutViewModel = viewModel()) {
                         ) {
                             Icon(Icons.Outlined.Upload, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("ส่งออก", maxLines = 1)
+                            Text("ส่งออก", maxLines = 2)
                         }
                         OutlinedButton(
                             onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
@@ -223,7 +223,7 @@ fun AboutScreen(onBack: () -> Unit, viewModel: AboutViewModel = viewModel()) {
                         ) {
                             Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("นำเข้า", maxLines = 1)
+                            Text("นำเข้า", maxLines = 2)
                         }
                     }
                 }
@@ -298,7 +298,7 @@ fun AboutScreen(onBack: () -> Unit, viewModel: AboutViewModel = viewModel()) {
                                     state.autoBackupFolderLabel.ifBlank { "ที่เก็บข้อมูลในเครื่อง" },
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = colors.onSurface,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
@@ -494,14 +494,14 @@ private fun ExpandableInfoRow(
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = colors.onSurface,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }

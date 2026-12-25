@@ -21,14 +21,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -46,6 +49,7 @@ import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -57,7 +61,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -74,10 +78,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -184,14 +188,22 @@ fun ActiveWorkoutScreen(
     Box(Modifier.fillMaxSize()) {
     Scaffold(
         topBar = {
+            val fontScale = LocalDensity.current.fontScale
+            val compactNotesLabel = fontScale > 1.15f
             Column {
-                TopAppBar(
-                    navigationIcon = {
+                Surface(color = MaterialTheme.colorScheme.surface) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .windowInsetsPadding(TopAppBarDefaults.windowInsets)
+                            .heightIn(min = 64.dp)
+                            .padding(horizontal = 4.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         IconButton(onClick = onBack) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "กลับหน้าหลัก (ยังไม่จบการซ้อม)")
                         }
-                    },
-                    title = {
+                        Spacer(Modifier.width(4.dp))
                         val hasNotes = state.notes.isNotBlank()
                         val noteTint = if (hasNotes) {
                             MaterialTheme.colorScheme.primary
@@ -200,14 +212,15 @@ fun ActiveWorkoutScreen(
                         }
                         Column(
                             modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                 .clip(RoundedCornerShape(8.dp))
                                 .clickable(
                                     enabled = !state.isLoading && !state.sessionMissing,
                                     role = Role.Button,
-                                    onClickLabel = "จดโน้ต",
+                                    onClickLabel = "จดโน้ตของรอบนี้",
                                     onClick = { notesSheetOpen = true },
                                 )
-                                .semantics { contentDescription = "จดโน้ตของรอบนี้" }
                                 .padding(horizontal = 4.dp, vertical = 2.dp),
                         ) {
                             SessionTimer(state.startedAt)
@@ -220,7 +233,7 @@ fun ActiveWorkoutScreen(
                                         state.routineName,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
+                                        maxLines = if (compactNotesLabel && !state.focusMode) 2 else 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f, fill = false),
                                     )
@@ -229,40 +242,52 @@ fun ActiveWorkoutScreen(
                                     Icons.Outlined.EditNote,
                                     contentDescription = null,
                                     tint = noteTint,
-                                    modifier = Modifier.size(16.dp),
+                                    modifier = Modifier.size(if (compactNotesLabel) 18.dp else 16.dp),
                                 )
-                                Text(
-                                    "โน้ต",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = noteTint,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                )
+                                if (!compactNotesLabel) {
+                                    Text(
+                                        "โน้ต",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = noteTint,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.clearAndSetSemantics {},
+                                    )
+                                }
                             }
                         }
-                    },
-                    actions = {
-                        IconButton(onClick = viewModel::onToggleFocusMode) {
-                            Icon(
-                                if (state.focusMode) Icons.Filled.CenterFocusStrong else Icons.Outlined.CenterFocusStrong,
-                                contentDescription = if (state.focusMode) "สลับเป็นมุมมองรายการ" else "สลับเป็นมุมมองโฟกัส",
-                                tint = if (state.focusMode) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                        Spacer(Modifier.width(4.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = viewModel::onToggleFocusMode) {
+                                Icon(
+                                    if (state.focusMode) Icons.Filled.CenterFocusStrong else Icons.Outlined.CenterFocusStrong,
+                                    contentDescription = if (state.focusMode) "สลับเป็นมุมมองรายการ" else "สลับเป็นมุมมองโฟกัส",
+                                    tint = if (state.focusMode) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            IconButton(onClick = viewModel::onToggleKeepScreenOn) {
+                                Icon(
+                                    if (state.keepScreenOn) Icons.Filled.LightMode else Icons.Outlined.LightMode,
+                                    contentDescription = if (state.keepScreenOn) "กันจอดับ: เปิด" else "กันจอดับ: ปิด",
+                                    tint = if (state.keepScreenOn) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Button(
+                                onClick = { showFinishDialog = true },
+                                contentPadding = if (compactNotesLabel) {
+                                    PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                                } else {
+                                    ButtonDefaults.ContentPadding
+                                },
+                                modifier = Modifier.padding(end = 8.dp),
+                            ) {
+                                Text("Finish", maxLines = 1, softWrap = false)
+                            }
                         }
-                        IconButton(onClick = viewModel::onToggleKeepScreenOn) {
-                            Icon(
-                                if (state.keepScreenOn) Icons.Filled.LightMode else Icons.Outlined.LightMode,
-                                contentDescription = if (state.keepScreenOn) "กันจอดับ: เปิด" else "กันจอดับ: ปิด",
-                                tint = if (state.keepScreenOn) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Button(onClick = { showFinishDialog = true }, modifier = Modifier.padding(end = 8.dp)) {
-                            Text("Finish")
-                        }
-                    },
-                )
+                    }
+                }
                 // แถบความคืบหน้ารวมทั้งรอบ + ปุ่มลัดไปท่าที่ยังไม่เสร็จ (แสดงเฉพาะโหมดรายการ)
                 if (!state.focusMode && !state.isLoading && !state.sessionMissing && state.blocks.isNotEmpty()) {
                     val totalTargetSets = state.blocks.sumOf { it.targetSets }
@@ -283,8 +308,8 @@ fun ActiveWorkoutScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 4.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                                .padding(start = 14.dp, end = 8.dp, top = 0.dp, bottom = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -300,15 +325,16 @@ fun ActiveWorkoutScreen(
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         modifier = Modifier
+                                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                             .clip(RoundedCornerShape(999.dp))
-                                            .clickable {
+                                            .clickable(role = Role.Button) {
                                                 scope.launch { listState.animateScrollToItem(firstIncompleteIndex) }
                                             }
-                                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                                            .padding(horizontal = 6.dp, vertical = 4.dp),
                                     ) {
                                         Icon(
                                             Icons.Filled.ArrowDownward,
-                                            contentDescription = "ไปท่าที่ยังไม่เสร็จ",
+                                            contentDescription = null,
                                             tint = colors.primary,
                                             modifier = Modifier.size(14.dp),
                                         )
@@ -320,10 +346,13 @@ fun ActiveWorkoutScreen(
                                         )
                                     }
                                 } else {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                                    ) {
                                         Icon(
                                             Icons.Filled.Check,
-                                            contentDescription = "ครบทุกท่าแล้ว",
+                                            contentDescription = null,
                                             tint = colors.primary,
                                             modifier = Modifier.size(14.dp),
                                         )
@@ -409,16 +438,17 @@ fun ActiveWorkoutScreen(
                             modifier = Modifier.weight(1f).fillMaxWidth(),
                         )
                     } else {
+                        val fontScale = LocalDensity.current.fontScale
                         LazyColumn(
                             state = listState,
                             modifier = Modifier.weight(1f).fillMaxWidth().imePadding(),
                             contentPadding = PaddingValues(
-                                start = 8.dp,
+                                start = 6.dp,
                                 top = 8.dp,
-                                end = 8.dp,
-                                bottom = if (restTimer != null) 96.dp else 16.dp,
+                                end = 6.dp,
+                                bottom = if (restTimer != null) (if (fontScale > 1.15f) 124.dp else 104.dp) else 16.dp,
                             ),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             items(state.blocks, key = { it.exerciseId }) { block ->
                                 val id = block.exerciseId

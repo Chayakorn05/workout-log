@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -35,7 +35,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -74,6 +73,7 @@ import com.chayakorn.workoutlog.ui.common.MuscleGroupFilterRow
 import com.chayakorn.workoutlog.ui.common.NumberField
 import com.chayakorn.workoutlog.ui.common.SubScreenHeader
 import com.chayakorn.workoutlog.ui.common.WorkoutCard
+import com.chayakorn.workoutlog.ui.common.WorkoutFilterChip
 import com.chayakorn.workoutlog.ui.common.thaiLabel
 import com.chayakorn.workoutlog.ui.theme.Dimens
 import com.chayakorn.workoutlog.ui.theme.tabular
@@ -397,7 +397,7 @@ private fun ExerciseLibraryCard(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = colors.onSurface,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
@@ -420,7 +420,7 @@ private fun ExerciseLibraryCard(
                         lastText,
                         style = MaterialTheme.typography.bodySmall.tabular(),
                         color = colors.onSurfaceVariant,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
@@ -483,7 +483,7 @@ fun ExerciseEditorScreen(onDone: () -> Unit, viewModel: ExerciseEditorViewModel 
             Button(
                 onClick = { viewModel.save(onDone) },
                 enabled = !state.saving && !state.isLoading,
-                modifier = Modifier.navigationBarsPadding().imePadding().padding(Dimens.ScreenPadding).fillMaxWidth().height(56.dp),
+                modifier = Modifier.navigationBarsPadding().imePadding().padding(Dimens.ScreenPadding).fillMaxWidth().heightIn(min = 56.dp),
             ) { Text("บันทึก", style = MaterialTheme.typography.titleMedium) }
         },
     ) { padding ->
@@ -500,9 +500,12 @@ fun ExerciseEditorScreen(onDone: () -> Unit, viewModel: ExerciseEditorViewModel 
                 label = { Text("ชื่อท่า") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
             )
             Text("กลุ่มกล้ามเนื้อหลัก (ใช้นับ Effective Sets)", style = MaterialTheme.typography.bodyMedium)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 MuscleGroup.entries.forEach { group ->
-                    FilterChip(
+                    WorkoutFilterChip(
                         selected = form.primaryGroup == group,
                         onClick = {
                             viewModel.onChange {
@@ -512,26 +515,29 @@ fun ExerciseEditorScreen(onDone: () -> Unit, viewModel: ExerciseEditorViewModel 
                                 )
                             }
                         },
-                        label = { Text(group.displayName) },
+                        label = group.displayName,
                     )
                 }
             }
             Text("กลุ่มกล้ามเนื้อรอง (ไม่บังคับ · นับ 0.5 เซ็ต)", style = MaterialTheme.typography.bodyMedium)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                WorkoutFilterChip(
                     selected = form.secondaryGroup == null,
                     onClick = { viewModel.onChange { it.copy(secondaryGroup = null) } },
-                    label = { Text("ไม่มี") },
+                    label = "ไม่มี",
                 )
                 MuscleGroup.entries.filter { it != form.primaryGroup }.forEach { group ->
-                    FilterChip(
+                    WorkoutFilterChip(
                         selected = form.secondaryGroup == group,
                         onClick = {
                             viewModel.onChange {
                                 it.copy(secondaryGroup = if (it.secondaryGroup == group) null else group)
                             }
                         },
-                        label = { Text(group.displayName) },
+                        label = group.displayName,
                     )
                 }
             }

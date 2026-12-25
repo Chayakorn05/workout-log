@@ -37,7 +37,6 @@ import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -68,7 +67,10 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -91,10 +93,12 @@ import com.chayakorn.workoutlog.ui.cardio.cardioTypeIcon
 import com.chayakorn.workoutlog.ui.common.AnimatedNumberText
 import com.chayakorn.workoutlog.ui.common.ConfirmDialog
 import com.chayakorn.workoutlog.ui.common.NumberField
+import com.chayakorn.workoutlog.ui.common.ResponsiveValueUnit
 import com.chayakorn.workoutlog.ui.common.ScreenHeader
 import com.chayakorn.workoutlog.ui.common.SubScreenHeader
 import com.chayakorn.workoutlog.ui.common.ThaiDates
 import com.chayakorn.workoutlog.ui.common.WorkoutCard
+import com.chayakorn.workoutlog.ui.common.WorkoutFilterChip
 import com.chayakorn.workoutlog.ui.theme.CardioColors
 import com.chayakorn.workoutlog.ui.theme.Dimens
 import com.chayakorn.workoutlog.ui.theme.tabular
@@ -356,7 +360,7 @@ private fun HistoryCalendarContent(
                                     Spacer(Modifier.weight(1f).height(48.dp))
                                 } else {
                                     CalendarDayCell(
-                                        day = date.dayOfMonth,
+                                        date = date,
                                         strengthCount = strengthCountsByDay[date] ?: 0,
                                         cardioCount = cardioCountsByDay[date] ?: 0,
                                         isToday = date == today,
@@ -441,7 +445,7 @@ private fun CalendarLegendItem(color: Color, label: String) {
 
 @Composable
 private fun CalendarDayCell(
-    day: Int,
+    date: LocalDate,
     strengthCount: Int,
     cardioCount: Int,
     isToday: Boolean,
@@ -461,11 +465,15 @@ private fun CalendarDayCell(
         else -> Color.Transparent
     }
     val borderWidth = if (isSelected && hasAny) 2.dp else 1.5.dp
-    val dayTypeDesc = when {
-        hasStrength && hasCardio -> "วันที่ $day มีซ้อมเวทและคาร์ดิโอ"
-        hasStrength -> "วันที่ $day มีซ้อมเวท"
-        hasCardio -> "วันที่ $day มีคาร์ดิโอ"
-        else -> "วันที่ $day"
+    val dayDesc = buildString {
+        append(ThaiDates.dayNameAndMonthDay(date))
+        when {
+            hasStrength && hasCardio -> append(" ซ้อม $strengthCount รอบ คาร์ดิโอ $cardioCount ครั้ง")
+            hasStrength -> append(" ซ้อม $strengthCount รอบ")
+            hasCardio -> append(" คาร์ดิโอ $cardioCount ครั้ง")
+            else -> append(" ไม่มีการซ้อม")
+        }
+        if (isToday) append(" วันนี้")
     }
     val textColor = when {
         hasStrength && hasCardio -> colors.onPrimary
@@ -477,7 +485,15 @@ private fun CalendarDayCell(
     Box(
         modifier = modifier
             .height(48.dp)
-            .semantics { contentDescription = dayTypeDesc },
+            .clip(RoundedCornerShape(12.dp))
+            .then(
+                if (hasAny) Modifier.clickable(role = Role.Button, onClick = onClick)
+                else Modifier
+            )
+            .semantics {
+                contentDescription = dayDesc
+                if (hasAny && isSelected) selected = true
+            },
         contentAlignment = Alignment.Center,
     ) {
         Box(
@@ -503,15 +519,15 @@ private fun CalendarDayCell(
                 .then(
                     if (borderColor != Color.Transparent) Modifier.border(borderWidth, borderColor, CircleShape)
                     else Modifier
-                )
-                .clickable(enabled = hasAny, onClick = onClick),
+                ),
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                day.toString(),
+                date.dayOfMonth.toString(),
                 style = MaterialTheme.typography.bodyMedium.tabular(),
                 fontWeight = if (hasStrength && hasCardio) FontWeight.SemiBold else FontWeight.Normal,
                 color = textColor,
+                modifier = Modifier.clearAndSetSemantics {},
             )
         }
         // จุดเล็กเพิ่มเมื่อมีซ้อมเวทมากกว่า 1 รอบในวันเดียวกัน
@@ -590,7 +606,7 @@ private fun SessionCard(item: SessionListItem, kcal: Int?, onClick: () -> Unit) 
                         item.routineName ?: "ตารางที่ถูกลบไปแล้ว",
                         style = MaterialTheme.typography.titleSmall,
                         color = colors.onSurface,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
@@ -603,13 +619,14 @@ private fun SessionCard(item: SessionListItem, kcal: Int?, onClick: () -> Unit) 
                         kcal?.takeIf { it > 0 }?.let { " · ~${Format.grouped(it.toLong())} kcal" }.orEmpty(),
                     style = MaterialTheme.typography.bodySmall.tabular(),
                     color = colors.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     "${item.exerciseCount} ท่า · ${item.workingSets} เซ็ต · ${Format.volume(item.volumeKg)} kg",
                     style = MaterialTheme.typography.bodySmall.tabular(),
                     color = colors.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (s.notes.isNotBlank()) {
@@ -674,7 +691,7 @@ private fun CardioCard(entry: HistoryEntry.Cardio, onClick: () -> Unit) {
                         text = log.type.displayName,
                         style = MaterialTheme.typography.titleSmall,
                         color = CardioColors.Main,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -682,7 +699,7 @@ private fun CardioCard(entry: HistoryEntry.Cardio, onClick: () -> Unit) {
                     text = "${ThaiDates.time(log.startedAt)} · ${Format.grouped(durationMinutes.toLong())} นาที · ${log.intensity.displayName}",
                     style = MaterialTheme.typography.bodySmall.tabular(),
                     color = colors.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (detailParts.isNotEmpty()) {
@@ -690,7 +707,7 @@ private fun CardioCard(entry: HistoryEntry.Cardio, onClick: () -> Unit) {
                         text = detailParts.joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall.tabular(),
                         color = colors.onSurfaceVariant,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -802,7 +819,7 @@ fun SessionDetailScreen(onBack: () -> Unit, viewModel: SessionDetailViewModel = 
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = colors.onSurface,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
                             )
@@ -956,9 +973,9 @@ private fun SessionTimeEditDialog(
             onDismissRequest = { pickingStart = null },
             title = { Text(if (isStart) "เลือกเวลาเริ่ม" else "เลือกเวลาจบ") },
             text = {
-                Box(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentAlignment = Alignment.Center,
+                Column(
+                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     TimePicker(state = timePickerState)
                 }
@@ -988,7 +1005,10 @@ private fun SessionTimeEditDialog(
         onDismissRequest = onDismiss,
         title = { Text("แก้เวลาซ้อม") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 TimeEditRow(
                     label = "เริ่ม",
                     timeText = String.format(Locale.ROOT, "%02d:%02d", startHour, startMinute),
@@ -1140,21 +1160,18 @@ private fun SessionStatsRow(
             label = "เวลา",
             modifier = Modifier.weight(1f).fillMaxHeight(),
         ) {
-            Row(verticalAlignment = Alignment.Bottom) {
+            ResponsiveValueUnit(
+                unit = " นาที",
+                unitStyle = MaterialTheme.typography.labelSmall,
+                unitBottomPadding = 2.dp,
+            ) {
                 AnimatedNumberText(
                     targetValue = durationMinutes,
                     style = valueStyle,
                     color = colors.onSurface,
                     maxLines = 1,
                     softWrap = false,
-                )
-                Text(
-                    " นาที",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.onSurfaceVariant,
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier.padding(bottom = 2.dp),
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -1162,7 +1179,11 @@ private fun SessionStatsRow(
             label = "Volume",
             modifier = Modifier.weight(1f).fillMaxHeight(),
         ) {
-            Row(verticalAlignment = Alignment.Bottom) {
+            ResponsiveValueUnit(
+                unit = " kg",
+                unitStyle = MaterialTheme.typography.labelSmall,
+                unitBottomPadding = 2.dp,
+            ) {
                 AnimatedNumberText(
                     targetValue = totalVolumeKg,
                     formatter = Format::compact,
@@ -1170,14 +1191,7 @@ private fun SessionStatsRow(
                     color = colors.onSurface,
                     maxLines = 1,
                     softWrap = false,
-                )
-                Text(
-                    " kg",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.onSurfaceVariant,
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier.padding(bottom = 2.dp),
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -1350,15 +1364,15 @@ private fun SetEditDialog(
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
+                    WorkoutFilterChip(
                         selected = !form.isWarmup,
                         onClick = { form = form.copy(isWarmup = false) },
-                        label = { Text("Working") },
+                        label = "Working",
                     )
-                    FilterChip(
+                    WorkoutFilterChip(
                         selected = form.isWarmup,
                         onClick = { form = form.copy(isWarmup = true) },
-                        label = { Text("Warm-up") },
+                        label = "Warm-up",
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1377,12 +1391,15 @@ private fun SetEditDialog(
                     )
                 }
                 Text("RIR", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     RIR_EDIT_OPTIONS.forEach { (value, label) ->
-                        FilterChip(
+                        WorkoutFilterChip(
                             selected = form.rir == value,
                             onClick = { form = form.copy(rir = value) },
-                            label = { Text(label) },
+                            label = label,
                         )
                     }
                 }

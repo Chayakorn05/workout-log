@@ -30,23 +30,24 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.TrendingUp
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LocalFireDepartment
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -78,9 +79,13 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -106,9 +111,11 @@ import com.chayakorn.workoutlog.ui.cardio.CardioLogSheet
 import com.chayakorn.workoutlog.ui.cardio.CardioPrefill
 import com.chayakorn.workoutlog.ui.common.AnimatedNumberText
 import com.chayakorn.workoutlog.ui.common.ConfirmDialog
+import com.chayakorn.workoutlog.ui.common.ResponsiveValueUnit
 import com.chayakorn.workoutlog.ui.common.ScreenHeader
 import com.chayakorn.workoutlog.ui.common.ThaiDates
 import com.chayakorn.workoutlog.ui.common.WorkoutCard
+import com.chayakorn.workoutlog.ui.common.WorkoutFilterChip
 import com.chayakorn.workoutlog.ui.common.rememberReducedMotion
 import com.chayakorn.workoutlog.ui.theme.CardioColors
 import com.chayakorn.workoutlog.ui.theme.Dimens
@@ -120,6 +127,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private val FALLBACK_DAY_LABELS = listOf("จ", "อ", "พ", "พฤ", "ศ", "ส", "อา")
+private val FALLBACK_FULL_DAY_NAMES = listOf("จันทร์", "อังคาร", "พุธ", "พฤหัสบดี", "ศุกร์", "เสาร์", "อาทิตย์")
 private val CARDIO_GOAL_OPTIONS = listOf(0, 60, 90, 120, 150, 200, 300)
 private val BentoCardMinHeight = 148.dp
 
@@ -240,8 +248,8 @@ fun HomeScreen(
             ) {
                 IconButton(onClick = onOpenAbout) {
                     Icon(
-                        Icons.Outlined.Info,
-                        contentDescription = "เกี่ยวกับแอป",
+                        Icons.Outlined.Settings,
+                        contentDescription = "ตั้งค่าและข้อมูล",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -259,7 +267,7 @@ fun HomeScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(Dimens.CardSpacing),
         ) {
-            item { WeekStrip(state.weekDays) }
+            item { WeekStrip(state.weekDays, state.cardioDaysThisWeek) }
             state.backupReminder?.let { reminder ->
                 item {
                     BackupReminderCard(
@@ -347,7 +355,7 @@ fun HomeScreen(
 
 /** แถบสัปดาห์ จ–อา: วงกลมเขียวมะนาวในวันที่ซ้อมจบแล้ว, ขอบเขียวมะนาวในวันนี้ */
 @Composable
-private fun WeekStrip(days: List<WeekDayStatus>) {
+private fun WeekStrip(days: List<WeekDayStatus>, cardioDays: Set<LocalDate>) {
     val colors = MaterialTheme.colorScheme
     WorkoutCard(
         containerColor = colors.surfaceContainer,
@@ -360,15 +368,35 @@ private fun WeekStrip(days: List<WeekDayStatus>) {
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             if (days.isEmpty()) {
-                FALLBACK_DAY_LABELS.forEach { label ->
-                    WeekDayColumn(label = label, isTrained = false, isToday = false, modifier = Modifier.weight(1f))
+                FALLBACK_DAY_LABELS.forEachIndexed { index, label ->
+                    WeekDayColumn(
+                        label = label,
+                        isTrained = false,
+                        isToday = false,
+                        accessibilityDescription = "${FALLBACK_FULL_DAY_NAMES[index]} ยังไม่ได้ซ้อม",
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             } else {
                 days.forEach { day ->
+                    val hasCardio = day.date in cardioDays
+                    val activityPart = when {
+                        day.isTrained && hasCardio -> "ซ้อมเวทและคาร์ดิโอแล้ว"
+                        day.isTrained -> "ซ้อมแล้ว"
+                        hasCardio -> "คาร์ดิโอแล้ว"
+                        else -> "ยังไม่ได้ซ้อม"
+                    }
+                    val desc = buildString {
+                        append(ThaiDates.fullDayName(day.date.dayOfWeek))
+                        append(' ')
+                        append(activityPart)
+                        if (day.isToday) append(" วันนี้")
+                    }
                     WeekDayColumn(
                         label = day.shortLabel,
                         isTrained = day.isTrained,
                         isToday = day.isToday,
+                        accessibilityDescription = desc,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -382,11 +410,12 @@ private fun WeekDayColumn(
     label: String,
     isTrained: Boolean,
     isToday: Boolean,
+    accessibilityDescription: String,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
     Column(
-        modifier = modifier,
+        modifier = modifier.clearAndSetSemantics { contentDescription = accessibilityDescription },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -577,7 +606,7 @@ private fun RoutineHeroCard(
                         TextButton(
                             onClick = { pickerOpen = true },
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                            modifier = Modifier.height(32.dp),
+                            modifier = Modifier.heightIn(min = 32.dp),
                         ) {
                             Icon(
                                 Icons.Filled.SwapHoriz,
@@ -601,7 +630,7 @@ private fun RoutineHeroCard(
                                                 option.name,
                                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                                                 color = if (isSelected) colors.primary else colors.onSurface,
-                                                maxLines = 1,
+                                                maxLines = 2,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
                                             if (orderTag != null) {
@@ -657,7 +686,7 @@ private fun RoutineHeroCard(
                                     text,
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                 )
                             }
@@ -666,7 +695,7 @@ private fun RoutineHeroCard(
                                 text,
                                 style = MaterialTheme.typography.labelMedium,
                                 color = colors.onSurfaceVariant,
-                                maxLines = 1,
+                                maxLines = 2,
                                 modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp),
                             )
                         }
@@ -693,7 +722,7 @@ private fun RoutineHeroCard(
                     metaParts.joinToString(" · "),
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -712,7 +741,7 @@ private fun RoutineHeroCard(
                 onClick = onStartWorkout,
                 enabled = resuming || state.routine != null,
                 shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth().height(Dimens.BigButtonHeight),
+                modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.BigButtonHeight),
             ) {
                 Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(32.dp))
                 Spacer(Modifier.width(8.dp))
@@ -1024,27 +1053,34 @@ private fun TodayEnergyCard(
             when {
                 bmr != null -> {
                     val totalAllDay = totalInt + bmr
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(onClick = onOpenProfileDialog)
-                            .padding(vertical = 2.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(onClick = onOpenProfileDialog)
+                                .padding(vertical = 2.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "รวมทั้งวัน ~${Format.grouped(totalAllDay.toLong())} kcal (BMR ~${Format.grouped(bmr.toLong())})",
+                                style = MaterialTheme.typography.bodySmall.tabular(),
+                                color = colors.onSurfaceVariant,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Icon(
+                                imageVector = Icons.Outlined.Edit,
+                                contentDescription = "แก้ไขข้อมูลส่วนตัว",
+                                tint = colors.onSurfaceVariant,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
                         Text(
-                            "รวมทั้งวัน ~${Format.grouped(totalAllDay.toLong())} kcal (BMR ~${Format.grouped(bmr.toLong())})",
-                            style = MaterialTheme.typography.bodySmall.tabular(),
+                            "นับ BMR + การซ้อม ไม่รวมการเดินและกิจกรรมอื่น",
+                            style = MaterialTheme.typography.labelSmall,
                             color = colors.onSurfaceVariant,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Icon(
-                            imageVector = Icons.Outlined.Edit,
-                            contentDescription = "แก้ไขข้อมูลส่วนตัว",
-                            tint = colors.onSurfaceVariant,
-                            modifier = Modifier.size(14.dp),
                         )
                     }
                 }
@@ -1179,7 +1215,7 @@ private fun TodayEnergyCard(
                             style = MaterialTheme.typography.bodyMedium.tabular(),
                             fontWeight = FontWeight.SemiBold,
                             color = CardioColors.Main,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
@@ -1234,7 +1270,10 @@ private fun CardioGoalDialog(
         onDismissRequest = onDismiss,
         title = { Text("เป้าคาร์ดิโอต่อสัปดาห์") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 Text(
                     "เลือกจำนวนนาทีคาร์ดิโอที่ตั้งเป้าในแต่ละสัปดาห์",
                     style = MaterialTheme.typography.bodyMedium,
@@ -1245,15 +1284,11 @@ private fun CardioGoalDialog(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     CARDIO_GOAL_OPTIONS.forEach { minutes ->
-                        FilterChip(
+                        WorkoutFilterChip(
                             selected = selected == minutes,
                             onClick = { selected = minutes },
-                            label = {
-                                Text(
-                                    if (minutes == 0) "ปิด" else "$minutes นาที",
-                                    style = MaterialTheme.typography.labelLarge.tabular(),
-                                )
-                            },
+                            label = if (minutes == 0) "ปิด" else "$minutes นาที",
+                            labelStyle = MaterialTheme.typography.labelLarge.tabular(),
                         )
                     }
                 }
@@ -1297,7 +1332,10 @@ private fun ProfileDialog(
         onDismissRequest = onDismiss,
         title = { Text("ข้อมูลส่วนตัว") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 Text(
                     "ใช้คำนวณ BMR เก็บในเครื่องเท่านั้น",
                     style = MaterialTheme.typography.bodySmall,
@@ -1356,21 +1394,21 @@ private fun ProfileDialog(
                         color = colors.onSurfaceVariant,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
+                        WorkoutFilterChip(
                             selected = selectedSex == Sex.MALE,
                             onClick = {
                                 selectedSex = Sex.MALE
                                 sexError = null
                             },
-                            label = { Text("ชาย") },
+                            label = "ชาย",
                         )
-                        FilterChip(
+                        WorkoutFilterChip(
                             selected = selectedSex == Sex.FEMALE,
                             onClick = {
                                 selectedSex = Sex.FEMALE
                                 sexError = null
                             },
-                            label = { Text("หญิง") },
+                            label = "หญิง",
                         )
                     }
                     if (sexError != null) {
@@ -1524,7 +1562,7 @@ private fun WeeklyGoalRingCard(
                 modifier = Modifier.size(64.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
+                Canvas(modifier = Modifier.fillMaxSize().clearAndSetSemantics {}) {
                     val strokePx = 6.dp.toPx()
                     val diameter = size.minDimension - strokePx
                     val topLeft = Offset((size.width - diameter) / 2f, (size.height - diameter) / 2f)
@@ -1565,14 +1603,16 @@ private fun WeeklyGoalRingCard(
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = if (goalReached) FontWeight.SemiBold else FontWeight.Normal,
                     color = if (goalReached) colors.primary else colors.onSurfaceVariant,
-                    maxLines = 1,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 AnimatedNumberText(
                     targetValue = effectiveSetsThisWeek,
                     formatter = { "Effective $it เซ็ต" },
                     style = MaterialTheme.typography.labelSmall.tabular(),
                     color = colors.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = 2,
                 )
             }
         }
@@ -1611,19 +1651,19 @@ private fun WeeklyVolumeBentoCard(
                     color = colors.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(2.dp))
-                Row(verticalAlignment = Alignment.Bottom) {
+                ResponsiveValueUnit(
+                    unit = " kg",
+                    unitStyle = MaterialTheme.typography.bodySmall,
+                    unitBottomPadding = 4.dp,
+                ) {
                     AnimatedNumberText(
                         targetValue = thisWeekVolumeKg,
                         formatter = Format::compact,
                         style = MaterialTheme.typography.headlineMedium.tabular(),
                         color = colors.onSurface,
                         maxLines = 1,
-                    )
-                    Text(
-                        " kg",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant,
-                        modifier = Modifier.padding(bottom = 4.dp),
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -1638,21 +1678,22 @@ private fun WeeklyVolumeBentoCard(
                     "+$positivePct% จากเฉลี่ย 4 สัปดาห์",
                     style = MaterialTheme.typography.labelSmall.tabular(),
                     color = colors.primary,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 prevAvg != null -> Text(
                     "เฉลี่ย 4 สัปดาห์ก่อน ${Format.compact(prevAvg)} kg",
                     style = MaterialTheme.typography.labelSmall.tabular(),
                     color = colors.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 else -> Text(
                     "8 สัปดาห์ล่าสุด",
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -1666,7 +1707,7 @@ private fun VolumeSparkline(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    Canvas(modifier = modifier) {
+    Canvas(modifier = modifier.clearAndSetSemantics {}) {
         val pad = 3.dp.toPx()
         val plotW = (size.width - pad * 2).coerceAtLeast(1f)
         val plotH = (size.height - pad * 2).coerceAtLeast(1f)
@@ -1735,7 +1776,7 @@ private fun LatestPrCard(
                         latestPr.exerciseName,
                         style = MaterialTheme.typography.titleMedium,
                         color = colors.onSurface,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
@@ -1743,7 +1784,8 @@ private fun LatestPrCard(
                         style = MaterialTheme.typography.bodyMedium.tabular(),
                         fontWeight = FontWeight.SemiBold,
                         color = colors.onSurface,
-                        maxLines = 1,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Column {
@@ -1763,7 +1805,7 @@ private fun LatestPrCard(
                             deltaText,
                             style = MaterialTheme.typography.labelMedium.tabular(),
                             color = colors.primary,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
@@ -1771,7 +1813,8 @@ private fun LatestPrCard(
                         ThaiDates.shortDate(latestPr.sessionStartedAt),
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.onSurfaceVariant,
-                        maxLines = 1,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             } else {
@@ -1829,7 +1872,7 @@ private fun StreakBentoCard(
                 if (weeklyStreak > 0) "ซ้อมทุกสัปดาห์" else "เริ่มสัปดาห์นี้เลย",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.onSurfaceVariant,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }
@@ -1849,7 +1892,10 @@ private fun WeeklyGoalDialog(
         onDismissRequest = onDismiss,
         title = { Text("เป้าหมายต่อสัปดาห์") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 Text(
                     "เลือกจำนวนครั้งที่ตั้งเป้าซ้อมในแต่ละสัปดาห์",
                     style = MaterialTheme.typography.bodyMedium,
@@ -1860,15 +1906,11 @@ private fun WeeklyGoalDialog(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     (AppPrefs.MIN_WEEKLY_GOAL..AppPrefs.MAX_WEEKLY_GOAL).forEach { goal ->
-                        FilterChip(
+                        WorkoutFilterChip(
                             selected = selected == goal,
                             onClick = { selected = goal },
-                            label = {
-                                Text(
-                                    "$goal ครั้ง",
-                                    style = MaterialTheme.typography.labelLarge.tabular(),
-                                )
-                            },
+                            label = "$goal ครั้ง",
+                            labelStyle = MaterialTheme.typography.labelLarge.tabular(),
                         )
                     }
                 }
@@ -1943,7 +1985,7 @@ private fun BodyWeightHomeCard(
                 TextButton(
                     onClick = onOpenGraph,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                    modifier = Modifier.height(28.dp),
+                    modifier = Modifier.heightIn(min = 28.dp),
                 ) {
                     Text("ดูกราฟ", style = MaterialTheme.typography.labelMedium)
                 }
@@ -1990,7 +2032,8 @@ private fun BodyWeightHomeCard(
                                 "${BodyWeightStats.formatSignedDeltaKg(weeklyDelta)}/สัปดาห์",
                                 style = MaterialTheme.typography.labelSmall.tabular(),
                                 color = if (towardGoal) colors.primary else colors.onSurfaceVariant,
-                                maxLines = 1,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         state.goalWeightKg?.let { goalKg ->
@@ -2005,7 +2048,7 @@ private fun BodyWeightHomeCard(
                                 goalText,
                                 style = MaterialTheme.typography.labelSmall.tabular(),
                                 color = colors.onSurfaceVariant,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
@@ -2028,7 +2071,7 @@ private fun BodyWeightSparkline(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    Canvas(modifier = modifier) {
+    Canvas(modifier = modifier.clearAndSetSemantics {}) {
         val pad = 4.dp.toPx()
         val plotW = (size.width - pad * 2).coerceAtLeast(1f)
         val plotH = (size.height - pad * 2).coerceAtLeast(1f)
@@ -2102,7 +2145,10 @@ private fun TodayBodyWeightDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (hasTodayEntry) "แก้ไขน้ำหนักวันนี้" else "บันทึกน้ำหนักวันนี้") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 OutlinedTextField(
                     value = text,
                     onValueChange = { next ->

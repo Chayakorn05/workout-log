@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -31,6 +33,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.drawText
@@ -41,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import com.chayakorn.workoutlog.domain.Analytics
 import com.chayakorn.workoutlog.domain.BodyWeightChartPoint
 import com.chayakorn.workoutlog.domain.CardioWeek
+import com.chayakorn.workoutlog.domain.ChartDescriptions
 import com.chayakorn.workoutlog.domain.ChartScale
 import com.chayakorn.workoutlog.domain.DayEnergy
 import com.chayakorn.workoutlog.domain.Format
@@ -342,7 +347,7 @@ fun WeeklyVolumeBarChart(
     selectedIndex: Int?,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    contentDescription: String = "กราฟแท่ง Volume รายสัปดาห์ ${weeks.size} สัปดาห์",
+    contentDescription: String = remember(weeks) { ChartDescriptions.weeklyVolume(weeks) },
 ) {
     VolumeBarChart(
         items = weeks.map { VolumeBarItem(it.volumeKg, formatShortDate(it.weekStartMillis)) },
@@ -362,19 +367,31 @@ private val BarColGap = 6.dp
 /**
  * แถบ Effective Sets ต่อกลุ่มกล้ามเนื้อ (แนวนอน) พร้อมโซนเป้าหมาย 10–20 ต่อเนื่องตลอดความสูง
  * ป้ายสถานะคงข้อความไว้ครบ (ไม่พึ่งสีอย่างเดียว)
+ * เมื่อ fontScale > 1.15 จัดแต่ละแถวเป็น 2 ชั้น (ชื่อ + จำนวน + ป้าย อยู่บน แถบเต็มความกว้างอยู่ล่าง)
  */
 @Composable
 fun MuscleVolumeBars(volumes: List<MuscleVolume>, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
+    val density = LocalDensity.current
+    val isTwoTier = density.fontScale > 1.15f
     val scaleMax = max(24.0, ceil(volumes.maxOfOrNull { it.effectiveSets } ?: 0.0) + 2)
     val measurer = rememberTextMeasurer()
     val axisStyle = MaterialTheme.typography.labelSmall.tabular().copy(color = colors.onSurfaceVariant)
+    val headerHeight = remember(measurer, axisStyle, density) {
+        with(density) {
+            measurer.measure("0", axisStyle).size.height.toDp() + 2.dp
+        }.coerceAtLeast(18.dp)
+    }
 
     Column(modifier.fillMaxWidth()) {
         // หัวแกนกำกับตำแหน่ง 0, 10, 20 ของโซนเป้าหมาย
-        Canvas(Modifier.fillMaxWidth().height(18.dp)) {
-            val plotLeft = (BarLabelWidth + BarColGap).toPx()
-            val plotRight = size.width - (BarColGap + BarValueWidth + BarColGap + BarStatusWidth).toPx()
+        Canvas(Modifier.fillMaxWidth().height(headerHeight)) {
+            val plotLeft = if (isTwoTier) 0f else (BarLabelWidth + BarColGap).toPx()
+            val plotRight = if (isTwoTier) {
+                size.width
+            } else {
+                size.width - (BarColGap + BarValueWidth + BarColGap + BarStatusWidth).toPx()
+            }
             val plotW = (plotRight - plotLeft).coerceAtLeast(0f)
             if (plotW > 0f) {
                 val x0 = plotLeft
@@ -393,8 +410,12 @@ fun MuscleVolumeBars(volumes: List<MuscleVolume>, modifier: Modifier = Modifier)
         // พื้นหลังโซนเป้าหมาย 10–20 ต่อเนื่องตลอดทุกแถว + เส้นประแนวตั้ง
         Box(Modifier.fillMaxWidth()) {
             Canvas(Modifier.matchParentSize()) {
-                val plotLeft = (BarLabelWidth + BarColGap).toPx()
-                val plotRight = size.width - (BarColGap + BarValueWidth + BarColGap + BarStatusWidth).toPx()
+                val plotLeft = if (isTwoTier) 0f else (BarLabelWidth + BarColGap).toPx()
+                val plotRight = if (isTwoTier) {
+                    size.width
+                } else {
+                    size.width - (BarColGap + BarValueWidth + BarColGap + BarStatusWidth).toPx()
+                }
                 val plotW = (plotRight - plotLeft).coerceAtLeast(0f)
                 if (plotW > 0f) {
                     val zx0 = plotLeft + (Analytics.WEEKLY_TARGET_MIN / scaleMax * plotW).toFloat()
@@ -410,49 +431,114 @@ fun MuscleVolumeBars(volumes: List<MuscleVolume>, modifier: Modifier = Modifier)
 
             Column(Modifier.fillMaxWidth()) {
                 volumes.forEach { v ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            v.group.displayName,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.width(BarLabelWidth),
-                        )
-                        Spacer(Modifier.width(BarColGap))
-                        Box(Modifier.weight(1f).height(20.dp)) {
-                            Canvas(Modifier.matchParentSize()) {
-                                val bw = (v.effectiveSets / scaleMax * size.width).toFloat()
-                                if (bw > 0f) {
-                                    val barH = 14.dp.toPx()
-                                    val r = 4.dp.toPx()
-                                    val path = Path().apply {
-                                        addRoundRect(
-                                            RoundRect(
-                                                left = 0f, top = (size.height - barH) / 2, right = bw, bottom = (size.height + barH) / 2,
-                                                topLeftCornerRadius = CornerRadius.Zero, bottomLeftCornerRadius = CornerRadius.Zero,
-                                                topRightCornerRadius = CornerRadius(r, r), bottomRightCornerRadius = CornerRadius(r, r),
-                                            )
-                                        )
-                                    }
-                                    drawPath(path, ChartSeriesColor)
+                    val rowSemantics = Modifier.clearAndSetSemantics {
+                        contentDescription = "${v.group.displayName} ${Format.kg(v.effectiveSets)} เซ็ต ${v.status.label}"
+                    }
+                    if (isTwoTier) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 6.dp)
+                                .then(rowSemantics),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    v.group.displayName,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        Format.kg(v.effectiveSets),
+                                        style = MaterialTheme.typography.titleMedium.tabular(),
+                                        color = colors.onSurface,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                    VolumeStatusPill(v.status)
                                 }
                             }
+                            MuscleBarFill(
+                                effectiveSets = v.effectiveSets,
+                                scaleMax = scaleMax,
+                                modifier = Modifier.fillMaxWidth().height(20.dp),
+                            )
                         }
-                        Spacer(Modifier.width(BarColGap))
-                        Text(
-                            Format.kg(v.effectiveSets),
-                            style = MaterialTheme.typography.titleMedium.tabular(),
-                            color = colors.onSurface,
-                            textAlign = TextAlign.End,
-                            modifier = Modifier.width(BarValueWidth),
-                        )
-                        Spacer(Modifier.width(BarColGap))
-                        Box(Modifier.width(BarStatusWidth), contentAlignment = Alignment.CenterEnd) {
-                            VolumeStatusPill(v.status)
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 5.dp)
+                                .then(rowSemantics),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                v.group.displayName,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.width(BarLabelWidth),
+                            )
+                            Spacer(Modifier.width(BarColGap))
+                            MuscleBarFill(
+                                effectiveSets = v.effectiveSets,
+                                scaleMax = scaleMax,
+                                modifier = Modifier.weight(1f).height(20.dp),
+                            )
+                            Spacer(Modifier.width(BarColGap))
+                            Text(
+                                Format.kg(v.effectiveSets),
+                                style = MaterialTheme.typography.titleMedium.tabular(),
+                                color = colors.onSurface,
+                                textAlign = TextAlign.End,
+                                modifier = Modifier.width(BarValueWidth),
+                            )
+                            Spacer(Modifier.width(BarColGap))
+                            Box(Modifier.width(BarStatusWidth), contentAlignment = Alignment.CenterEnd) {
+                                VolumeStatusPill(v.status)
+                            }
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MuscleBarFill(
+    effectiveSets: Double,
+    scaleMax: Double,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier) {
+        Canvas(Modifier.matchParentSize()) {
+            val bw = (effectiveSets / scaleMax * size.width).toFloat()
+            if (bw > 0f) {
+                val barH = 14.dp.toPx()
+                val r = 4.dp.toPx()
+                val path = Path().apply {
+                    addRoundRect(
+                        RoundRect(
+                            left = 0f, top = (size.height - barH) / 2, right = bw, bottom = (size.height + barH) / 2,
+                            topLeftCornerRadius = CornerRadius.Zero, bottomLeftCornerRadius = CornerRadius.Zero,
+                            topRightCornerRadius = CornerRadius(r, r), bottomRightCornerRadius = CornerRadius(r, r),
+                        )
+                    )
+                }
+                drawPath(path, ChartSeriesColor)
             }
         }
     }
@@ -529,12 +615,13 @@ fun BodyWeightLineChart(
 
     fun xFraction(i: Int): Float =
         if (dMax == dMin) 0.5f else ((points[i].epochDay - dMin).toDouble() / (dMax - dMin)).toFloat()
+    val chartDescription = remember(points) { ChartDescriptions.bodyWeightTrend(points) }
 
     Canvas(
         modifier
             .fillMaxWidth()
             .height(220.dp)
-            .semantics { contentDescription = "กราฟแนวโน้มน้ำหนักตัว ${points.size} วัน" }
+            .semantics { contentDescription = chartDescription }
             .pointerInput(points) {
                 detectTapGestures { offset ->
                     onSelect(nearestIndex(offset.x, size.width.toFloat(), ChartLeft.toPx(), ChartRight.toPx(), points.size, ::xFraction))
@@ -674,12 +761,13 @@ fun WeeklyEnergyStackedBarChart(
     val measurer = rememberTextMeasurer()
     val maxKcal = days.maxOf { it.totalKcal }.coerceAtLeast(100.0)
     val scale = ChartScale.nice(0.0, maxKcal)
+    val chartDescription = remember(days) { ChartDescriptions.weeklyEnergy(days) }
 
     Canvas(
         modifier
             .fillMaxWidth()
             .height(200.dp)
-            .semantics { contentDescription = "กราฟแท่งพลังงานรายวัน 7 วัน จันทร์ถึงอาทิตย์" }
+            .semantics { contentDescription = chartDescription }
             .pointerInput(days) {
                 detectTapGestures { offset ->
                     onSelect(barIndexAt(offset.x, size.width.toFloat(), VolumeChartLeft.toPx(), ChartRight.toPx(), days.size))
@@ -802,12 +890,13 @@ fun CardioWeeklyMinutesBarChart(
         if (goalMinutes > 0) goalMinutes.toDouble() else 0.0,
     ).coerceAtLeast(10.0)
     val scale = ChartScale.nice(0.0, maxVal)
+    val chartDescription = remember(weeks, goalMinutes) { ChartDescriptions.cardioWeeklyMinutes(weeks, goalMinutes) }
 
     Canvas(
         modifier
             .fillMaxWidth()
             .height(200.dp)
-            .semantics { contentDescription = "กราฟแท่งนาทีคาร์ดิโอ ${weeks.size} สัปดาห์ล่าสุด" }
+            .semantics { contentDescription = chartDescription }
             .pointerInput(weeks) {
                 detectTapGestures { offset ->
                     onSelect(barIndexAt(offset.x, size.width.toFloat(), VolumeChartLeft.toPx(), ChartRight.toPx(), weeks.size))

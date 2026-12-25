@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import kotlin.random.Random
@@ -57,6 +58,7 @@ fun AnimatedNumberText(
     fontWeight: FontWeight? = null,
     maxLines: Int = Int.MAX_VALUE,
     softWrap: Boolean = true,
+    overflow: TextOverflow = TextOverflow.Clip,
     durationMillis: Int = 600,
 ) {
     val reducedMotion = rememberReducedMotion()
@@ -98,6 +100,7 @@ fun AnimatedNumberText(
         fontWeight = fontWeight,
         maxLines = maxLines,
         softWrap = softWrap,
+        overflow = overflow,
     )
 }
 
@@ -111,6 +114,7 @@ fun AnimatedNumberText(
     fontWeight: FontWeight? = null,
     maxLines: Int = Int.MAX_VALUE,
     softWrap: Boolean = true,
+    overflow: TextOverflow = TextOverflow.Clip,
     durationMillis: Int = 600,
 ) {
     AnimatedNumberText(
@@ -122,6 +126,7 @@ fun AnimatedNumberText(
         fontWeight = fontWeight,
         maxLines = maxLines,
         softWrap = softWrap,
+        overflow = overflow,
         durationMillis = durationMillis,
     )
 }

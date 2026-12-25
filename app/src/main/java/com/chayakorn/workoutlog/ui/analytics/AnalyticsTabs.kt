@@ -5,6 +5,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -19,8 +21,10 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -30,7 +34,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -69,6 +72,7 @@ import com.chayakorn.workoutlog.domain.BodyWeightChartPoint
 import com.chayakorn.workoutlog.domain.BodyWeightInput
 import com.chayakorn.workoutlog.domain.BodyWeightRange
 import com.chayakorn.workoutlog.domain.BodyWeightStats
+import com.chayakorn.workoutlog.domain.ChartDescriptions
 import com.chayakorn.workoutlog.domain.ExerciseMetric
 import com.chayakorn.workoutlog.domain.ExerciseRecords
 import com.chayakorn.workoutlog.domain.Format
@@ -79,6 +83,7 @@ import com.chayakorn.workoutlog.domain.Weeks
 import com.chayakorn.workoutlog.ui.common.ConfirmDialog
 import com.chayakorn.workoutlog.ui.common.ThaiDates
 import com.chayakorn.workoutlog.ui.common.WorkoutCard
+import com.chayakorn.workoutlog.ui.common.WorkoutFilterChip
 import com.chayakorn.workoutlog.ui.common.rememberReducedMotion
 import com.chayakorn.workoutlog.ui.theme.Dimens
 import com.chayakorn.workoutlog.ui.theme.tabular
@@ -365,14 +370,14 @@ private fun RecordTile(
                 title,
                 style = MaterialTheme.typography.labelMedium,
                 color = colors.onSurfaceVariant,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
                 value ?: "–",
                 style = MaterialTheme.typography.bodyMedium.tabular().copy(fontWeight = FontWeight.SemiBold),
                 color = if (value != null) colors.onSurface else colors.onSurfaceVariant,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 2.dp),
             )
@@ -381,7 +386,7 @@ private fun RecordTile(
                     formatShortDate(dateMillis),
                     style = MaterialTheme.typography.labelMedium,
                     color = colors.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -424,8 +429,7 @@ private fun TrendTable(points: List<TrendPoint>, metric: ExerciseMetric) {
                     style = MaterialTheme.typography.bodyMedium.tabular(),
                     color = colors.onSurface,
                     textAlign = TextAlign.End,
-                    maxLines = 1,
-                    softWrap = false,
+                    maxLines = 2,
                     modifier = Modifier.width(84.dp),
                 )
             }
@@ -480,11 +484,12 @@ fun WeeklyVolumeTabContent(
                 modifier = Modifier.padding(top = 8.dp),
             )
 
+            val monthlyDescription = remember(months) { ChartDescriptions.monthlyVolume(months) }
             VolumeBarChart(
                 items = months.map { VolumeBarItem(it.volumeKg, ThaiDates.shortMonth(it.month)) },
                 selectedIndex = selectedWeek,
                 onSelect = { onSelectWeek(it) },
-                contentDescription = "กราฟแท่ง Volume รายเดือน ${months.size} เดือน",
+                contentDescription = monthlyDescription,
                 modifier = Modifier.padding(top = 8.dp),
             )
             Text(
@@ -528,11 +533,12 @@ fun WeeklyVolumeTabContent(
                 modifier = Modifier.padding(top = 8.dp),
             )
 
+            val weeklyDescription = remember(weeks) { ChartDescriptions.weeklyVolume(weeks) }
             WeeklyVolumeBarChart(
                 weeks = weeks,
                 selectedIndex = selectedWeek,
                 onSelect = { onSelectWeek(it) },
-                contentDescription = "กราฟแท่ง Volume รายสัปดาห์ ${weeks.size} สัปดาห์",
+                contentDescription = weeklyDescription,
                 modifier = Modifier.padding(top = 8.dp),
             )
             Text(
@@ -627,8 +633,7 @@ private fun MonthlyVolumeTable(months: List<MonthVolume>) {
                     style = MaterialTheme.typography.bodyMedium.tabular(),
                     color = colors.onSurface,
                     textAlign = TextAlign.End,
-                    maxLines = 1,
-                    softWrap = false,
+                    maxLines = 2,
                     modifier = Modifier.width(104.dp),
                 )
             }
@@ -668,8 +673,7 @@ private fun WeeklyVolumeTable(weeks: List<WeekVolume>) {
                     style = MaterialTheme.typography.bodyMedium.tabular(),
                     color = colors.onSurface,
                     textAlign = TextAlign.End,
-                    maxLines = 1,
-                    softWrap = false,
+                    maxLines = 2,
                     modifier = Modifier.width(104.dp),
                 )
             }
@@ -725,6 +729,7 @@ fun MuscleSetsTabContent(
 // ---------------------------------------------------------------------------
 // แท็บ 4: น้ำหนักตัว (กราฟแนวโน้ม + เป้าหมาย + ประวัติ)
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BodyWeightTabContent(
     state: AnalyticsUiState,
@@ -834,15 +839,18 @@ fun BodyWeightTabContent(
             )
 
             Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 BodyWeightRange.entries.forEach { range ->
-                    FilterChip(
+                    WorkoutFilterChip(
                         selected = state.bodyWeightRange == range,
                         onClick = {
                             onSelectRange(range)
                             onSelectPoint(null)
                         },
-                        label = { Text(range.label) },
+                        label = range.label,
                     )
                 }
             }
@@ -1121,7 +1129,10 @@ private fun AddBodyWeightDialog(
         onDismissRequest = onDismiss,
         title = { Text("บันทึกน้ำหนักตัว") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 OutlinedButton(
                     onClick = { datePickerOpen = true },
                     modifier = Modifier.fillMaxWidth(),
@@ -1189,7 +1200,10 @@ private fun EditBodyWeightDialog(
         onDismissRequest = onDismiss,
         title = { Text("แก้ไขน้ำหนัก") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Text(
                     ThaiDates.fullDate(epochDayToMillis(entry.epochDay)),
                     style = MaterialTheme.typography.bodyMedium,
@@ -1253,7 +1267,10 @@ private fun GoalWeightDialog(
         onDismissRequest = onDismiss,
         title = { Text("เป้าหมายน้ำหนักตัว") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 OutlinedTextField(
                     value = text,
                     onValueChange = { next ->

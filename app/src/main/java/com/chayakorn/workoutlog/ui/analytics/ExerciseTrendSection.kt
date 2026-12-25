@@ -14,12 +14,14 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.chayakorn.workoutlog.domain.Analytics
+import com.chayakorn.workoutlog.domain.ChartDescriptions
 import com.chayakorn.workoutlog.domain.ExerciseMetric
 import com.chayakorn.workoutlog.domain.Format
 import com.chayakorn.workoutlog.domain.TrendPoint
@@ -73,8 +75,7 @@ fun ExerciseTrendSection(
                     label = {
                         Text(
                             text = metric.label,
-                            maxLines = 1,
-                            softWrap = false,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                     },
@@ -117,12 +118,15 @@ fun ExerciseTrendSection(
             firstTime = points.first().sessionStartedAt,
         )
 
+        val chartDescription = remember(activeMetric, points) {
+            ChartDescriptions.exerciseTrend(activeMetric, points)
+        }
         TrendLineChart(
             points = points,
             selectedIndex = selectedPoint,
             onSelect = { onSelectPoint(it) },
             formatTick = if (activeMetric == ExerciseMetric.VOLUME) Format::compact else Format::kg,
-            contentDescription = "กราฟแนวโน้ม ${activeMetric.label} ${points.size} รอบ",
+            contentDescription = chartDescription,
             modifier = Modifier
                 .padding(top = 8.dp)
                 .height(chartHeight),

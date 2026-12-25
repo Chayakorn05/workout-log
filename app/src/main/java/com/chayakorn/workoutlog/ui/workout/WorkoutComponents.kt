@@ -15,13 +15,15 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -52,9 +54,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.LocalMinimumInteractiveComponentSize
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.unit.Dp
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -81,9 +80,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -96,8 +97,10 @@ import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
 import com.chayakorn.workoutlog.domain.Format
 import com.chayakorn.workoutlog.domain.PlateCalculator
+import com.chayakorn.workoutlog.domain.ProgressionAdvice
 import com.chayakorn.workoutlog.domain.RestTimerState
 import com.chayakorn.workoutlog.domain.SetInput
+import com.chayakorn.workoutlog.domain.SpokenText
 import com.chayakorn.workoutlog.domain.WarmupCalculator
 import com.chayakorn.workoutlog.domain.WarmupSet
 import com.chayakorn.workoutlog.ui.common.WorkoutCard
@@ -106,14 +109,14 @@ import com.chayakorn.workoutlog.ui.theme.tabular
 import kotlinx.coroutines.delay
 
 /** ความกว้างคอลัมน์ของตารางเซ็ต (หัวตารางกับแถวต้องตรงกัน) */
-// รวมความกว้างคงที่ 248dp + ช่องว่าง 20dp = 268dp เหลือให้ Previous ~52dp บนจอแคบ 360dp
-private val ColSet = 40.dp
-private val ColWeight = 64.dp
-private val ColReps = 52.dp
+// รวมความกว้างคงที่ 246dp + ช่องว่าง 15dp = 261dp เหลือให้ Previous ~67dp บนจอแคบ 360dp
+private val ColSet = 44.dp
+private val ColWeight = 60.dp
+private val ColReps = 50.dp
 private val ColRir = 44.dp
 private val ColTick = 48.dp
-private val ColGap = 4.dp
-private val SetRowHeight = 44.dp
+private val ColGap = 3.dp
+private val SetRowHeight = 48.dp
 
 private val RIR_OPTIONS = listOf(0.0 to "0", 1.0 to "1", 2.0 to "2", 3.0 to "3+")
 
@@ -175,13 +178,14 @@ fun ExerciseCard(
     val isTargetReached = block.doneWorkingSets >= block.targetSets
 
     WorkoutCard(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp)) {
+        Column(Modifier.padding(horizontal = 10.dp, vertical = 10.dp)) {
             // หัวการ์ด: แตะเพื่อกางหรือพับได้ทุกเมื่อ
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .clickable { expanded = !expanded }
                     .padding(vertical = 2.dp),
@@ -279,7 +283,7 @@ fun ExerciseCard(
                             summaryLine,
                             style = MaterialTheme.typography.bodySmall.tabular(),
                             color = colors.onSurfaceVariant,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(top = 4.dp),
                         )
@@ -293,7 +297,7 @@ fun ExerciseCard(
                                 summaryLine,
                                 style = MaterialTheme.typography.bodySmall.tabular(),
                                 color = colors.onSurfaceVariant,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
                             )
@@ -310,54 +314,65 @@ fun ExerciseCard(
                     }
 
                     // แถวปุ่มเสริมของท่า: ฟอร์ม + Warm-up + สลับท่า (อยู่บรรทัดเดียวบนจอ 360dp)
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                    ) {
-                        if (block.formNotes.isNotBlank()) {
+                    val fontScale = LocalDensity.current.fontScale
+                    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                        val compactSwap = block.formNotes.isNotBlank() && (fontScale > 1.15f || maxWidth < 310.dp)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            if (block.formNotes.isNotBlank()) {
+                                TextButton(
+                                    onClick = { showNotes = !showNotes },
+                                    colors = ButtonDefaults.textButtonColors(contentColor = colors.secondary),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                    modifier = Modifier
+                                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                        .semantics {
+                                            contentDescription = if (showNotes) "ซ่อนคำแนะนำฟอร์ม" else "แสดงคำแนะนำฟอร์ม"
+                                        },
+                                ) {
+                                    Text(
+                                        "ฟอร์ม",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.clearAndSetSemantics {},
+                                    )
+                                    Icon(
+                                        if (showNotes) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
                             TextButton(
-                                onClick = { showNotes = !showNotes },
-                                colors = ButtonDefaults.textButtonColors(contentColor = colors.secondary),
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                                modifier = Modifier.height(34.dp),
+                                onClick = onOpenWarmup,
+                                colors = ButtonDefaults.textButtonColors(contentColor = colors.primary),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                modifier = Modifier
+                                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                    .semantics { contentDescription = "เปิดตัวช่วย Warm-up" },
                             ) {
+                                Icon(
+                                    Icons.Filled.Whatshot,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(Modifier.width(4.dp))
                                 Text(
-                                    "ฟอร์ม",
+                                    "Warm-up",
                                     style = MaterialTheme.typography.labelLarge,
                                     maxLines = 1,
                                     softWrap = false,
-                                    modifier = Modifier.semantics { contentDescription = "คำแนะนำฟอร์ม" },
-                                )
-                                Icon(
-                                    if (showNotes) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                                    contentDescription = if (showNotes) "ซ่อนคำแนะนำฟอร์ม" else "แสดงคำแนะนำฟอร์ม",
-                                    modifier = Modifier.size(18.dp),
+                                    modifier = Modifier.clearAndSetSemantics {},
                                 )
                             }
-                        }
-                        TextButton(
-                            onClick = onOpenWarmup,
-                            colors = ButtonDefaults.textButtonColors(contentColor = colors.primary),
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                            modifier = Modifier.height(34.dp),
-                        ) {
-                            Icon(
-                                Icons.Filled.Whatshot,
-                                contentDescription = "เปิดตัวช่วย Warm-up",
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                "Warm-up",
-                                style = MaterialTheme.typography.labelLarge,
-                                maxLines = 1,
-                                softWrap = false,
-                            )
-                        }
-                        if (block.canSwap) {
-                            Spacer(Modifier.weight(1f))
-                            SwapExerciseActionButton(onClick = onOpenSwap)
+                            if (block.canSwap) {
+                                Spacer(Modifier.weight(1f))
+                                SwapExerciseActionButton(onClick = onOpenSwap, iconOnly = compactSwap)
+                            }
                         }
                     }
                     if (block.formNotes.isNotBlank()) {
@@ -372,10 +387,17 @@ fun ExerciseCard(
                     }
 
                     SetTableHeader()
+                    val targetWeightKg = (block.advice as? ProgressionAdvice.IncreaseWeight)?.newWeightKg
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        var warmupCount = 0
                         block.rows.forEach { row ->
+                            val warmupNumber = if (row.isWarmup) ++warmupCount else 0
                             SetRow(
                                 row = row,
+                                warmupNumber = warmupNumber,
+                                minReps = block.minReps,
+                                maxReps = block.maxReps,
+                                targetWeightKg = if (!row.isWarmup) targetWeightKg else null,
                                 repsPlaceholder = "${block.minReps}–${block.maxReps}",
                                 canRemove = !row.isDone && block.rows.size > 1,
                                 onWeightChange = { onWeightChange(row.key, it) },
@@ -390,8 +412,8 @@ fun ExerciseCard(
                     if (!block.isSuperseded) {
                         TextButton(
                             onClick = onAddSet,
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                            modifier = Modifier.padding(top = 4.dp).height(36.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                         ) {
                             Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
@@ -412,22 +434,28 @@ private fun StartRestPillButton(
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    // สูงเท่าปุ่มอื่นในการ์ด: พื้นที่แตะ 48dp ของ Material ทำให้การ์ดทุกใบสูงขึ้นเกินจำเป็น
-    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+    // ครอบด้วย Box ขนาด 48dp ให้กดง่าย แต่ยังคงทรงเม็ดยาขนาดกะทัดรัดด้านใน
+    Box(
+        modifier = Modifier
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = "เริ่มพัก $restText ของ $exerciseName" },
+        contentAlignment = Alignment.Center,
+    ) {
         Surface(
-            onClick = onClick,
             color = Color.Transparent,
             contentColor = colors.primary,
             border = BorderStroke(1.dp, colors.primary),
             shape = RoundedCornerShape(999.dp),
-            modifier = Modifier
-                .height(32.dp)
-                .semantics { contentDescription = "เริ่มพัก $restText ของ $exerciseName" },
+            modifier = Modifier.heightIn(min = 32.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.padding(horizontal = 12.dp),
+                modifier = Modifier
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                    .clearAndSetSemantics {},
             ) {
                 Icon(Icons.Outlined.Timer, contentDescription = null, modifier = Modifier.size(14.dp))
                 Text(
@@ -489,8 +517,8 @@ internal fun ExerciseChangeBadges(
                 if (block.canRevert) {
                     TextButton(
                         onClick = onRevertSwap,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                        modifier = Modifier.height(34.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                     ) {
                         Text("เปลี่ยนกลับ", style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
                     }
@@ -523,8 +551,8 @@ internal fun ExerciseChangeBadges(
                     TextButton(
                         onClick = onRemoveAdded,
                         colors = ButtonDefaults.textButtonColors(contentColor = colors.onSurfaceVariant),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                        modifier = Modifier.height(34.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                     ) {
                         Text("เอาออก", style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
                     }
@@ -558,7 +586,7 @@ internal fun ExerciseHistoryIconButton(
 ) {
     Box(
         modifier = Modifier
-            .size(34.dp)
+            .size(48.dp)
             .clip(RoundedCornerShape(8.dp))
             .clickable(
                 role = Role.Button,
@@ -576,51 +604,64 @@ internal fun ExerciseHistoryIconButton(
     }
 }
 
-/** ปุ่ม "สลับท่า" พื้นโปร่ง ขอบ primary บางๆ มุม 8dp สูง 34dp (ย่อเหลือไอคอนได้เมื่อพื้นที่แคบ) */
+/** ปุ่ม "สลับท่า" พื้นโปร่ง ขอบ primary บางๆ มุม 8dp สูง 34dp (พื้นที่แตะ 48dp; ย่อเหลือไอคอนได้เมื่อพื้นที่แคบ) */
 @Composable
 internal fun SwapExerciseActionButton(
     onClick: () -> Unit,
     iconOnly: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
-    Surface(
-        onClick = onClick,
-        color = Color.Transparent,
-        contentColor = colors.primary,
-        border = BorderStroke(1.dp, colors.primary),
-        shape = RoundedCornerShape(8.dp),
+    Box(
         modifier = Modifier
-            .height(34.dp)
-            .then(if (iconOnly) Modifier.width(34.dp) else Modifier),
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .then(
+                if (iconOnly) Modifier.semantics { contentDescription = "สลับท่า" } else Modifier
+            ),
+        contentAlignment = Alignment.Center,
     ) {
-        if (iconOnly) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    Icons.Filled.SwapHoriz,
-                    contentDescription = "สลับท่า",
-                    tint = colors.primary,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-        } else {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.padding(horizontal = 10.dp),
-            ) {
-                Icon(
-                    Icons.Filled.SwapHoriz,
-                    contentDescription = null,
-                    tint = colors.primary,
-                    modifier = Modifier.size(16.dp),
-                )
-                Text(
-                    text = "สลับท่า",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = colors.primary,
-                    maxLines = 1,
-                    softWrap = false,
-                )
+        Surface(
+            color = Color.Transparent,
+            contentColor = colors.primary,
+            border = BorderStroke(1.dp, colors.primary),
+            shape = RoundedCornerShape(8.dp),
+            modifier = Modifier
+                .heightIn(min = 34.dp)
+                .then(if (iconOnly) Modifier.widthIn(min = 34.dp) else Modifier),
+        ) {
+            if (iconOnly) {
+                Box(
+                    modifier = Modifier.padding(8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Filled.SwapHoriz,
+                        contentDescription = null,
+                        tint = colors.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                ) {
+                    Icon(
+                        Icons.Filled.SwapHoriz,
+                        contentDescription = null,
+                        tint = colors.primary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = "สลับท่า",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colors.primary,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
             }
         }
     }
@@ -654,12 +695,12 @@ private fun SetTableHeader() {
     val style = MaterialTheme.typography.labelSmall
     val color = MaterialTheme.colorScheme.onSurfaceVariant
     Row(
-        Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 3.dp),
+        Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(ColGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text("Set", style = style, color = color, textAlign = TextAlign.Center, maxLines = 1, softWrap = false, modifier = Modifier.width(ColSet))
-        Text("Previous", style = style, color = color, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Text(if (LocalDensity.current.fontScale > 1.3f) "Prev" else "Previous", style = style, color = color, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         Text("kg", style = style, color = color, textAlign = TextAlign.Center, maxLines = 1, softWrap = false, modifier = Modifier.width(ColWeight))
         Text("Reps", style = style, color = color, textAlign = TextAlign.Center, maxLines = 1, softWrap = false, modifier = Modifier.width(ColReps))
         Text("RIR", style = style, color = color, textAlign = TextAlign.Center, maxLines = 1, softWrap = false, modifier = Modifier.width(ColRir))
@@ -671,6 +712,10 @@ private fun SetTableHeader() {
 @Composable
 private fun SetRow(
     row: SetRowUi,
+    warmupNumber: Int,
+    minReps: Int,
+    maxReps: Int,
+    targetWeightKg: Double?,
     repsPlaceholder: String,
     canRemove: Boolean,
     onWeightChange: (String) -> Unit,
@@ -687,6 +732,7 @@ private fun SetRow(
         label = "setRowBackground",
     )
     val errorText = if (row.hasError) SetInput.errorMessage(row.weight, row.reps) else null
+    val setName = SpokenText.setName(row.isWarmup, row.label, warmupNumber)
 
     Column(Modifier.fillMaxWidth()) {
         Row(
@@ -698,6 +744,7 @@ private fun SetRow(
         ) {
             SetBadgeButton(
                 label = row.label,
+                menuDescription = SpokenText.setMenuButton(row.isWarmup, row.label, warmupNumber),
                 isWarmup = row.isWarmup,
                 isDone = row.isDone,
                 canRemove = canRemove,
@@ -710,25 +757,32 @@ private fun SetRow(
                 color = colors.onSurfaceVariant.copy(alpha = 0.7f),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .clearAndSetSemantics {
+                        contentDescription = SpokenText.previousSet(row.previousText)
+                    },
             )
             NumberField(
                 value = row.weight, onValueChange = onWeightChange, placeholder = "kg",
                 decimal = true, enabled = !row.isDone, isError = row.hasError && SetInput.parseWeight(row.weight) == null,
+                fieldDescription = SpokenText.weightField(setName, row.weight, targetWeightKg),
                 modifier = Modifier.width(ColWeight),
             )
             NumberField(
                 value = row.reps, onValueChange = onRepsChange, placeholder = repsPlaceholder,
                 decimal = false, enabled = !row.isDone, isError = row.hasError && SetInput.parseReps(row.reps) == null,
+                fieldDescription = SpokenText.repsField(setName, row.reps, minReps, maxReps),
                 modifier = Modifier.width(ColReps),
             )
             RirPickerButton(
+                setName = setName,
                 rir = row.rir,
                 isWarmup = row.isWarmup,
                 enabled = !row.isDone,
                 onSelect = onRirSelect,
             )
-            TickButton(done = row.isDone, onClick = onTick)
+            TickButton(setName = setName, done = row.isDone, onClick = onTick)
         }
         if (errorText != null) {
             Text(
@@ -747,6 +801,7 @@ private fun SetRow(
 @Composable
 private fun SetBadgeButton(
     label: String,
+    menuDescription: String,
     isWarmup: Boolean,
     isDone: Boolean,
     canRemove: Boolean,
@@ -759,7 +814,8 @@ private fun SetBadgeButton(
     Box {
         Box(
             Modifier
-                .size(ColSet, SetRowHeight)
+                .width(ColSet)
+                .heightIn(min = SetRowHeight)
                 .clip(RoundedCornerShape(10.dp))
                 .background(
                     when {
@@ -768,13 +824,15 @@ private fun SetBadgeButton(
                         else -> colors.surfaceContainerHighest
                     }
                 )
-                .clickable { menuOpen = true },
+                .clickable(role = Role.Button) { menuOpen = true }
+                .semantics { contentDescription = menuDescription },
             contentAlignment = Alignment.Center,
         ) {
             Text(
                 label,
                 style = MaterialTheme.typography.titleMedium.tabular(),
                 color = if (isWarmup) colors.primary else colors.onSurface,
+                modifier = Modifier.clearAndSetSemantics {},
             )
         }
         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
@@ -815,6 +873,7 @@ private fun SetBadgeButton(
 /** ปุ่มเลือก RIR แบบกะทัดรัดในแถวเดียว: แตะเปิด DropdownMenu (0, 1, 2, 3+, ไม่ระบุ) */
 @Composable
 private fun RirPickerButton(
+    setName: String,
     rir: Double?,
     isWarmup: Boolean,
     enabled: Boolean,
@@ -828,7 +887,8 @@ private fun RirPickerButton(
     Box {
         Box(
             Modifier
-                .size(ColRir, SetRowHeight)
+                .width(ColRir)
+                .heightIn(min = SetRowHeight)
                 .clip(shape)
                 .background(
                     when {
@@ -846,7 +906,11 @@ private fun RirPickerButton(
                     },
                     shape = shape,
                 )
-                .clickable(enabled = enabled) { menuOpen = true },
+                .clickable(enabled = enabled, role = Role.Button) { menuOpen = true }
+                .semantics {
+                    contentDescription = SpokenText.rirButton(setName)
+                    stateDescription = SpokenText.rirState(rir)
+                },
             contentAlignment = Alignment.Center,
         ) {
             Text(
@@ -860,6 +924,7 @@ private fun RirPickerButton(
                 },
                 maxLines = 1,
                 softWrap = false,
+                modifier = Modifier.clearAndSetSemantics {},
             )
         }
         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
@@ -914,7 +979,7 @@ private fun RirPickerButton(
 
 /** ปุ่มติ๊กจบเซ็ต พร้อมแอนิเมชันเด้งและเปลี่ยนสี/ไอคอนตอนติ๊ก */
 @Composable
-private fun TickButton(done: Boolean, onClick: () -> Unit) {
+private fun TickButton(setName: String, done: Boolean, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val reducedMotion = rememberReducedMotion()
     val scale = remember { Animatable(1f) }
@@ -967,7 +1032,8 @@ private fun TickButton(done: Boolean, onClick: () -> Unit) {
 
     Box(
         Modifier
-            .size(ColTick, SetRowHeight)
+            .width(ColTick)
+            .heightIn(min = SetRowHeight)
             .graphicsLayer {
                 scaleX = scale.value
                 scaleY = scale.value
@@ -975,12 +1041,13 @@ private fun TickButton(done: Boolean, onClick: () -> Unit) {
             .clip(RoundedCornerShape(10.dp))
             .background(bgColor)
             .border(2.dp, borderColor, RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick),
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = SpokenText.tickAction(setName, done) },
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             Icons.Filled.Check,
-            contentDescription = if (done) "ยกเลิกเซ็ตนี้" else "จบเซ็ต",
+            contentDescription = null,
             tint = iconTint,
             modifier = Modifier
                 .size(22.dp)
@@ -1001,6 +1068,7 @@ private fun NumberField(
     decimal: Boolean,
     enabled: Boolean,
     isError: Boolean,
+    fieldDescription: String,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -1056,11 +1124,14 @@ private fun NumberField(
             imeAction = ImeAction.Next,
         ),
         cursorBrush = SolidColor(colors.primary),
-        modifier = modifier.height(SetRowHeight),
+        modifier = modifier
+            .heightIn(min = SetRowHeight)
+            .semantics { contentDescription = fieldDescription },
         decorationBox = { inner ->
             Box(
                 Modifier
-                    .fillMaxSize()
+                    .fillMaxWidth()
+                    .heightIn(min = SetRowHeight)
                     .background(if (enabled) colors.background else Color.Transparent, shape)
                     .border(
                         width = if (isError || (isFocused && enabled)) 2.dp else 1.dp,
@@ -1078,6 +1149,7 @@ private fun NumberField(
                         textAlign = TextAlign.Center,
                         maxLines = 1,
                         softWrap = false,
+                        modifier = Modifier.clearAndSetSemantics {},
                     )
                 }
                 inner()
@@ -1120,34 +1192,58 @@ fun RestTimerBar(
             .padding(horizontal = 12.dp, vertical = 10.dp)
             .fillMaxWidth(),
     ) {
-        Column(Modifier.clip(pillShape).clickable(onClick = onClick)) {
+        Column(
+            Modifier
+                .clip(pillShape)
+                .clickable(onClickLabel = "ขยายตัวจับเวลา", onClick = onClick),
+        ) {
             Row(
-                Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Icon(
                     Icons.Outlined.Schedule,
-                    contentDescription = "จับเวลาพัก",
+                    contentDescription = null,
                     tint = colors.onPrimary,
                     modifier = Modifier.size(20.dp),
                 )
+                val remainingMillis = state.remainingMillis(now)
                 Text(
-                    Format.countdown(state.remainingMillis(now)),
+                    Format.countdown(remainingMillis),
                     style = MaterialTheme.typography.titleLarge.tabular(),
                     fontWeight = FontWeight.Bold,
                     color = colors.onPrimary,
-                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clearAndSetSemantics {
+                            contentDescription = SpokenText.restRemaining(remainingMillis)
+                        },
                 )
-                TimerAdjustChip("−15", onMinus)
-                TimerAdjustChip("+15", onPlus)
+                TimerAdjustChip(
+                    label = "−15",
+                    description = SpokenText.adjustRest(-RestTimerState.ADJUST_STEP_SECONDS),
+                    onClick = onMinus,
+                )
+                TimerAdjustChip(
+                    label = "+15",
+                    description = SpokenText.adjustRest(RestTimerState.ADJUST_STEP_SECONDS),
+                    onClick = onPlus,
+                )
                 TextButton(
                     onClick = onSkip,
                     colors = ButtonDefaults.textButtonColors(contentColor = colors.onPrimary),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                    modifier = Modifier.height(34.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                 ) {
-                    Text("ข้าม", style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        "ข้าม",
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
                 }
             }
             LinearProgressIndicator(
@@ -1163,21 +1259,39 @@ fun RestTimerBar(
 }
 
 @Composable
-private fun TimerAdjustChip(label: String, onClick: () -> Unit) {
+private fun TimerAdjustChip(
+    label: String,
+    description: String,
+    onClick: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
-    Surface(
-        onClick = onClick,
-        color = colors.onPrimary.copy(alpha = 0.14f),
-        contentColor = colors.onPrimary,
-        shape = RoundedCornerShape(10.dp),
+    Box(
+        modifier = Modifier
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
     ) {
-        Box(
-            modifier = Modifier
-                .height(34.dp)
-                .padding(horizontal = 10.dp),
-            contentAlignment = Alignment.Center,
+        Surface(
+            color = colors.onPrimary.copy(alpha = 0.14f),
+            contentColor = colors.onPrimary,
+            shape = RoundedCornerShape(10.dp),
         ) {
-            Text(label, style = MaterialTheme.typography.labelLarge.tabular())
+            Box(
+                modifier = Modifier
+                    .heightIn(min = 34.dp)
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    label,
+                    style = MaterialTheme.typography.labelLarge.tabular(),
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.clearAndSetSemantics {},
+                )
+            }
         }
     }
 }

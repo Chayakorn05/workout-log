@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -47,6 +46,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -60,6 +61,7 @@ import com.chayakorn.workoutlog.domain.TargetForm
 import com.chayakorn.workoutlog.ui.common.AnimatedNumberText
 import com.chayakorn.workoutlog.ui.common.ConfirmDialog
 import com.chayakorn.workoutlog.ui.common.NumberField
+import com.chayakorn.workoutlog.ui.common.ResponsiveValueUnit
 import com.chayakorn.workoutlog.ui.common.SubScreenHeader
 import com.chayakorn.workoutlog.ui.common.WorkoutCard
 import com.chayakorn.workoutlog.ui.theme.Dimens
@@ -232,7 +234,7 @@ private fun RoutineStatsRow(
                     "$exerciseCount ท่า · $totalTargetSets เซ็ต",
                     style = valueStyle,
                     color = colors.onSurface,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(2.dp))
@@ -240,7 +242,7 @@ private fun RoutineStatsRow(
                     "จำนวนท่าและเซ็ตเป้า",
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -255,25 +257,20 @@ private fun RoutineStatsRow(
                     modifier = Modifier.fillMaxSize().padding(14.dp),
                     verticalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text(
-                            "~",
-                            style = valueStyle,
-                            color = colors.onSurface,
-                        )
+                    ResponsiveValueUnit(
+                        unit = " นาที",
+                        unitStyle = valueStyle,
+                        unitColor = colors.onSurface,
+                        unitBottomPadding = 0.dp,
+                    ) {
                         AnimatedNumberText(
                             targetValue = estimatedMinutes,
+                            formatter = { "~$it" },
                             style = valueStyle,
                             color = colors.onSurface,
                             maxLines = 1,
                             softWrap = false,
-                        )
-                        Text(
-                            " นาที",
-                            style = valueStyle,
-                            color = colors.onSurface,
-                            maxLines = 1,
-                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     Spacer(Modifier.height(2.dp))
@@ -281,7 +278,7 @@ private fun RoutineStatsRow(
                         "เวลาโดยประมาณ",
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.onSurfaceVariant,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -303,6 +300,10 @@ private fun RoutineExerciseRow(
 ) {
     val re = item.routineExercise
     val colors = MaterialTheme.colorScheme
+    val fontScale = LocalDensity.current.fontScale
+    val screenWidthDp = LocalConfiguration.current.screenWidthDp
+    // 3 ปุ่มขนาด 48dp รวม 144dp: บนจอ 360dp หรือ fontScale ใหญ่ ย้ายปุ่มลงแถวล่างเพื่อไม่ให้เบียดชื่อท่า
+    val singleRowHeader = fontScale <= 1.15f && screenWidthDp >= 372
     WorkoutCard(
         modifier = Modifier
             .fillMaxWidth()
@@ -312,13 +313,37 @@ private fun RoutineExerciseRow(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 14.dp),
+                .padding(
+                    start = 14.dp,
+                    end = 4.dp,
+                    top = if (singleRowHeader) 8.dp else 12.dp,
+                    bottom = if (singleRowHeader) 14.dp else 6.dp,
+                ),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            if (singleRowHeader) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "${re.position} · ${item.exercise.name}",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    RoutineExerciseActions(
+                        canMoveUp = canMoveUp,
+                        canMoveDown = canMoveDown,
+                        onMoveUp = onMoveUp,
+                        onMoveDown = onMoveDown,
+                        onRemove = onRemove,
+                    )
+                }
+            } else {
                 Text(
                     "${re.position} · ${item.exercise.name}",
                     style = MaterialTheme.typography.titleMedium,
@@ -326,29 +351,8 @@ private fun RoutineExerciseRow(
                     color = colors.onSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.fillMaxWidth().padding(end = 10.dp),
                 )
-                IconButton(onClick = onMoveUp, enabled = canMoveUp, modifier = Modifier.size(36.dp)) {
-                    Icon(
-                        Icons.Filled.KeyboardArrowUp,
-                        contentDescription = "เลื่อนขึ้น",
-                        tint = if (canMoveUp) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.35f),
-                    )
-                }
-                IconButton(onClick = onMoveDown, enabled = canMoveDown, modifier = Modifier.size(36.dp)) {
-                    Icon(
-                        Icons.Filled.KeyboardArrowDown,
-                        contentDescription = "เลื่อนลง",
-                        tint = if (canMoveDown) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.35f),
-                    )
-                }
-                IconButton(onClick = onRemove, modifier = Modifier.size(36.dp)) {
-                    Icon(
-                        Icons.Filled.Close,
-                        contentDescription = "เอาออกจากตาราง",
-                        tint = colors.onSurfaceVariant,
-                    )
-                }
             }
             FlowRow(
                 modifier = Modifier.fillMaxWidth().padding(end = 10.dp),
@@ -376,7 +380,54 @@ private fun RoutineExerciseRow(
                     onClick = onEdit,
                 )
             }
+            if (!singleRowHeader) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RoutineExerciseActions(
+                        canMoveUp = canMoveUp,
+                        canMoveDown = canMoveDown,
+                        onMoveUp = onMoveUp,
+                        onMoveDown = onMoveDown,
+                        onRemove = onRemove,
+                    )
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun RoutineExerciseActions(
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    IconButton(onClick = onMoveUp, enabled = canMoveUp) {
+        Icon(
+            Icons.Filled.KeyboardArrowUp,
+            contentDescription = "เลื่อนขึ้น",
+            tint = if (canMoveUp) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.35f),
+        )
+    }
+    IconButton(onClick = onMoveDown, enabled = canMoveDown) {
+        Icon(
+            Icons.Filled.KeyboardArrowDown,
+            contentDescription = "เลื่อนลง",
+            tint = if (canMoveDown) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.35f),
+        )
+    }
+    IconButton(onClick = onRemove) {
+        Icon(
+            Icons.Filled.Close,
+            contentDescription = "เอาออกจากตาราง",
+            tint = colors.onSurfaceVariant,
+        )
     }
 }
 
@@ -465,7 +516,10 @@ private fun RenameDialog(
         onDismissRequest = onDismiss,
         title = { Text("ข้อมูลตาราง") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 OutlinedTextField(name, { name = it }, label = { Text("ชื่อตาราง") }, singleLine = true)
                 OutlinedTextField(description, { description = it }, label = { Text("คำอธิบาย") }, minLines = 2)
             }

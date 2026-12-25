@@ -40,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.chayakorn.workoutlog.data.CardioType
+import com.chayakorn.workoutlog.domain.ChartDescriptions
 import com.chayakorn.workoutlog.domain.DayEnergy
 import com.chayakorn.workoutlog.domain.Format
 import com.chayakorn.workoutlog.domain.PacePoint
@@ -467,12 +468,15 @@ private fun BestPaceCard(paceTrends: Map<CardioType, List<PacePoint>>) {
                     )
                 }
             }
+            val chartDescription = remember(selectedType, points) {
+                ChartDescriptions.paceTrend(selectedType.displayName, points)
+            }
             TrendLineChart(
                 points = trendPoints,
                 selectedIndex = selectedIndex,
                 onSelect = { selectedIndex = it },
                 formatTick = { sec -> formatPaceShort(sec.roundToInt()) },
-                contentDescription = "กราฟแนวโน้มเพซ ${selectedType.displayName} ${points.size} ครั้ง",
+                contentDescription = chartDescription,
                 color = CardioColors.Main,
                 invertY = true,
                 modifier = Modifier.padding(top = 8.dp),

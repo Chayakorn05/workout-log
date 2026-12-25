@@ -18,17 +18,24 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
@@ -74,12 +81,16 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -96,6 +107,7 @@ import com.chayakorn.workoutlog.domain.Format
 import com.chayakorn.workoutlog.domain.RestTimerState
 import com.chayakorn.workoutlog.domain.SetInput
 import com.chayakorn.workoutlog.domain.SetRowSnapshot
+import com.chayakorn.workoutlog.domain.SpokenText
 import com.chayakorn.workoutlog.domain.WorkoutFocus
 import com.chayakorn.workoutlog.ui.common.WorkoutCard
 import com.chayakorn.workoutlog.ui.common.rememberReducedMotion
@@ -334,9 +346,10 @@ private fun FocusTopProgressHeader(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(20.dp)
+                            .height(32.dp)
                             .clip(RoundedCornerShape(999.dp))
-                            .clickable { onSelectPage(index) },
+                            .clickable(role = Role.Button) { onSelectPage(index) }
+                            .semantics { contentDescription = "ท่า ${index + 1} ${blocks[index].name}" },
                         contentAlignment = Alignment.Center,
                     ) {
                         Box(
@@ -353,7 +366,7 @@ private fun FocusTopProgressHeader(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun FocusExercisePage(
     block: ExerciseBlockUi,
@@ -376,8 +389,14 @@ private fun FocusExercisePage(
 ) {
     val colors = MaterialTheme.colorScheme
     val view = LocalView.current
+    val fontScale = LocalDensity.current.fontScale
+    val moveAdviceBelowRir = fontScale > 1.15f
     val reducedMotion = rememberReducedMotion()
     val snapshots = remember(block.rows) { block.rows.map { it.toSnapshot() } }
+    val warmupOrdinals = remember(block.rows) {
+        var n = 0
+        block.rows.associate { it.key to if (it.isWarmup) ++n else 0 }
+    }
 
     var selectedKey by rememberSaveable(block.exerciseId) { mutableStateOf<Long?>(null) }
     var showFormNotes by rememberSaveable(block.exerciseId) { mutableStateOf(false) }
@@ -408,7 +427,7 @@ private fun FocusExercisePage(
             modifier = Modifier
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
-                .padding(top = 8.dp, bottom = 12.dp),
+                .padding(top = 8.dp, bottom = 20.dp),
             // ชิดพอให้ปุ่มฟอร์ม/สลับท่าใต้ RIR ยังอยู่บนจอโดยไม่ต้องเลื่อน
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -462,6 +481,9 @@ private fun FocusExercisePage(
                         previousShort,
                         style = MaterialTheme.typography.bodyMedium.tabular(),
                         color = colors.onSurfaceVariant,
+                        modifier = Modifier.clearAndSetSemantics {
+                            contentDescription = SpokenText.previousSet(currentRow?.previousText)
+                        },
                     )
                 }
             }
@@ -472,9 +494,11 @@ private fun FocusExercisePage(
                 onRemoveAdded = onRemoveAdded,
             )
 
-            // ป้ายแนะนำเพิ่มน้ำหนัก (Double Progression)
-            block.adviceMessage?.let { message ->
-                AdviceBadge(message, highlight = block.canIncrease)
+            // ป้ายแนะนำเพิ่มน้ำหนัก (เมื่อขยายตัวอักษรใหญ่ จะย้ายไปอยู่ใต้แถว RIR เพื่อไม่ให้บังปุ่ม RIR)
+            if (!moveAdviceBelowRir) {
+                block.adviceMessage?.let { message ->
+                    AdviceBadge(message, highlight = block.canIncrease)
+                }
             }
 
             // แถวชิปเซ็ตทั้งหมดของท่านี้ (W, 1, 2, 3...)
@@ -487,13 +511,16 @@ private fun FocusExercisePage(
                     val isSelected = currentRow?.key == row.key
                     SetChip(
                         row = row,
+                        warmupNumber = warmupOrdinals[row.key] ?: 1,
                         selected = isSelected,
                         onClick = { selectedKey = row.key },
-                        onLongClick = {
-                            if (row.isDone) {
+                        onLongClick = if (row.isDone) {
+                            {
                                 performConfirmHaptic()
                                 onUndoSet(row.key)
                             }
+                        } else {
+                            null
                         },
                     )
                 }
@@ -519,56 +546,62 @@ private fun FocusExercisePage(
                 }
             }
 
-            if (currentRow != null && !block.isSuperseded) {
-                val segShape = RoundedCornerShape(10.dp)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(32.dp)
-                        .clip(segShape)
-                        .border(1.dp, colors.outline, segShape)
-                        .selectableGroup(),
-                ) {
-                    val options = listOf(false to "เซ็ตจริง", true to "Warm-up")
-                    options.forEachIndexed { idx, (warmupOption, label) ->
-                        if (idx > 0) {
+            // ที่ตัวอักษรใหญ่ สวิตช์นี้ย้ายไปใต้แถว RIR ด้วย เพื่อให้ปุ่ม RIR อยู่พ้นปุ่มจบเซ็ต
+            val warmupToggle: @Composable () -> Unit = {
+                if (currentRow != null && !block.isSuperseded) {
+                    val segShape = RoundedCornerShape(10.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Min)
+                            .heightIn(min = 48.dp)
+                            .clip(segShape)
+                            .border(1.dp, colors.outline, segShape)
+                            .selectableGroup(),
+                    ) {
+                        val options = listOf(false to "เซ็ตจริง", true to "Warm-up")
+                        options.forEachIndexed { idx, (warmupOption, label) ->
+                            if (idx > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(1.dp)
+                                        .fillMaxHeight()
+                                        .background(colors.outline),
+                                )
+                            }
+                            val isSelected = currentRow.isWarmup == warmupOption
                             Box(
                                 modifier = Modifier
-                                    .width(1.dp)
-                                    .height(32.dp)
-                                    .background(colors.outline),
-                            )
-                        }
-                        val isSelected = currentRow.isWarmup == warmupOption
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(32.dp)
-                                .background(if (isSelected) colors.primaryContainer else Color.Transparent)
-                                .selectable(
-                                    selected = isSelected,
-                                    role = Role.RadioButton,
-                                    onClick = {
-                                        if (!isSelected) {
-                                            selectedKey = currentRow.key
-                                            onToggleWarmup(currentRow.key)
-                                        }
-                                    },
-                                ),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                                color = if (isSelected) colors.onPrimaryContainer else colors.onSurfaceVariant,
-                                maxLines = 1,
-                                softWrap = false,
-                            )
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .background(if (isSelected) colors.primaryContainer else Color.Transparent)
+                                    .selectable(
+                                        selected = isSelected,
+                                        role = Role.RadioButton,
+                                        onClick = {
+                                            if (!isSelected) {
+                                                selectedKey = currentRow.key
+                                                onToggleWarmup(currentRow.key)
+                                            }
+                                        },
+                                    )
+                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = if (isSelected) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
                         }
                     }
                 }
             }
+            if (!moveAdviceBelowRir) warmupToggle()
 
             if (currentRow != null) {
                 val weightStep = block.incrementKg.takeIf { it > 0.0 } ?: 2.5
@@ -664,13 +697,23 @@ private fun FocusExercisePage(
                                     color = if (selected) colors.secondary else colors.outline,
                                 ),
                                 shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.weight(1f).height(44.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .semantics {
+                                        this.selected = selected
+                                        contentDescription = SpokenText.rirOption(label)
+                                    },
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(vertical = 6.dp),
+                                ) {
                                     Text(
                                         label,
                                         style = MaterialTheme.typography.titleMedium.tabular(),
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        modifier = Modifier.clearAndSetSemantics {},
                                     )
                                 }
                             }
@@ -679,65 +722,108 @@ private fun FocusExercisePage(
                 }
             }
 
+            if (moveAdviceBelowRir) warmupToggle()
+            if (moveAdviceBelowRir) {
+                block.adviceMessage?.let { message ->
+                    AdviceBadge(message, highlight = block.canIncrease)
+                }
+            }
+
             // ปุ่มเสริม: ฟอร์ม, Warm-up, สลับท่า และลบเซ็ตที่ยังไม่ติ๊ก
             val hasForm = block.formNotes.isNotBlank()
             val hasDelete = currentRow != null && !currentRow.isDone && block.rows.size > 1
-            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                val compactSwap = (hasForm && hasDelete && maxWidth < 380.dp) || maxWidth < 300.dp
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    if (hasForm) {
-                        TextButton(
-                            onClick = { showFormNotes = !showFormNotes },
-                            colors = ButtonDefaults.textButtonColors(contentColor = colors.secondary),
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                            modifier = Modifier.height(34.dp),
-                        ) {
-                            Text(
-                                "ฟอร์ม",
-                                style = MaterialTheme.typography.labelLarge,
-                                maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier.semantics { contentDescription = "คำแนะนำฟอร์ม" },
-                            )
-                            Icon(
-                                if (showFormNotes) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                                contentDescription = if (showFormNotes) "ซ่อนคำแนะนำฟอร์ม" else "แสดงคำแนะนำฟอร์ม",
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                    }
+            val formButton: @Composable () -> Unit = {
+                if (hasForm) {
                     TextButton(
-                        onClick = onOpenWarmup,
-                        colors = ButtonDefaults.textButtonColors(contentColor = colors.primary),
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                        modifier = Modifier.height(34.dp),
-                    ) {
-                        Icon(Icons.Filled.Whatshot, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Warm-up", style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
-                    }
-                    if (block.canSwap) {
-                        SwapExerciseActionButton(onClick = onOpenSwap, iconOnly = compactSwap)
-                    }
-                    Spacer(Modifier.weight(1f))
-                    if (hasDelete && currentRow != null) {
-                        TextButton(
-                            onClick = {
-                                selectedKey = null
-                                onRemoveRow(currentRow.key)
+                        onClick = { showFormNotes = !showFormNotes },
+                        colors = ButtonDefaults.textButtonColors(contentColor = colors.secondary),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .semantics {
+                                contentDescription = if (showFormNotes) "ซ่อนคำแนะนำฟอร์ม" else "แสดงคำแนะนำฟอร์ม"
                             },
-                            colors = ButtonDefaults.textButtonColors(contentColor = colors.error),
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                            modifier = Modifier.height(34.dp),
-                        ) {
-                            Icon(Icons.Outlined.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("ลบเซ็ต", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
+                    ) {
+                        Text(
+                            "ฟอร์ม",
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.clearAndSetSemantics {},
+                        )
+                        Icon(
+                            if (showFormNotes) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+            val warmupButton: @Composable () -> Unit = {
+                TextButton(
+                    onClick = onOpenWarmup,
+                    colors = ButtonDefaults.textButtonColors(contentColor = colors.primary),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .semantics { contentDescription = "เปิดตัวช่วย Warm-up" },
+                ) {
+                    Icon(Icons.Filled.Whatshot, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        "Warm-up",
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.clearAndSetSemantics {},
+                    )
+                }
+            }
+            val deleteButton: @Composable () -> Unit = {
+                if (hasDelete && currentRow != null) {
+                    TextButton(
+                        onClick = {
+                            selectedKey = null
+                            onRemoveRow(currentRow.key)
+                        },
+                        colors = ButtonDefaults.textButtonColors(contentColor = colors.error),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                    ) {
+                        Icon(Icons.Outlined.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("ลบเซ็ต", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
+                    }
+                }
+            }
+            if (fontScale > 1.15f) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    formButton()
+                    warmupButton()
+                    if (block.canSwap) {
+                        SwapExerciseActionButton(onClick = onOpenSwap, iconOnly = false)
+                    }
+                    deleteButton()
+                }
+            } else {
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val compactSwap = (hasForm && hasDelete && maxWidth < 380.dp) || maxWidth < 300.dp
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        formButton()
+                        warmupButton()
+                        if (block.canSwap) {
+                            SwapExerciseActionButton(onClick = onOpenSwap, iconOnly = compactSwap)
                         }
+                        Spacer(Modifier.weight(1f))
+                        deleteButton()
                     }
                 }
             }
@@ -763,6 +849,7 @@ private fun FocusExercisePage(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .height(IntrinsicSize.Min)
                     .navigationBarsPadding()
                     .padding(bottom = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -772,7 +859,7 @@ private fun FocusExercisePage(
                     FocusRestChip(
                         state = restTimer,
                         onClick = onExpandRest,
-                        modifier = Modifier.height(restChipHeight),
+                        modifier = Modifier.fillMaxHeight().heightIn(min = restChipHeight),
                     )
                 } else if (!block.isSuperseded) {
                     val restSeconds = if (currentRow.isWarmup) RestTimerState.WARMUP_REST_SECONDS else block.restSeconds
@@ -782,7 +869,7 @@ private fun FocusExercisePage(
                             performConfirmHaptic()
                             onStartRest(currentRow.isWarmup)
                         },
-                        modifier = Modifier.height(restChipHeight),
+                        modifier = Modifier.fillMaxHeight().heightIn(min = restChipHeight),
                     )
                 }
                 if (!currentRow.isDone) {
@@ -816,7 +903,8 @@ private fun FocusExercisePage(
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .height(64.dp)
+                            .fillMaxHeight()
+                            .heightIn(min = 64.dp)
                             .graphicsLayer {
                                 scaleX = completeButtonScale.value
                                 scaleY = completeButtonScale.value
@@ -834,11 +922,12 @@ private fun FocusExercisePage(
                         },
                         shape = RoundedCornerShape(16.dp),
                         border = BorderStroke(1.dp, colors.outline),
-                        modifier = Modifier.weight(1f).height(56.dp),
+                        modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 56.dp),
                     ) {
                         Text(
                             "ยกเลิกเซ็ต ${currentRow.label} เพื่อแก้ไข",
-                            maxLines = 1,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.titleMedium,
                             color = colors.onSurface,
                         )
@@ -881,12 +970,15 @@ private fun FocusStartRestButton(
         border = BorderStroke(1.dp, colors.outline),
         shape = RoundedCornerShape(16.dp),
         modifier = modifier
-            .width(76.dp)
+            .widthIn(min = 76.dp)
             .semantics { contentDescription = "เริ่มพัก $restText" },
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
+            modifier = Modifier
+                .padding(horizontal = 10.dp, vertical = 6.dp)
+                .clearAndSetSemantics {},
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.Timer, contentDescription = null, modifier = Modifier.size(14.dp))
@@ -916,27 +1008,35 @@ private fun FocusRestChip(state: RestTimerState, onClick: () -> Unit, modifier: 
         }
     }
     val colors = MaterialTheme.colorScheme
+    val remainingMillis = state.remainingMillis(now)
     Surface(
         onClick = onClick,
         color = colors.primaryContainer,
         contentColor = colors.onPrimaryContainer,
         border = BorderStroke(1.dp, colors.primary),
         shape = RoundedCornerShape(16.dp),
-        modifier = modifier.width(104.dp),
+        modifier = modifier
+            .widthIn(min = 104.dp)
+            .semantics { contentDescription = "${SpokenText.restRemaining(remainingMillis)} แตะเพื่อขยาย" },
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
+            modifier = Modifier
+                .padding(horizontal = 12.dp, vertical = 6.dp)
+                .clearAndSetSemantics {},
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Schedule, contentDescription = "เวลาพัก แตะเพื่อขยาย", modifier = Modifier.size(14.dp))
+                Icon(Icons.Outlined.Schedule, contentDescription = null, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("พัก", style = MaterialTheme.typography.labelSmall)
+                Text("พัก", style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
             }
             Text(
-                Format.countdown(state.remainingMillis(now)),
+                Format.countdown(remainingMillis),
                 style = MaterialTheme.typography.titleLarge.tabular(),
                 fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
             )
         }
     }
@@ -946,12 +1046,14 @@ private fun FocusRestChip(state: RestTimerState, onClick: () -> Unit, modifier: 
 @Composable
 private fun SetChip(
     row: SetRowUi,
+    warmupNumber: Int,
     selected: Boolean,
     onClick: () -> Unit,
-    onLongClick: () -> Unit,
+    onLongClick: (() -> Unit)?,
 ) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(10.dp)
+    val setName = SpokenText.setName(row.isWarmup, row.label, warmupNumber)
     val bgColor by animateColorAsState(
         targetValue = when {
             row.isDone -> colors.primaryContainer
@@ -966,36 +1068,50 @@ private fun SetChip(
         else -> colors.outlineVariant
     }
 
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    Box(
         modifier = Modifier
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
             .clip(shape)
-            .background(bgColor, shape)
-            .border(width = if (selected) 2.dp else 1.dp, color = borderColor, shape = shape)
             .combinedClickable(
+                role = Role.Button,
+                onLongClickLabel = if (onLongClick != null) "ยกเลิก$setName" else null,
                 onClick = onClick,
                 onLongClick = onLongClick,
             )
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .semantics {
+                this.selected = selected
+                contentDescription = setName
+                stateDescription = SpokenText.focusSetState(row.isDone)
+            },
+        contentAlignment = Alignment.Center,
     ) {
-        if (row.isDone) {
-            Icon(
-                Icons.Filled.Check,
-                contentDescription = "เสร็จแล้ว (กดค้างเพื่อยกเลิก)",
-                tint = colors.onPrimaryContainer,
-                modifier = Modifier.size(14.dp),
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier
+                .background(bgColor, shape)
+                .border(width = if (selected) 2.dp else 1.dp, color = borderColor, shape = shape)
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .clearAndSetSemantics {},
+        ) {
+            if (row.isDone) {
+                Icon(
+                    Icons.Filled.Check,
+                    contentDescription = null,
+                    tint = colors.onPrimaryContainer,
+                    modifier = Modifier.size(14.dp),
+                )
+            }
+            Text(
+                row.label,
+                style = MaterialTheme.typography.labelLarge.tabular(),
+                color = when {
+                    row.isDone -> colors.onPrimaryContainer
+                    row.isWarmup -> colors.primary
+                    else -> colors.onSurface
+                },
             )
         }
-        Text(
-            row.label,
-            style = MaterialTheme.typography.labelLarge.tabular(),
-            color = when {
-                row.isDone -> colors.onPrimaryContainer
-                row.isWarmup -> colors.primary
-                else -> colors.onSurface
-            },
-        )
     }
 }
 
@@ -1067,8 +1183,12 @@ private fun FocusStepperCard(
                 Box(
                     modifier = Modifier
                         .weight(1f)
+                        .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .clickable(enabled = !isDone, onClick = onValueClick)
+                        .semantics {
+                            contentDescription = if (isPlaceholder) "แตะเพื่อกรอก$title" else "$title $valueText"
+                        }
                         .padding(vertical = 4.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -1083,6 +1203,7 @@ private fun FocusStepperCard(
                         color = if (isPlaceholder) colors.onSurfaceVariant.copy(alpha = 0.5f) else colors.onSurface,
                         textAlign = TextAlign.Center,
                         maxLines = 1,
+                        modifier = Modifier.clearAndSetSemantics {},
                     )
                 }
                 StepperButton(

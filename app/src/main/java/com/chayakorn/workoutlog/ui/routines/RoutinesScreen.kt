@@ -11,13 +11,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.LibraryBooks
@@ -29,7 +32,6 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -67,6 +69,7 @@ import com.chayakorn.workoutlog.domain.RoutineRotation
 import com.chayakorn.workoutlog.ui.common.ConfirmDialog
 import com.chayakorn.workoutlog.ui.common.ScreenHeader
 import com.chayakorn.workoutlog.ui.common.WorkoutCard
+import com.chayakorn.workoutlog.ui.common.WorkoutFilterChip
 import com.chayakorn.workoutlog.ui.theme.Dimens
 
 /** แท็บ Routines: รายการตารางฝึก (requirement ข้อ 3.4) */
@@ -231,7 +234,7 @@ private fun RotationSectionCard(
                         onClick = { addMenuOpen = true },
                         enabled = availableToAdd.isNotEmpty(),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                        modifier = Modifier.height(34.dp),
+                        modifier = Modifier.heightIn(min = 34.dp),
                     ) {
                         Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
@@ -243,7 +246,7 @@ private fun RotationSectionCard(
                     ) {
                         availableToAdd.forEach { routine ->
                             DropdownMenuItem(
-                                text = { Text(routine.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                text = { Text(routine.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
                                 onClick = {
                                     addMenuOpen = false
                                     onAdd(routine.id)
@@ -306,7 +309,7 @@ private fun RotationSectionCard(
                     Text(
                         routine.name,
                         style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
@@ -432,7 +435,7 @@ private fun RoutineCard(
                     metaParts.joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 2.dp),
                 )
@@ -447,7 +450,16 @@ private fun RoutineCard(
                     )
                 }
                 if (!routine.isActive) {
-                    AssistChip(onClick = onSetActive, label = { Text("ตั้งเป็นตารางหลัก") }, modifier = Modifier.padding(top = 6.dp))
+                    WorkoutFilterChip(
+                        selected = false,
+                        onClick = onSetActive,
+                        label = "ตั้งเป็นตารางหลัก",
+                        selectable = false,
+                        modifier = Modifier.padding(top = 6.dp),
+                        containerColor = colors.surfaceContainerHigh,
+                        labelColor = colors.onSurface,
+                        borderColor = colors.outline,
+                    )
                 }
             }
             Box {
@@ -480,7 +492,9 @@ private fun CreateRoutineDialog(onCreate: (String) -> Unit, onDismiss: () -> Uni
         onDismissRequest = onDismiss,
         title = { Text("ตารางฝึกใหม่") },
         text = {
-            OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("ชื่อตาราง") }, singleLine = true)
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("ชื่อตาราง") }, singleLine = true)
+            }
         },
         confirmButton = {
             TextButton(onClick = { onCreate(name); onDismiss() }, enabled = name.isNotBlank()) { Text("สร้าง") }
@@ -514,7 +528,10 @@ private fun CopyRoutineDialog(
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
