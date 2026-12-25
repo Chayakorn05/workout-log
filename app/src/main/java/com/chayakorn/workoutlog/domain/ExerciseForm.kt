@@ -14,6 +14,21 @@ data class ExerciseForm(
     val rest: String = "90",
     val formNotes: String = "",
 ) {
+    /** เปลี่ยนอุปกรณ์ในฟอร์ม: ถ้า [followEquipmentDefault] และช่องเพิ่มต่อรอบยังเป็นค่าเริ่มต้นของอุปกรณ์เดิม ให้เปลี่ยนตามอุปกรณ์ใหม่ */
+    fun withEquipment(newEquipment: String, followEquipmentDefault: Boolean): ExerciseForm {
+        if (!followEquipmentDefault) return copy(equipment = newEquipment)
+        val wasDumbbell = Dumbbells.isDumbbell(equipment)
+        val isNowDumbbell = Dumbbells.isDumbbell(newEquipment)
+        if (wasDumbbell == isNowDumbbell) return copy(equipment = newEquipment)
+        val currentInc = increment.trim().replace(',', '.').toDoubleOrNull()
+        val previousDefault = Dumbbells.defaultIncrement(equipment)
+        return if (currentInc != null && currentInc == previousDefault) {
+            copy(equipment = newEquipment, increment = Format.kg(Dumbbells.defaultIncrement(newEquipment)))
+        } else {
+            copy(equipment = newEquipment)
+        }
+    }
+
     /** คืน (ท่าที่สร้างจากฟอร์ม, null) หรือ (null, ข้อความผิดพลาด)  base = ท่าเดิมถ้าเป็นการแก้ไข */
     fun validate(base: Exercise? = null): Pair<Exercise?, String?> {
         val n = name.trim()

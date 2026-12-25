@@ -15,6 +15,15 @@ interface BackupDao {
     @Query("SELECT COUNT(*) FROM set_logs s JOIN workout_sessions ws ON ws.id = s.sessionId WHERE ws.endedAt IS NOT NULL AND s.isWarmup = 0")
     fun observeSetLogCount(): Flow<Int>
 
+    @Query("SELECT COUNT(*) FROM set_logs s JOIN workout_sessions ws ON ws.id = s.sessionId WHERE ws.endedAt IS NOT NULL")
+    fun observeAllFinishedSetLogCount(): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM cardio_logs")
+    fun observeCardioLogCount(): Flow<Int>
+
+    @Query("SELECT (SELECT COUNT(*) FROM body_weight_logs) + (SELECT COUNT(*) FROM body_measurements)")
+    fun observeBodyEntryCount(): Flow<Int>
+
     @Query("SELECT * FROM exercises ORDER BY id")
     suspend fun getAllExercises(): List<Exercise>
 

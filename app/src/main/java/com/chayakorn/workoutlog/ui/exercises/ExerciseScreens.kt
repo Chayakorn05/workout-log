@@ -556,7 +556,7 @@ fun ExerciseEditorScreen(onDone: () -> Unit, viewModel: ExerciseEditorViewModel 
                 singleLine = true, modifier = Modifier.fillMaxWidth(),
             )
             OutlinedTextField(
-                form.equipment, { v -> viewModel.onChange { it.copy(equipment = v) } },
+                form.equipment, { v -> viewModel.onChange { it.withEquipment(v, followEquipmentDefault = viewModel.isNew) } },
                 label = { Text("อุปกรณ์") }, placeholder = { Text("เช่น Barbell, Machine") },
                 singleLine = true, modifier = Modifier.fillMaxWidth(),
             )
@@ -568,7 +568,7 @@ fun ExerciseEditorScreen(onDone: () -> Unit, viewModel: ExerciseEditorViewModel 
                 NumberField(form.rest, { v -> viewModel.onChange { it.copy(rest = v) } }, "พัก (วินาที)", Modifier.weight(1f))
             }
             Text(
-                "แนะนำ: ท่าช่วงล่าง +5 kg, ท่าช่วงบน +2.5 kg",
+                "แนะนำ: ท่าช่วงล่าง +5 kg, ท่าช่วงบน +2.5 kg, ดัมเบล +2 kg (ต่อลูก)",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

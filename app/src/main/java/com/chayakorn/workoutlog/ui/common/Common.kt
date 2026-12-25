@@ -324,6 +324,7 @@ fun WorkoutFilterChip(
     borderColor: Color = MaterialTheme.colorScheme.outlineVariant,
     selectedBorderColor: Color = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
     labelStyle: TextStyle = MaterialTheme.typography.labelLarge,
+    trailingIcon: (@Composable () -> Unit)? = null,
 ) {
     val bg = if (selected) selectedContainerColor else containerColor
     val fgBase = if (selected) selectedLabelColor else labelColor
@@ -350,12 +351,26 @@ fun WorkoutFilterChip(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Text(
-                text = label,
-                style = labelStyle,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+            if (trailingIcon == null) {
+                // ห้ามใส่ weight ตรงนี้: ในแถวที่เลื่อนข้างได้ความกว้างไม่จำกัด ข้อความจะกว้าง 0 และหายไป
+                Text(
+                    text = label,
+                    style = labelStyle,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = label,
+                        style = labelStyle,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    trailingIcon()
+                }
+            }
         }
     }
 }

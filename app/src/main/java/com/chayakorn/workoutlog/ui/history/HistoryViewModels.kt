@@ -6,13 +6,18 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import com.chayakorn.workoutlog.data.AppDatabase
 import com.chayakorn.workoutlog.data.CardioLog
+import com.chayakorn.workoutlog.data.Exercise
 import com.chayakorn.workoutlog.data.SessionListItem
 import com.chayakorn.workoutlog.data.SetLog
+import com.chayakorn.workoutlog.data.SetWithSessionTime
 import com.chayakorn.workoutlog.data.WorkoutSession
 import com.chayakorn.workoutlog.domain.Calendar
 import com.chayakorn.workoutlog.domain.Energy
+import com.chayakorn.workoutlog.domain.HistoryFilter
 import com.chayakorn.workoutlog.domain.HistoryGrouping
 import com.chayakorn.workoutlog.domain.MonthGroup
+import com.chayakorn.workoutlog.domain.RoutineFilter
+import com.chayakorn.workoutlog.domain.RoutineOption
 import com.chayakorn.workoutlog.domain.SessionPrs
 import com.chayakorn.workoutlog.domain.SessionTimeEdit
 import com.chayakorn.workoutlog.domain.SetEditForm
@@ -50,20 +55,66 @@ sealed interface HistoryEntry {
     }
 }
 
-/** แท็บ History: รวมรอบซ้อมเวทและคาร์ดิโอ จัดกลุ่มตามเดือน + ข้อมูลปฏิทินและสัปดาห์ซ้อมต่อเนื่อง */
-class HistoryViewModel(app: Application) : AndroidViewModel(app) {
+/** สถานะหน้า History ทั้งหมดรวมเป็นก้อนเดียว กันจังหวะแสดงผลเซ็ตของท่าเก่าคู่กับชื่อท่าใหม่ */
+data class HistoryUiState(
+    val allEntries: List<HistoryEntry>? = null,
+    val filteredEntries: List<HistoryEntry>? = null,
+    val groups: List<MonthGroup<HistoryEntry>>? = null,
+    val exerciseOptions: List<Exercise> = emptyList(),
+    val routineOptions: List<RoutineOption> = emptyList(),
+    val selectedExerciseId: Long? = null,
+    val selectedExerciseName: String? = null,
+    val selectedRoutineFilter: RoutineFilter? = null,
+    val selectedRoutineLabel: String? = null,
+    val bestSetBySessionId: Map<Long, SetLog> = emptyMap(),
+    val hasStrengthSessions: Boolean = false,
+    val isFiltered: Boolean = false,
+    val weeklyStreak: Int = 0,
+)
+
+private data class HistoryBaseData(
+    val sessions: List<SessionListItem>,
+    val allEntries: List<HistoryEntry>,
+    val exerciseOptions: List<Exercise>,
+    val routineOptions: List<RoutineOption>,
+)
+
+private data class HistoryFilterSelection(
+    val exerciseId: Long?,
+    val routineFilter: RoutineFilter?,
+    val loadedExerciseId: Long?,
+    val loadedSets: List<SetWithSessionTime>,
+)
+
+/** แท็บ History: รวมรอบซ้อมเวทและคาร์ดิโอ จัดกลุ่มตามเดือน ตัวกรองท่า/ตาราง + ข้อมูลปฏิทินและสัปดาห์ซ้อมต่อเนื่อง */
+@OptIn(ExperimentalCoroutinesApi::class)
+class HistoryViewModel(
+    app: Application,
+    private val savedStateHandle: SavedStateHandle,
+) : AndroidViewModel(app) {
     private val db = AppDatabase.get(app)
     private val sessionDao = db.sessionDao()
     private val cardioDao = db.cardioDao()
     private val bodyWeightDao = db.bodyWeightDao()
     private val nowTrigger = MutableStateFlow(System.currentTimeMillis())
 
-    val entries: StateFlow<List<HistoryEntry>?> = combine(
+    private val selectedExerciseIdFlow: StateFlow<Long?> =
+        savedStateHandle.getStateFlow(KEY_FILTER_EXERCISE_ID, null)
+    private val selectedRoutineKeyFlow: StateFlow<String?> =
+        savedStateHandle.getStateFlow(KEY_FILTER_ROUTINE_KEY, null)
+
+    private val selectedExerciseSetsFlow = selectedExerciseIdFlow.flatMapLatest { exId ->
+        if (exId == null) flowOf(null to emptyList())
+        else sessionDao.observeWorkingSetsWithTime(exId).map { rows -> exId to rows }
+    }
+
+    private val baseDataFlow = combine(
         sessionDao.observeHistory(),
         cardioDao.observeAll(),
         bodyWeightDao.observeAll(),
         sessionDao.observeSessionSpans(),
-    ) { sessions, cardios, weights, spans ->
+        sessionDao.observeAllExercisesWithHistory(),
+    ) { sessions, cardios, weights, spans, exerciseOptions ->
         val zone = ZoneId.systemDefault()
         val spanById = spans.associateBy { it.sessionId }
         val strengthEntries = sessions.map { item ->
@@ -81,23 +132,123 @@ class HistoryViewModel(app: Application) : AndroidViewModel(app) {
             val kcal = Energy.cardioKcal(log, dayWeight)?.roundToInt()
             HistoryEntry.Cardio(log = log, kcal = kcal, bodyWeightKg = dayWeight)
         }
-        (strengthEntries + cardioEntries).sortedByDescending { it.startedAt }
+        HistoryBaseData(
+            sessions = sessions,
+            allEntries = (strengthEntries + cardioEntries).sortedByDescending { it.startedAt },
+            exerciseOptions = exerciseOptions,
+            routineOptions = HistoryFilter.routineOptions(sessions),
+        )
     }.flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    val groups: StateFlow<List<MonthGroup<HistoryEntry>>?> = entries
-        .map { list -> list?.let { HistoryGrouping.byMonth(it) { entry -> entry.startedAt } } }
-        .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-
-    val latestBodyWeightKg: StateFlow<Double?> = bodyWeightDao.observeAll()
-        .map { weights -> weights.maxByOrNull { it.epochDay }?.weightKg }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    private val filterSelectionFlow = combine(
+        selectedExerciseIdFlow,
+        selectedRoutineKeyFlow,
+        selectedExerciseSetsFlow,
+    ) { exId, routineKey, (loadedExId, loadedSets) ->
+        HistoryFilterSelection(
+            exerciseId = exId,
+            routineFilter = RoutineFilter.fromKey(routineKey),
+            loadedExerciseId = loadedExId,
+            loadedSets = loadedSets,
+        )
+    }
 
     /** นับเฉพาะรอบซ้อมเวท */
-    val weeklyStreak: StateFlow<Int> = combine(sessionDao.observeFinishedSessions(), nowTrigger) { list, now ->
+    private val weeklyStreakFlow = combine(sessionDao.observeFinishedSessions(), nowTrigger) { list, now ->
         Calendar.weeklyStreak(list.map { it.startedAt }, nowMillis = now)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+    }
+
+    val uiState: StateFlow<HistoryUiState> = combine(
+        baseDataFlow,
+        filterSelectionFlow,
+        weeklyStreakFlow,
+    ) { base, sel, streak ->
+        val availableExerciseIds = base.exerciseOptions.mapTo(HashSet()) { it.id }
+        val resolvedExerciseId = HistoryFilter.resolveExerciseId(sel.exerciseId, availableExerciseIds)
+        val selectedExercise = resolvedExerciseId?.let { id ->
+            base.exerciseOptions.firstOrNull { it.id == id }
+        }
+        val resolvedRoutine = HistoryFilter.resolveRoutineFilter(sel.routineFilter, base.routineOptions)
+        val selectedRoutineLabel = resolvedRoutine?.let { rf ->
+            base.routineOptions.firstOrNull { it.filter == rf }?.label
+        }
+        val isFiltered = resolvedExerciseId != null || resolvedRoutine != null
+        clearStaleFilters(
+            staleExerciseId = sel.exerciseId.takeIf { resolvedExerciseId == null },
+            staleRoutineKey = sel.routineFilter?.toKey().takeIf { resolvedRoutine == null },
+        )
+
+        val exerciseSetsReady = resolvedExerciseId == null || sel.loadedExerciseId == resolvedExerciseId
+        val rawSetLogs = if (resolvedExerciseId != null && exerciseSetsReady) {
+            sel.loadedSets.map { it.set }
+        } else {
+            emptyList()
+        }
+        val exerciseSessionIds = if (resolvedExerciseId != null && exerciseSetsReady) {
+            rawSetLogs.mapTo(HashSet()) { it.sessionId }
+        } else {
+            null
+        }
+        val bestSetBySessionId = if (resolvedExerciseId != null && exerciseSetsReady) {
+            HistoryFilter.bestSetsBySession(rawSetLogs)
+        } else {
+            emptyMap()
+        }
+
+        val filteredEntries = when {
+            !isFiltered -> base.allEntries
+            !exerciseSetsReady -> null
+            else -> base.allEntries.filterIsInstance<HistoryEntry.Strength>().filter { entry ->
+                HistoryFilter.matches(
+                    item = entry.item,
+                    routineFilter = resolvedRoutine,
+                    exerciseSessionIds = exerciseSessionIds,
+                )
+            }
+        }
+        val groups = filteredEntries?.let { list ->
+            HistoryGrouping.byMonth(list) { entry -> entry.startedAt }
+        }
+
+        HistoryUiState(
+            allEntries = base.allEntries,
+            filteredEntries = filteredEntries,
+            groups = groups,
+            exerciseOptions = base.exerciseOptions,
+            routineOptions = base.routineOptions,
+            selectedExerciseId = resolvedExerciseId,
+            selectedExerciseName = selectedExercise?.name,
+            selectedRoutineFilter = resolvedRoutine,
+            selectedRoutineLabel = selectedRoutineLabel,
+            bestSetBySessionId = bestSetBySessionId,
+            hasStrengthSessions = base.sessions.isNotEmpty(),
+            isFiltered = isFiltered,
+            weeklyStreak = streak,
+        )
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HistoryUiState())
+
+    fun selectExerciseFilter(exerciseId: Long?) {
+        savedStateHandle[KEY_FILTER_EXERCISE_ID] = exerciseId
+    }
+
+    fun selectRoutineFilter(filter: RoutineFilter?) {
+        savedStateHandle[KEY_FILTER_ROUTINE_KEY] = filter?.toKey()
+    }
+
+    /** ท่าหรือตารางที่กรองไว้หายไปแล้ว (เช่น ลบรอบสุดท้าย) ล้างค่าที่จำไว้ ไม่ให้กลับมากรองเองภายหลัง */
+    private fun clearStaleFilters(staleExerciseId: Long?, staleRoutineKey: String?) {
+        if (staleExerciseId == null && staleRoutineKey == null) return
+        viewModelScope.launch {
+            if (staleExerciseId != null && selectedExerciseIdFlow.value == staleExerciseId) selectExerciseFilter(null)
+            if (staleRoutineKey != null && selectedRoutineKeyFlow.value == staleRoutineKey) selectRoutineFilter(null)
+        }
+    }
+
+    fun clearFilters() {
+        savedStateHandle[KEY_FILTER_EXERCISE_ID] = null
+        savedStateHandle[KEY_FILTER_ROUTINE_KEY] = null
+    }
 
     fun refreshNow() {
         nowTrigger.value = System.currentTimeMillis()
@@ -113,6 +264,11 @@ class HistoryViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) {
             cardioDao.deleteById(id)
         }
+    }
+
+    companion object {
+        private const val KEY_FILTER_EXERCISE_ID = "history_filter_exercise_id"
+        private const val KEY_FILTER_ROUTINE_KEY = "history_filter_routine_key"
     }
 }
 

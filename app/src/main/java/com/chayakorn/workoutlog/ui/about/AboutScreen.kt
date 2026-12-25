@@ -9,10 +9,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -61,6 +64,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.chayakorn.workoutlog.BuildConfig
 import com.chayakorn.workoutlog.data.AutoBackup
 import com.chayakorn.workoutlog.domain.AutoBackupPolicy
+import com.chayakorn.workoutlog.domain.CsvExport
+import com.chayakorn.workoutlog.domain.CsvExportType
+import com.chayakorn.workoutlog.domain.Format
 import com.chayakorn.workoutlog.ui.common.ConfirmDialog
 import com.chayakorn.workoutlog.ui.common.SubScreenHeader
 import com.chayakorn.workoutlog.ui.common.ThaiDates
@@ -127,6 +133,19 @@ fun AboutScreen(onBack: () -> Unit, viewModel: AboutViewModel = viewModel()) {
     val folderPickerLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
     ) { uri -> if (uri != null) viewModel.onAutoBackupFolderSelected(uri) }
+
+    // แยก launcher 3 ตัวตามชนิดไฟล์ กันค่าที่รอผลหายเมื่อหมุนจอหรือ process ถูกปิด
+    val csvSetsLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri -> if (uri != null) viewModel.exportCsvTo(CsvExportType.SETS, uri) }
+
+    val csvCardioLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri -> if (uri != null) viewModel.exportCsvTo(CsvExportType.CARDIO, uri) }
+
+    val csvBodyLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri -> if (uri != null) viewModel.exportCsvTo(CsvExportType.BODY, uri) }
     // สำรองไม่สำเร็จมักเพราะโฟลเดอร์เดิมหายไป ถ้าเปิดที่เดิมจะไปโผล่ที่รากของเครื่องซึ่งเลือกไม่ได้
     val pickerStart = AutoBackup.pickerStartUri(state.autoBackupFolderUri.takeUnless { state.autoBackupFailed })
 
@@ -338,6 +357,52 @@ fun AboutScreen(onBack: () -> Unit, viewModel: AboutViewModel = viewModel()) {
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Text(
+                        "ส่งออกเป็นตาราง (CSV)",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.onSurface,
+                    )
+                    Text(
+                        "เปิดใน Excel หรือ Google Sheets ได้ ใช้กู้คืนข้อมูลไม่ได้",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                    CsvExportButton(
+                        title = "การซ้อม",
+                        count = state.csvSetCount,
+                        unitLabel = CsvExportType.SETS.unitLabel,
+                        enabled = !state.busy && state.csvSetCount > 0,
+                        onClick = {
+                            csvSetsLauncher.launch(CsvExport.fileName(CsvExportType.SETS, LocalDate.now()))
+                        },
+                    )
+                    CsvExportButton(
+                        title = "คาร์ดิโอ",
+                        count = state.csvCardioCount,
+                        unitLabel = CsvExportType.CARDIO.unitLabel,
+                        enabled = !state.busy && state.csvCardioCount > 0,
+                        onClick = {
+                            csvCardioLauncher.launch(CsvExport.fileName(CsvExportType.CARDIO, LocalDate.now()))
+                        },
+                    )
+                    CsvExportButton(
+                        title = "ร่างกาย",
+                        count = state.csvBodyCount,
+                        unitLabel = CsvExportType.BODY.unitLabel,
+                        enabled = !state.busy && state.csvBodyCount > 0,
+                        onClick = {
+                            csvBodyLauncher.launch(CsvExport.fileName(CsvExportType.BODY, LocalDate.now()))
+                        },
+                    )
+                }
+            }
+
+            WorkoutCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
                         "สัปดาห์ deload",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
@@ -452,6 +517,43 @@ fun AboutScreen(onBack: () -> Unit, viewModel: AboutViewModel = viewModel()) {
             onConfirm = viewModel::endDeload,
             onDismiss = { endDeloadDialogOpen = false },
         )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CsvExportButton(
+    title: String,
+    count: Int,
+    unitLabel: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val countText = if (count > 0) "${Format.grouped(count.toLong())} $unitLabel" else "ยังไม่มีข้อมูล"
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp),
+    ) {
+        // FlowRow: ตัวอักษรใหญ่แล้วไม่พอบรรทัดเดียว จำนวนจะลงบรรทัดใหม่แทนการโดนตัด
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.padding(end = 8.dp).align(Alignment.CenterVertically),
+            )
+            Text(
+                text = countText,
+                style = MaterialTheme.typography.bodySmall.tabular(),
+                modifier = Modifier.align(Alignment.CenterVertically),
+            )
+        }
     }
 }
 

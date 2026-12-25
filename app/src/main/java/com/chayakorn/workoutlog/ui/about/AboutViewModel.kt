@@ -9,9 +9,12 @@ import com.chayakorn.workoutlog.data.AppPrefs
 import com.chayakorn.workoutlog.data.AutoBackup
 import com.chayakorn.workoutlog.data.BackupFiles
 import com.chayakorn.workoutlog.data.BackupManager
+import com.chayakorn.workoutlog.data.CsvFiles
 import com.chayakorn.workoutlog.domain.BackupCodec
 import com.chayakorn.workoutlog.domain.BackupData
+import com.chayakorn.workoutlog.domain.CsvExportType
 import com.chayakorn.workoutlog.domain.DeloadAdvisor
+import com.chayakorn.workoutlog.domain.Format
 import com.chayakorn.workoutlog.domain.Sex
 import com.chayakorn.workoutlog.timer.RestTimerController
 import kotlinx.coroutines.CancellationException
@@ -41,6 +44,9 @@ data class AboutBackupUiState(
     val autoBackupFailed: Boolean = false,
     val isDeloadActive: Boolean = false,
     val deloadDaysRemaining: Int = 0,
+    val csvSetCount: Int = 0,
+    val csvCardioCount: Int = 0,
+    val csvBodyCount: Int = 0,
 ) {
     val hasAutoBackupFolder: Boolean get() = !autoBackupFolderUri.isNullOrBlank()
 }
@@ -83,30 +89,67 @@ class AboutViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
+    private data class CsvCounts(
+        val sets: Int = 0,
+        val cardio: Int = 0,
+        val body: Int = 0,
+    )
+
+    private val csvCountsFlow = combine(
+        db.backupDao().observeAllFinishedSetLogCount(),
+        db.backupDao().observeCardioLogCount(),
+        db.backupDao().observeBodyEntryCount(),
+    ) { sets, cardio, body -> CsvCounts(sets = sets, cardio = cardio, body = body) }
+
     val uiState: StateFlow<AboutBackupUiState> = combine(
-        actionState,
-        db.backupDao().observeSessionCount(),
-        db.backupDao().observeSetLogCount(),
-        autoBackupPrefsState,
-        prefs.observeDeloadStartEpochDay(),
-    ) { action, sessions, sets, ab, deloadStart ->
-        val todayEpochDay = LocalDate.now().toEpochDay()
-        AboutBackupUiState(
-            busy = action.busy,
-            pendingImport = action.pendingImport,
-            message = action.message,
-            sessionCount = sessions,
-            setCount = sets,
-            lastBackupAt = ab.lastBackupAt,
-            lastBackupWasAuto = ab.lastBackupWasAuto,
-            autoBackupEnabled = ab.autoBackupEnabled,
-            autoBackupFolderUri = ab.autoBackupFolderUri,
-            autoBackupFolderLabel = AutoBackup.folderLabel(ab.autoBackupFolderUri),
-            autoBackupFailed = ab.autoBackupFailed,
-            isDeloadActive = DeloadAdvisor.isDeloadActive(deloadStart, todayEpochDay),
-            deloadDaysRemaining = DeloadAdvisor.deloadDaysRemaining(deloadStart, todayEpochDay),
+        combine(
+            actionState,
+            db.backupDao().observeSessionCount(),
+            db.backupDao().observeSetLogCount(),
+            autoBackupPrefsState,
+            prefs.observeDeloadStartEpochDay(),
+        ) { action, sessions, sets, ab, deloadStart ->
+            val todayEpochDay = LocalDate.now().toEpochDay()
+            AboutBackupUiState(
+                busy = action.busy,
+                pendingImport = action.pendingImport,
+                message = action.message,
+                sessionCount = sessions,
+                setCount = sets,
+                lastBackupAt = ab.lastBackupAt,
+                lastBackupWasAuto = ab.lastBackupWasAuto,
+                autoBackupEnabled = ab.autoBackupEnabled,
+                autoBackupFolderUri = ab.autoBackupFolderUri,
+                autoBackupFolderLabel = AutoBackup.folderLabel(ab.autoBackupFolderUri),
+                autoBackupFailed = ab.autoBackupFailed,
+                isDeloadActive = DeloadAdvisor.isDeloadActive(deloadStart, todayEpochDay),
+                deloadDaysRemaining = DeloadAdvisor.deloadDaysRemaining(deloadStart, todayEpochDay),
+            )
+        },
+        csvCountsFlow,
+    ) { state, csv ->
+        state.copy(
+            csvSetCount = csv.sets,
+            csvCardioCount = csv.cardio,
+            csvBodyCount = csv.body,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AboutBackupUiState())
+
+    fun exportCsvTo(type: CsvExportType, uri: Uri) {
+        if (actionState.value.busy) return
+        actionState.update { it.copy(busy = true) }
+        viewModelScope.launch {
+            val resultMessage = try {
+                val count = CsvFiles.exportToUri(getApplication(), type, uri)
+                "ส่งออก CSV แล้ว (${Format.grouped(count.toLong())} ${type.unitLabel})"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                "ส่งออกไม่สำเร็จ: ${e.message ?: "เกิดข้อผิดพลาด"}"
+            }
+            actionState.update { it.copy(busy = false, message = resultMessage) }
+        }
+    }
 
     fun exportTo(uri: Uri) {
         if (actionState.value.busy) return

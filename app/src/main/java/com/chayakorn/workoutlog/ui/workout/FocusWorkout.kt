@@ -398,6 +398,7 @@ private fun FocusExercisePage(
         block.rows.associate { it.key to if (it.isWarmup) ++n else 0 }
     }
 
+    val weightTitle = if (block.isDumbbell) "น้ำหนักต่อลูก (kg)" else "น้ำหนัก (kg)"
     var selectedKey by rememberSaveable(block.exerciseId) { mutableStateOf<Long?>(null) }
     var showFormNotes by rememberSaveable(block.exerciseId) { mutableStateOf(false) }
     var editTarget by remember { mutableStateOf<StepperEditTarget?>(null) }
@@ -619,7 +620,7 @@ private fun FocusExercisePage(
 
                 // Stepper น้ำหนัก (kg)
                 FocusStepperCard(
-                    title = "น้ำหนัก (kg)",
+                    title = weightTitle,
                     subtitle = "ทีละ ${Format.kg(weightStep)} kg",
                     errorSubtitle = weightErrorSubtitle,
                     valueText = currentRow.weight.ifBlank { "0" },
@@ -941,7 +942,7 @@ private fun FocusExercisePage(
     if (editTarget != null && currentRow != null) {
         val isWeight = editTarget == StepperEditTarget.WEIGHT
         StepperInputDialog(
-            title = if (isWeight) "น้ำหนัก (kg)" else "จำนวนครั้ง",
+            title = if (isWeight) weightTitle else "จำนวนครั้ง",
             initialText = if (isWeight) currentRow.weight else currentRow.reps,
             decimal = isWeight,
             onConfirm = { newText ->
@@ -1154,7 +1155,12 @@ private fun FocusStepperCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(title, style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+                Text(
+                    title,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = if (showErrorSubtitle) errorSubtitle!! else subtitle,

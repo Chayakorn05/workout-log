@@ -327,6 +327,22 @@ interface SessionDao {
     )
     fun observeExercisesWithHistory(): Flow<List<Exercise>>
 
+    /**
+     * ท่าที่มี Working Set ในรอบที่จบแล้วอย่างน้อย 1 เซ็ต (รวมท่าที่ซ่อนไว้และท่าที่เล่นเฉพาะรอบ deload)
+     * เรียงตามชื่อไม่สนตัวพิมพ์ใหญ่เล็ก (ตัวเลือกท่าในหน้า History)
+     */
+    @Query(
+        """
+        SELECT e.* FROM exercises e
+        WHERE EXISTS (
+            SELECT 1 FROM set_logs s JOIN workout_sessions ws ON ws.id = s.sessionId
+            WHERE s.exerciseId = e.id AND ws.endedAt IS NOT NULL AND s.isWarmup = 0
+        )
+        ORDER BY e.name COLLATE NOCASE
+        """
+    )
+    fun observeAllExercisesWithHistory(): Flow<List<Exercise>>
+
     /** Working sets ในช่วงเวลา [from, to) จากรอบที่จบแล้ว พร้อมกลุ่มกล้ามเนื้อ (สรุปรายสัปดาห์) */
     @Query(
         """

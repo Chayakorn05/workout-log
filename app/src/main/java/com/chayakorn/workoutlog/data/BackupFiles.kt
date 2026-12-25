@@ -39,7 +39,8 @@ object BackupFiles {
             settings = currentSettings(prefs),
         )
         val json = BackupCodec.encode(exported)
-        appContext.contentResolver.openOutputStream(uri)?.use { out ->
+        // "wt" ล้างไฟล์เดิมก่อน กันเนื้อหาเก่าค้างท้ายไฟล์เมื่อบันทึกทับไฟล์ที่ยาวกว่า
+        appContext.contentResolver.openOutputStream(uri, "wt")?.use { out ->
             out.write(json.toByteArray(Charsets.UTF_8))
         } ?: error("ไม่สามารถเปิดไฟล์ปลายทางเพื่อเขียนได้")
         prefs.lastBackupAt = exported.exportedAt

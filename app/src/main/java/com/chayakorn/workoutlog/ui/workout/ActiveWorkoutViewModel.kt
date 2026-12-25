@@ -17,6 +17,7 @@ import com.chayakorn.workoutlog.data.SetLog
 import com.chayakorn.workoutlog.domain.DeloadAdvisor
 import com.chayakorn.workoutlog.domain.DoubleProgression
 import com.chayakorn.workoutlog.domain.DraftRestore
+import com.chayakorn.workoutlog.domain.Dumbbells
 import com.chayakorn.workoutlog.domain.ExerciseHistory
 import com.chayakorn.workoutlog.domain.ExerciseLibraryStats
 import com.chayakorn.workoutlog.domain.Format
@@ -90,6 +91,7 @@ data class ExerciseBlockUi(
     val canIncrease: Boolean get() = !isDeload && advice is ProgressionAdvice.IncreaseWeight
     val doneWorkingSets: Int get() = rows.count { it.isDone && !it.isWarmup }
     val isBarbell: Boolean get() = equipment.contains("barbell", ignoreCase = true)
+    val isDumbbell: Boolean get() = Dumbbells.isDumbbell(equipment)
     val canSwap: Boolean get() = !isSuperseded && doneWorkingSets < targetSets
     val canRevert: Boolean get() = replacesName != null && !isSuperseded
     val canRemove: Boolean get() = isAdded && rows.none { it.isDone }
@@ -941,7 +943,11 @@ class ActiveWorkoutViewModel(app: Application, savedStateHandle: SavedStateHandl
                         primaryGroup = oldEx.primaryGroup,
                         secondaryGroup = oldEx.secondaryGroup,
                         equipment = equipment,
-                        defaultIncrementKg = oldEx.defaultIncrementKg,
+                        defaultIncrementKg = Dumbbells.incrementWhenReplacing(
+                            oldEquipment = oldEx.equipment,
+                            oldIncrementKg = oldEx.defaultIncrementKg,
+                            newEquipment = equipment,
+                        ),
                         defaultRestSeconds = oldEx.defaultRestSeconds,
                         formNotes = "",
                     )
@@ -952,7 +958,7 @@ class ActiveWorkoutViewModel(app: Application, savedStateHandle: SavedStateHandl
                         primaryGroup = group,
                         secondaryGroup = null,
                         equipment = equipment,
-                        defaultIncrementKg = 2.5,
+                        defaultIncrementKg = Dumbbells.defaultIncrement(equipment),
                         defaultRestSeconds = 90,
                         formNotes = "",
                     )

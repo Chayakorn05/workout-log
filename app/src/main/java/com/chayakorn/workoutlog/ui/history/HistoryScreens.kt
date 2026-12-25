@@ -14,17 +14,21 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -32,7 +36,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -41,8 +48,11 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -51,6 +61,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -67,9 +78,11 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -79,12 +92,16 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.chayakorn.workoutlog.data.Exercise
 import com.chayakorn.workoutlog.data.SessionListItem
 import com.chayakorn.workoutlog.data.SetLog
 import com.chayakorn.workoutlog.data.WorkoutSession
 import com.chayakorn.workoutlog.domain.Calendar
 import com.chayakorn.workoutlog.domain.CardioStats
 import com.chayakorn.workoutlog.domain.Format
+import com.chayakorn.workoutlog.domain.HistoryFilter
+import com.chayakorn.workoutlog.domain.RoutineFilter
+import com.chayakorn.workoutlog.domain.RoutineOption
 import com.chayakorn.workoutlog.domain.SessionTimeEdit
 import com.chayakorn.workoutlog.domain.SetEditForm
 import com.chayakorn.workoutlog.domain.SetRows
@@ -119,11 +136,25 @@ fun HistoryScreen(
     onOpenMonthlySummary: (YearMonth) -> Unit = {},
     viewModel: HistoryViewModel = viewModel(),
 ) {
-    val groups by viewModel.groups.collectAsStateWithLifecycle()
-    val entries by viewModel.entries.collectAsStateWithLifecycle()
-    val weeklyStreak by viewModel.weeklyStreak.collectAsStateWithLifecycle()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val state = uiState
+    val entries = state.allEntries
+    val groups = state.groups
     var calendarMode by rememberSaveable { mutableStateOf(false) }
     var editingCardio by remember { mutableStateOf<HistoryEntry.Cardio?>(null) }
+    var showExerciseSheet by rememberSaveable { mutableStateOf(false) }
+    var showRoutineSheet by rememberSaveable { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+
+    // เลื่อนขึ้นบนสุดเฉพาะตอนเปลี่ยนตัวกรอง ไม่ใช่ตอนกลับมาจากหน้ารายละเอียด (ต้องค้างตำแหน่งเดิม)
+    val filterKey = "${state.selectedExerciseId}|${state.selectedRoutineFilter?.toKey()}"
+    val filterReady = state.filteredEntries != null
+    var shownFilterKey by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(filterKey, filterReady) {
+        if (!filterReady) return@LaunchedEffect
+        if (shownFilterKey != null && shownFilterKey != filterKey) listState.scrollToItem(0)
+        shownFilterKey = filterKey
+    }
 
     LifecycleResumeEffect(Unit) {
         viewModel.refreshNow()
@@ -137,6 +168,30 @@ fun HistoryScreen(
             onSave = viewModel::updateCardio,
             onDismiss = { editingCardio = null },
             onDelete = { viewModel.deleteCardio(entry.log.id) },
+        )
+    }
+
+    if (showExerciseSheet) {
+        ExerciseFilterSheet(
+            exercises = state.exerciseOptions,
+            selectedExerciseId = state.selectedExerciseId,
+            onSelect = { id ->
+                viewModel.selectExerciseFilter(id)
+                showExerciseSheet = false
+            },
+            onDismiss = { showExerciseSheet = false },
+        )
+    }
+
+    if (showRoutineSheet) {
+        RoutineFilterSheet(
+            options = state.routineOptions,
+            selected = state.selectedRoutineFilter,
+            onSelect = { filter ->
+                viewModel.selectRoutineFilter(filter)
+                showRoutineSheet = false
+            },
+            onDismiss = { showRoutineSheet = false },
         )
     }
 
@@ -178,14 +233,43 @@ fun HistoryScreen(
             if (calendarMode) {
                 HistoryCalendarContent(
                     entries = entries.orEmpty(),
-                    weeklyStreak = weeklyStreak,
+                    weeklyStreak = state.weeklyStreak,
                     onOpenSession = onOpenSession,
                     onOpenCardio = { editingCardio = it },
                     onOpenMonthlySummary = onOpenMonthlySummary,
                     modifier = Modifier.weight(1f),
                 )
             } else {
-                LazyColumn(
+                if (state.hasStrengthSessions) {
+                    HistoryFilterRow(
+                        selectedExerciseName = state.selectedExerciseName,
+                        selectedRoutineLabel = state.selectedRoutineLabel,
+                        onOpenExerciseSheet = { showExerciseSheet = true },
+                        onOpenRoutineSheet = { showRoutineSheet = true },
+                    )
+                }
+                if (state.isFiltered) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.ScreenPadding),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = state.filteredEntries?.let { "พบ ${Format.grouped(it.size.toLong())} รอบ" }.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall.tabular(),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                        )
+                        TextButton(
+                            onClick = viewModel::clearFilters,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text("ล้างตัวกรอง", style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
+                // รอโหลดเสร็จก่อนค่อยสร้างรายการ ไม่งั้นตำแหน่งเลื่อนที่กู้คืนไว้จะถูกรีเซ็ตเป็นบนสุด
+                if (groups != null) LazyColumn(
+                    state = listState,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     contentPadding = PaddingValues(horizontal = Dimens.ScreenPadding, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -194,7 +278,8 @@ fun HistoryScreen(
                     if (list != null && list.isEmpty()) {
                         item {
                             Text(
-                                "ยังไม่มีประวัติการซ้อม กดเริ่มซ้อมที่หน้า Home เพื่อเริ่ม",
+                                if (state.isFiltered) "ไม่พบรอบที่ตรงกับตัวกรอง"
+                                else "ยังไม่มีประวัติการซ้อม กดเริ่มซ้อมที่หน้า Home เพื่อเริ่ม",
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(top = 32.dp),
                             )
@@ -231,17 +316,27 @@ fun HistoryScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
-                                TextButton(
-                                    onClick = { onOpenMonthlySummary(group.month) },
-                                    modifier = Modifier.heightIn(min = 48.dp),
-                                ) {
-                                    Text("ดูสรุป", style = MaterialTheme.typography.labelLarge)
+                                if (!state.isFiltered) {
+                                    TextButton(
+                                        onClick = { onOpenMonthlySummary(group.month) },
+                                        modifier = Modifier.heightIn(min = 48.dp),
+                                    ) {
+                                        Text("ดูสรุป", style = MaterialTheme.typography.labelLarge)
+                                    }
                                 }
                             }
                         }
                         items(group.items, key = { it.listKey() }) { entry ->
+                            val bestSetText = if (entry is HistoryEntry.Strength && state.selectedExerciseName != null) {
+                                state.bestSetBySessionId[entry.item.session.id]?.let { best ->
+                                    HistoryFilter.formatBestSet(state.selectedExerciseName, best)
+                                }
+                            } else {
+                                null
+                            }
                             HistoryEntryCard(
                                 entry = entry,
+                                bestSetText = bestSetText,
                                 onOpenSession = onOpenSession,
                                 onOpenCardio = { editingCardio = it },
                             )
@@ -258,14 +353,265 @@ private fun HistoryEntry.listKey(): String = when (this) {
     is HistoryEntry.Cardio -> "c-${log.id}"
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun HistoryFilterRow(
+    selectedExerciseName: String?,
+    selectedRoutineLabel: String?,
+    onOpenExerciseSheet: () -> Unit,
+    onOpenRoutineSheet: () -> Unit,
+) {
+    FlowRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Dimens.ScreenPadding, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        // กดแล้วเปิดชีตเลือก จึงอ่านเป็นปุ่ม (selectable = false) ค่าที่เลือกอยู่ในข้อความแล้ว
+        WorkoutFilterChip(
+            selected = selectedExerciseName != null,
+            onClick = onOpenExerciseSheet,
+            label = if (selectedExerciseName != null) "ท่า: $selectedExerciseName" else "ท่า: ทั้งหมด",
+            selectable = false,
+            trailingIcon = {
+                Icon(
+                    imageVector = Icons.Filled.ArrowDropDown,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+            },
+            modifier = Modifier.heightIn(min = 48.dp),
+        )
+        // กดแล้วเปิดชีตเลือก จึงอ่านเป็นปุ่ม (selectable = false) ค่าที่เลือกอยู่ในข้อความแล้ว
+        WorkoutFilterChip(
+            selected = selectedRoutineLabel != null,
+            onClick = onOpenRoutineSheet,
+            label = if (selectedRoutineLabel != null) "ตาราง: $selectedRoutineLabel" else "ตาราง: ทั้งหมด",
+            selectable = false,
+            trailingIcon = {
+                Icon(
+                    imageVector = Icons.Filled.ArrowDropDown,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+            },
+            modifier = Modifier.heightIn(min = 48.dp),
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ExerciseFilterSheet(
+    exercises: List<Exercise>,
+    selectedExerciseId: Long?,
+    onSelect: (Long?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var query by rememberSaveable { mutableStateOf("") }
+    val colors = MaterialTheme.colorScheme
+    val filtered = remember(exercises, query) {
+        val q = query.trim()
+        if (q.isEmpty()) exercises
+        else exercises.filter { it.name.contains(q, ignoreCase = true) }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = colors.surfaceContainer,
+        contentWindowInsets = { WindowInsets(0) },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .imePadding()
+                .navigationBarsPadding(),
+        ) {
+            Text(
+                text = "กรองตามท่า",
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.onSurface,
+                modifier = Modifier.padding(horizontal = Dimens.ScreenPadding, vertical = 4.dp),
+            )
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = { Text("ค้นหาชื่อท่า") },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Filled.Search,
+                        contentDescription = null,
+                        tint = colors.onSurfaceVariant,
+                    )
+                },
+                trailingIcon = if (query.isNotEmpty()) {
+                    {
+                        IconButton(onClick = { query = "" }) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = "ล้างคำค้น",
+                                tint = colors.onSurfaceVariant,
+                            )
+                        }
+                    }
+                } else {
+                    null
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = colors.surfaceContainerHigh,
+                    unfocusedContainerColor = colors.surfaceContainerHigh,
+                    focusedBorderColor = colors.primary,
+                    unfocusedBorderColor = colors.outlineVariant,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Dimens.ScreenPadding, vertical = 8.dp),
+            )
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false),
+                contentPadding = PaddingValues(bottom = 16.dp),
+            ) {
+                if (query.trim().isEmpty()) {
+                    item(key = "all") {
+                        FilterOptionRow(
+                            label = "ทั้งหมด",
+                            selected = selectedExerciseId == null,
+                            onClick = { onSelect(null) },
+                        )
+                    }
+                }
+                if (filtered.isEmpty()) {
+                    item(key = "empty") {
+                        Text(
+                            text = if (exercises.isEmpty()) "ยังไม่มีท่าที่จบเซ็ตจริง" else "ไม่พบท่าที่ชื่อตรงกัน",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = Dimens.ScreenPadding, vertical = 24.dp),
+                        )
+                    }
+                } else {
+                    items(filtered, key = { it.id }) { exercise ->
+                        FilterOptionRow(
+                            label = exercise.name,
+                            selected = selectedExerciseId == exercise.id,
+                            onClick = { onSelect(exercise.id) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RoutineFilterSheet(
+    options: List<RoutineOption>,
+    selected: RoutineFilter?,
+    onSelect: (RoutineFilter?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val colors = MaterialTheme.colorScheme
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = colors.surfaceContainer,
+        contentWindowInsets = { WindowInsets(0) },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .imePadding()
+                .navigationBarsPadding(),
+        ) {
+            Text(
+                text = "กรองตามตาราง",
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.onSurface,
+                modifier = Modifier.padding(horizontal = Dimens.ScreenPadding, vertical = 4.dp),
+            )
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false),
+                contentPadding = PaddingValues(bottom = 16.dp),
+            ) {
+                item(key = "all") {
+                    FilterOptionRow(
+                        label = "ทั้งหมด",
+                        selected = selected == null,
+                        onClick = { onSelect(null) },
+                    )
+                }
+                items(options, key = { it.filter.toKey() }) { option ->
+                    FilterOptionRow(
+                        label = option.label,
+                        selected = selected == option.filter,
+                        onClick = { onSelect(option.filter) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FilterOptionRow(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .selectable(
+                selected = selected,
+                role = Role.RadioButton,
+                onClick = onClick,
+            )
+            .padding(horizontal = Dimens.ScreenPadding, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        RadioButton(
+            selected = selected,
+            onClick = null,
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
 @Composable
 private fun HistoryEntryCard(
     entry: HistoryEntry,
+    bestSetText: String? = null,
     onOpenSession: (Long) -> Unit,
     onOpenCardio: (HistoryEntry.Cardio) -> Unit,
 ) {
     when (entry) {
-        is HistoryEntry.Strength -> SessionCard(entry.item, entry.kcal) { onOpenSession(entry.item.session.id) }
+        is HistoryEntry.Strength -> SessionCard(
+            item = entry.item,
+            kcal = entry.kcal,
+            bestSetText = bestSetText,
+            onClick = { onOpenSession(entry.item.session.id) },
+        )
         is HistoryEntry.Cardio -> CardioCard(entry) { onOpenCardio(entry) }
     }
 }
@@ -611,7 +957,12 @@ private fun HistoryDateBox(startedAt: Long) {
 }
 
 @Composable
-private fun SessionCard(item: SessionListItem, kcal: Int?, onClick: () -> Unit) {
+private fun SessionCard(
+    item: SessionListItem,
+    kcal: Int?,
+    bestSetText: String? = null,
+    onClick: () -> Unit,
+) {
     val s = item.session
     val colors = MaterialTheme.colorScheme
     val durationText = Format.duration((s.endedAt ?: s.startedAt) - s.startedAt)
@@ -663,6 +1014,16 @@ private fun SessionCard(item: SessionListItem, kcal: Int?, onClick: () -> Unit) 
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
+                if (bestSetText != null) {
+                    Text(
+                        text = bestSetText,
+                        style = MaterialTheme.typography.bodySmall.tabular(),
+                        color = colors.primary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
                 if (s.notes.isNotBlank()) {
                     Text(
                         "📝 ${s.notes}",

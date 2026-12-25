@@ -92,6 +92,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
@@ -200,7 +202,11 @@ fun ExerciseCard(
                 ) {
                     Text(
                         "${block.position}",
-                        style = MaterialTheme.typography.labelLarge.tabular(),
+                        style = MaterialTheme.typography.labelLarge.tabular().let {
+                            it.copy(fontSize = fitNumberFontSize("${block.position}", it.fontSize, 22.dp))
+                        },
+                        maxLines = 1,
+                        softWrap = false,
                         color = if (isTargetReached) colors.onPrimaryContainer else colors.onSurface,
                     )
                 }
@@ -386,7 +392,16 @@ fun ExerciseCard(
                         }
                     }
 
-                    SetTableHeader()
+                    if (block.isDumbbell) {
+                        Text(
+                            text = "กรอกน้ำหนักต่อลูก (ข้างเดียว)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 2.dp, bottom = 2.dp),
+                        )
+                    }
+
+                    SetTableHeader(isDumbbell = block.isDumbbell)
                     val targetWeightKg = (block.advice as? ProgressionAdvice.IncreaseWeight)?.newWeightKg
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         var warmupCount = 0
@@ -691,17 +706,19 @@ internal fun AdviceBadge(message: String, highlight: Boolean) {
 }
 
 @Composable
-private fun SetTableHeader() {
+private fun SetTableHeader(isDumbbell: Boolean = false) {
     val style = MaterialTheme.typography.labelSmall
     val color = MaterialTheme.colorScheme.onSurfaceVariant
+    val fontScale = LocalDensity.current.fontScale
+    val weightLabel = if (isDumbbell && fontScale <= 1.15f) "kg/ลูก" else "kg"
     Row(
         Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(ColGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text("Set", style = style, color = color, textAlign = TextAlign.Center, maxLines = 1, softWrap = false, modifier = Modifier.width(ColSet))
-        Text(if (LocalDensity.current.fontScale > 1.3f) "Prev" else "Previous", style = style, color = color, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        Text("kg", style = style, color = color, textAlign = TextAlign.Center, maxLines = 1, softWrap = false, modifier = Modifier.width(ColWeight))
+        Text(if (fontScale > 1.3f) "Prev" else "Previous", style = style, color = color, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Text(weightLabel, style = style, color = color, textAlign = TextAlign.Center, maxLines = 1, softWrap = false, modifier = Modifier.width(ColWeight))
         Text("Reps", style = style, color = color, textAlign = TextAlign.Center, maxLines = 1, softWrap = false, modifier = Modifier.width(ColReps))
         Text("RIR", style = style, color = color, textAlign = TextAlign.Center, maxLines = 1, softWrap = false, modifier = Modifier.width(ColRir))
         Spacer(Modifier.width(ColTick))
@@ -767,13 +784,13 @@ private fun SetRow(
                 value = row.weight, onValueChange = onWeightChange, placeholder = "kg",
                 decimal = true, enabled = !row.isDone, isError = row.hasError && SetInput.parseWeight(row.weight) == null,
                 fieldDescription = SpokenText.weightField(setName, row.weight, targetWeightKg),
-                modifier = Modifier.width(ColWeight),
+                width = ColWeight,
             )
             NumberField(
                 value = row.reps, onValueChange = onRepsChange, placeholder = repsPlaceholder,
                 decimal = false, enabled = !row.isDone, isError = row.hasError && SetInput.parseReps(row.reps) == null,
                 fieldDescription = SpokenText.repsField(setName, row.reps, minReps, maxReps),
-                modifier = Modifier.width(ColReps),
+                width = ColReps,
             )
             RirPickerButton(
                 setName = setName,
@@ -1059,6 +1076,18 @@ private fun TickButton(setName: String, done: Boolean, onClick: () -> Unit) {
     }
 }
 
+/**
+ * ลดขนาดตัวเลขเท่าที่จำเป็นให้พอดีความกว้างของช่อง เช่น "13.75" หรือ "12–15" ที่ตัวอักษร 1.5 เท่า
+ * (ช่องแคบคงที่และเป็นบรรทัดเดียว ถ้าล้นตัวเลขจะหายไปทั้งช่อง)
+ */
+@Composable
+private fun fitNumberFontSize(text: String, base: TextUnit, available: Dp): TextUnit {
+    if (text.isEmpty() || !base.isSpecified) return base
+    val widthEm = text.sumOf { if (it == '.' || it == ',') 0.3 else 0.6 }.toFloat()
+    val maxSize = with(LocalDensity.current) { (available / widthEm).toSp() }
+    return if (base > maxSize) maxSize else base
+}
+
 /** ช่องกรอกตัวเลข ตัวใหญ่ จัดกึ่งกลาง เปิดแป้นตัวเลข */
 @Composable
 private fun NumberField(
@@ -1069,6 +1098,7 @@ private fun NumberField(
     enabled: Boolean,
     isError: Boolean,
     fieldDescription: String,
+    width: Dp,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -1088,13 +1118,8 @@ private fun NumberField(
             }
         }
     }
-    val fontScale = LocalDensity.current.fontScale
     val placeholderStyle = MaterialTheme.typography.bodySmall
-    val cappedPlaceholderFontSize = if (fontScale > 1.15f && placeholderStyle.fontSize.isSpecified) {
-        placeholderStyle.fontSize * (1.15f / fontScale)
-    } else {
-        placeholderStyle.fontSize
-    }
+    val valueStyle = MaterialTheme.typography.titleMedium.tabular()
     val borderColor by animateColorAsState(
         targetValue = when {
             isError -> colors.error
@@ -1113,7 +1138,8 @@ private fun NumberField(
         enabled = enabled,
         singleLine = true,
         interactionSource = interactionSource,
-        textStyle = MaterialTheme.typography.titleMedium.tabular().copy(
+        textStyle = valueStyle.copy(
+            fontSize = fitNumberFontSize(value, valueStyle.fontSize, width - 11.dp),
             // คงความคมชัดของตัวเลขเมื่อติ๊กจบเซ็ตแล้ว
             color = colors.onSurface,
             textAlign = TextAlign.Center,
@@ -1125,6 +1151,7 @@ private fun NumberField(
         ),
         cursorBrush = SolidColor(colors.primary),
         modifier = modifier
+            .width(width)
             .heightIn(min = SetRowHeight)
             .semantics { contentDescription = fieldDescription },
         decorationBox = { inner ->
@@ -1144,7 +1171,7 @@ private fun NumberField(
                 if (value.isEmpty()) {
                     Text(
                         placeholder,
-                        style = placeholderStyle.copy(fontSize = cappedPlaceholderFontSize),
+                        style = placeholderStyle.copy(fontSize = fitNumberFontSize(placeholder, placeholderStyle.fontSize, width - 8.dp)),
                         color = colors.onSurfaceVariant.copy(alpha = 0.6f),
                         textAlign = TextAlign.Center,
                         maxLines = 1,

@@ -69,6 +69,27 @@ class DaoAndDraftStoreTest {
         assertFalse(rDao.containsExercise(r2, exId))
     }
 
+    /** ตัวกรองท่าใน History: รวมท่าที่ซ่อนและท่าที่เล่นเฉพาะ deload แต่ไม่รวมท่าที่มีแค่ Warm-up หรือรอบที่ยังไม่จบ */
+    @Test
+    fun sessionDao_historyFilterExercises() = runBlocking {
+        val sDao = db.sessionDao()
+        val eDao = db.exerciseDao()
+        val archived = eDao.insert(exercise("b hidden").copy(isArchived = true))
+        val deloadOnly = eDao.insert(exercise("A deload"))
+        val warmupOnly = eDao.insert(exercise("C warmup"))
+        val unfinished = eDao.insert(exercise("D unfinished"))
+        val normal = sDao.insertSession(WorkoutSession(routineId = null, startedAt = 1_000L, endedAt = 2_000L))
+        val deload = sDao.insertSession(WorkoutSession(routineId = null, startedAt = 3_000L, endedAt = 4_000L, isDeload = true))
+        val open = sDao.insertSession(WorkoutSession(routineId = null, startedAt = 5_000L))
+        sDao.insertSet(SetLog(sessionId = normal, exerciseId = archived, setOrder = 1, weightKg = 20.0, reps = 10))
+        sDao.insertSet(SetLog(sessionId = normal, exerciseId = warmupOnly, setOrder = 1, isWarmup = true, weightKg = 20.0, reps = 10))
+        sDao.insertSet(SetLog(sessionId = deload, exerciseId = deloadOnly, setOrder = 1, weightKg = 20.0, reps = 10))
+        sDao.insertSet(SetLog(sessionId = open, exerciseId = unfinished, setOrder = 1, weightKg = 20.0, reps = 10))
+
+        assertEquals(listOf("A deload", "b hidden"), sDao.observeAllExercisesWithHistory().first().map { it.name })
+        assertEquals(3, db.backupDao().observeAllFinishedSetLogCount().first())
+    }
+
     @Test
     fun sessionDao_renumberSetsFollowsRowOrder() = runBlocking {
         val sDao = db.sessionDao()
