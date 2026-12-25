@@ -143,7 +143,7 @@ class ChartDescriptionsTest {
             DayEnergy(epochDay = monday + 6, strengthKcal = 0.0, cardioKcal = 0.0, missingWeight = false),
         )
         assertEquals(
-            "กราฟแท่งพลังงานรายวัน 4 วัน รวม 521 กิโลแคลอรี สูงสุด 400 ล่าสุดวันอังคาร 120",
+            "กราฟแท่งพลังงานรายวัน 4 วัน รวม 520 กิโลแคลอรี สูงสุด 400 ล่าสุดวันอังคาร 120",
             ChartDescriptions.weeklyEnergy(activeDays),
         )
     }

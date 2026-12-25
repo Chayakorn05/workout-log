@@ -72,7 +72,7 @@ object ChartDescriptions {
     /** คำอธิบายกราฟแท่งพลังงานรายวัน (เวท + คาร์ดิโอ) */
     fun weeklyEnergy(days: List<DayEnergy>): String {
         if (days.isEmpty()) return ""
-        val total = days.sumOf { it.totalKcal }.roundToInt()
+        val total = days.sumOf { it.strengthKcal }.roundToInt() + days.sumOf { it.cardioKcal }.roundToInt() // ปัดแยกให้ตรงกับยอดบนการ์ด
         if (total == 0) {
             return if (days.any { it.missingWeight }) {
                 "กราฟแท่งพลังงานรายวัน ${days.size} วัน มีการซ้อมแต่ยังไม่มีน้ำหนักตัว จึงประมาณแคลอรีไม่ได้"
