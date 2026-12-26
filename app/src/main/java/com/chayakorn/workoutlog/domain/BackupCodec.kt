@@ -606,6 +606,8 @@ private class BackupParseException(message: String) : RuntimeException(message)
 
 private class JsonWriter(private val out: StringBuilder) {
     private var indent = 0
+    /** true = อยู่ในรายการของ array: เขียนทั้งรายการในบรรทัดเดียว ให้ไฟล์เล็กลงเกือบครึ่งเมื่อประวัติยาวหลายปี */
+    private var inline = false
 
     fun obj(block: () -> Unit) {
         out.append('{')
@@ -630,6 +632,7 @@ private class JsonWriter(private val out: StringBuilder) {
     }
 
     private fun newline() {
+        if (inline) return
         out.append('\n')
         repeat(indent * 2) { out.append(' ') }
     }
@@ -637,7 +640,7 @@ private class JsonWriter(private val out: StringBuilder) {
     private fun key(name: String) {
         nextEntry()
         writeString(name)
-        out.append(": ")
+        out.append(if (inline) ":" else ": ")
     }
 
     fun field(name: String, value: String) { key(name); writeString(value) }
@@ -684,7 +687,10 @@ private class JsonWriter(private val out: StringBuilder) {
             items.forEachIndexed { idx, item ->
                 if (idx > 0) out.append(',')
                 newline()
+                val wasInline = inline
+                inline = true
                 itemBlock(item)
+                inline = wasInline
             }
             indent--
             newline()
@@ -719,6 +725,8 @@ private class JsonWriter(private val out: StringBuilder) {
 
 private class JsonParser(private val src: String) {
     private var pos = 0
+    /** ชื่อฟิลด์ซ้ำกันทุกแถว ใช้ String ตัวเดียวร่วมกัน ไม่ให้ไฟล์ที่มีหลายหมื่นเซ็ตกินหน่วยความจำ */
+    private val keys = HashMap<String, String>()
 
     fun parseRootObject(): Map<String, Any?> {
         skipWs()
@@ -751,7 +759,7 @@ private class JsonParser(private val src: String) {
         while (true) {
             skipWs()
             if (!peek('"')) throw BackupParseException("คาดหวังชื่อฟิลด์ที่ตำแหน่ง $pos")
-            val k = parseString()
+            val k = parseString().let { keys.getOrPut(it) { it } }
             skipWs()
             expect(':')
             val v = parseValue()
@@ -783,6 +791,8 @@ private class JsonParser(private val src: String) {
 
     private fun parseString(): String {
         expect('"')
+        // ข้อความว่าง (โน้ตส่วนใหญ่) ไม่ต้องสร้างใหม่ทุกครั้ง
+        if (peek('"')) { pos++; return "" }
         val sb = StringBuilder()
         while (pos < src.length) {
             val c = src[pos++]

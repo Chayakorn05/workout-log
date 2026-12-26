@@ -566,4 +566,43 @@ class BackupCodecTest {
         )
         assertNull(BackupCodec.decode(BackupCodec.encode(dupMeasurement)).first)
     }
+
+    /** ไฟล์ต้องไม่บวมจนเกินเพดานนำเข้า: ประวัติ 5 ปี (ราว 35,000 เซ็ต) เคยได้ 8.6 MB จากเพดาน 10 MB */
+    @Test
+    fun encode_writesOneRecordPerLine_andStaysSmall() {
+        val base = sampleBackup()
+        val template = base.setLogs.first()
+        val sets = (1L..2_000L).map { template.copy(id = it, setOrder = 1, note = "") }
+        val json = BackupCodec.encode(base.copy(setLogs = sets))
+
+        val setLines = json.substringAfter("\"setLogs\"").substringBefore("\n  ]").lines().drop(1)
+        assertEquals(2_000, setLines.size)
+        assertTrue(setLines.all { it.trim().startsWith("{\"id\":") && it.trim().trimEnd(',').endsWith("}") })
+        assertTrue("bytes ต่อเซ็ต = ${json.length / sets.size}", json.length / sets.size < 190)
+        assertEquals(sets, BackupCodec.decode(json).first!!.setLogs)
+    }
+
+    /** ไฟล์จากรุ่นก่อน 1.26 เขียน 1 ฟิลด์ต่อบรรทัด ต้องยังนำเข้าได้เหมือนเดิม */
+    @Test
+    fun decode_readsOldIndentedLayout() {
+        val data = sampleBackup()
+        val compact = BackupCodec.encode(data)
+        // แตกบรรทัดเฉพาะเครื่องหมายที่อยู่นอกข้อความ ให้หน้าตาเหมือนไฟล์รุ่นเก่า
+        val old = buildString {
+            var inString = false
+            var escaped = false
+            compact.forEach { c ->
+                append(c)
+                when {
+                    escaped -> escaped = false
+                    inString && c == '\\' -> escaped = true
+                    c == '"' -> inString = !inString
+                    !inString && (c == ',' || c == '{') -> append("\n      ")
+                    !inString && c == ':' -> append(' ')
+                }
+            }
+        }
+        assertTrue(old.length > compact.length)
+        assertEquals(BackupCodec.decode(compact).first, BackupCodec.decode(old).first)
+    }
 }

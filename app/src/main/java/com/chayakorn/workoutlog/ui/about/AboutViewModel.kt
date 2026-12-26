@@ -176,7 +176,8 @@ class AboutViewModel(app: Application) : AndroidViewModel(app) {
                     resolver.openInputStream(uri)?.use { readBoundedUtf8(it) }
                         ?: throw IllegalStateException("ไม่สามารถเปิดไฟล์ที่เลือกได้")
                 }
-                val (data, err) = BackupCodec.decode(text)
+                // ไฟล์ที่มีประวัติหลายปีใช้เวลาแปลงเป็นวินาที ห้ามทำบน main thread
+                val (data, err) = withContext(Dispatchers.Default) { BackupCodec.decode(text) }
                 if (data != null) {
                     actionState.update { it.copy(busy = false, pendingImport = data) }
                 } else {
@@ -186,6 +187,8 @@ class AboutViewModel(app: Application) : AndroidViewModel(app) {
                 throw e
             } catch (e: Exception) {
                 actionState.update { it.copy(busy = false, message = "อ่านไฟล์ไม่สำเร็จ: ${e.message ?: "เกิดข้อผิดพลาด"}") }
+            } catch (e: OutOfMemoryError) {
+                actionState.update { it.copy(busy = false, message = "อ่านไฟล์ไม่สำเร็จ: ไฟล์ใหญ่เกินหน่วยความจำของเครื่อง") }
             }
         }
     }
@@ -309,7 +312,7 @@ class AboutViewModel(app: Application) : AndroidViewModel(app) {
             if (read <= 0) break
             total += read
             if (total > MAX_IMPORT_BYTES) {
-                throw IllegalArgumentException("ไฟล์ใหญ่เกินไป (จำกัดไม่เกิน 10 MB)")
+                throw IllegalArgumentException("ไฟล์ใหญ่เกินไป (จำกัดไม่เกิน $MAX_IMPORT_MB MB)")
             }
             buffer.write(chunk, 0, read)
         }
@@ -317,6 +320,8 @@ class AboutViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     companion object {
-        private const val MAX_IMPORT_BYTES = 10 * 1024 * 1024
+        /** ต้องมากกว่าไฟล์ที่แอปส่งออกได้จริง ไม่งั้นจะสำรองได้แต่กู้คืนไม่ได้ (ประวัติ 5 ปี ≈ 5 MB, แบบเดิมก่อน 1.26 ≈ 9 MB) */
+        private const val MAX_IMPORT_MB = 40
+        private const val MAX_IMPORT_BYTES = MAX_IMPORT_MB * 1024 * 1024
     }
 }

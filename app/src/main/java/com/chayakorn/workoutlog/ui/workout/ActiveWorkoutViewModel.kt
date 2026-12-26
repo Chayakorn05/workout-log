@@ -151,7 +151,7 @@ class ActiveWorkoutViewModel(app: Application, savedStateHandle: SavedStateHandl
     /** ท่าในคลังที่ไม่ถูกซ่อนและยังไม่อยู่ในรอบนี้ (ใช้ในหน้าตัวเลือกสลับ/เพิ่มท่า) */
     val pickerItems: StateFlow<List<SwapCandidate>> = combine(
         exerciseDao.observeAll(),
-        sessionDao.observeAllFinishedWorkingSets().map(ExerciseLibraryStats::compute),
+        sessionDao.observeAllFinishedWorkingSets().map(ExerciseLibraryStats::compute).flowOn(Dispatchers.Default),
         sessionReferencedIds,
         _uiState,
     ) { exercises, stats, referencedIds, state ->

@@ -51,6 +51,7 @@ class ExerciseLibraryViewModel(app: Application) : AndroidViewModel(app) {
     val statsByExercise: StateFlow<Map<Long, ExerciseLibraryStat>> = db.sessionDao()
         .observeAllFinishedWorkingSets()
         .map(ExerciseLibraryStats::compute)
+        .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     fun exerciseDetail(exerciseId: Long): Flow<ExerciseDetail> =
