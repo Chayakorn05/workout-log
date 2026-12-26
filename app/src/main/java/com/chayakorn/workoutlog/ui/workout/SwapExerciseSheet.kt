@@ -30,13 +30,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,7 +50,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.chayakorn.workoutlog.data.MuscleGroup
 import com.chayakorn.workoutlog.domain.ExerciseSuggestions
+import com.chayakorn.workoutlog.ui.common.OutlinedButton
 import com.chayakorn.workoutlog.ui.common.WorkoutFilterChip
+import com.chayakorn.workoutlog.ui.common.rememberFullSheetState
 import com.chayakorn.workoutlog.ui.theme.Dimens
 import com.chayakorn.workoutlog.ui.theme.tabular
 
@@ -69,7 +69,7 @@ fun SwapExerciseSheet(
     onDismiss: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberFullSheetState()
     val stateKey = replacingBlock?.exerciseId ?: -1L
 
     var query by rememberSaveable(stateKey) { mutableStateOf("") }

@@ -62,7 +62,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -93,6 +92,7 @@ import com.chayakorn.workoutlog.domain.WorkoutFocus
 import com.chayakorn.workoutlog.timer.RestTimerController
 import com.chayakorn.workoutlog.ui.common.ConfirmDialog
 import com.chayakorn.workoutlog.ui.common.SessionNotesField
+import com.chayakorn.workoutlog.ui.common.rememberFullSheetState
 import com.chayakorn.workoutlog.ui.theme.Dimens
 import com.chayakorn.workoutlog.ui.theme.tabular
 import kotlinx.coroutines.delay
@@ -698,7 +698,7 @@ private fun SessionNotesSheet(
     onDismiss: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberFullSheetState()
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,

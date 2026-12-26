@@ -49,7 +49,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
@@ -61,7 +60,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -110,12 +108,14 @@ import com.chayakorn.workoutlog.ui.cardio.cardioTypeIcon
 import com.chayakorn.workoutlog.ui.common.AnimatedNumberText
 import com.chayakorn.workoutlog.ui.common.ConfirmDialog
 import com.chayakorn.workoutlog.ui.common.NumberField
+import com.chayakorn.workoutlog.ui.common.OutlinedButton
 import com.chayakorn.workoutlog.ui.common.ResponsiveValueUnit
 import com.chayakorn.workoutlog.ui.common.ScreenHeader
 import com.chayakorn.workoutlog.ui.common.SubScreenHeader
 import com.chayakorn.workoutlog.ui.common.ThaiDates
 import com.chayakorn.workoutlog.ui.common.WorkoutCard
 import com.chayakorn.workoutlog.ui.common.WorkoutFilterChip
+import com.chayakorn.workoutlog.ui.common.rememberFullSheetState
 import com.chayakorn.workoutlog.ui.theme.CardioColors
 import com.chayakorn.workoutlog.ui.theme.Dimens
 import com.chayakorn.workoutlog.ui.theme.tabular
@@ -409,7 +409,7 @@ private fun ExerciseFilterSheet(
     onSelect: (Long?) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberFullSheetState()
     var query by rememberSaveable { mutableStateOf("") }
     val colors = MaterialTheme.colorScheme
     val filtered = remember(exercises, query) {
@@ -518,7 +518,7 @@ private fun RoutineFilterSheet(
     onSelect: (RoutineFilter?) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberFullSheetState()
     val colors = MaterialTheme.colorScheme
 
     ModalBottomSheet(

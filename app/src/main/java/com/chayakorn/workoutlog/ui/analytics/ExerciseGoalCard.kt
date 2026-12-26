@@ -17,7 +17,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -38,6 +37,7 @@ import com.chayakorn.workoutlog.domain.ExerciseGoalProgress
 import com.chayakorn.workoutlog.domain.ExerciseGoals
 import com.chayakorn.workoutlog.domain.Format
 import com.chayakorn.workoutlog.ui.common.ConfirmDialog
+import com.chayakorn.workoutlog.ui.common.OutlinedButton
 import com.chayakorn.workoutlog.ui.common.ThaiDates
 import com.chayakorn.workoutlog.ui.common.WorkoutCard
 import com.chayakorn.workoutlog.ui.theme.tabular

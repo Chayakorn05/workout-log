@@ -60,7 +60,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -109,6 +108,7 @@ import com.chayakorn.workoutlog.domain.SetInput
 import com.chayakorn.workoutlog.domain.SetRowSnapshot
 import com.chayakorn.workoutlog.domain.SpokenText
 import com.chayakorn.workoutlog.domain.WorkoutFocus
+import com.chayakorn.workoutlog.ui.common.OutlinedButton
 import com.chayakorn.workoutlog.ui.common.WorkoutCard
 import com.chayakorn.workoutlog.ui.common.rememberReducedMotion
 import com.chayakorn.workoutlog.ui.theme.Dimens

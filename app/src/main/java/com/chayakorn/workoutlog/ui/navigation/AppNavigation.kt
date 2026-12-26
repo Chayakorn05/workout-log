@@ -14,6 +14,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -133,6 +134,10 @@ fun AppNavigation(
                                 onClick = { navController.navigateToTab(tab.route) },
                                 icon = { Icon(tab.icon, contentDescription = null) },
                                 label = { Text(tab.label) },
+                                // กำหนดเอง: ค่าเริ่มต้นของ Material3 ตั้งแต่ 1.4 เป็นสี secondary ไม่เข้ากับไอคอน
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                                ),
                             )
                         }
                     }

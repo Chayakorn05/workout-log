@@ -30,9 +30,9 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.DirectionsBike
-import androidx.compose.material.icons.outlined.DirectionsRun
-import androidx.compose.material.icons.outlined.DirectionsWalk
+import androidx.compose.material.icons.automirrored.outlined.DirectionsBike
+import androidx.compose.material.icons.automirrored.outlined.DirectionsRun
+import androidx.compose.material.icons.automirrored.outlined.DirectionsWalk
 import androidx.compose.material.icons.outlined.LocalFireDepartment
 import androidx.compose.material.icons.outlined.Loop
 import androidx.compose.material.icons.outlined.MoreHoriz
@@ -51,7 +51,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -62,7 +61,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberDatePickerState
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -92,7 +90,9 @@ import com.chayakorn.workoutlog.data.CardioType
 import com.chayakorn.workoutlog.domain.Energy
 import com.chayakorn.workoutlog.domain.Format
 import com.chayakorn.workoutlog.ui.common.ConfirmDialog
+import com.chayakorn.workoutlog.ui.common.OutlinedButton
 import com.chayakorn.workoutlog.ui.common.ThaiDates
+import com.chayakorn.workoutlog.ui.common.rememberFullSheetState
 import com.chayakorn.workoutlog.ui.theme.CardioColors
 import com.chayakorn.workoutlog.ui.theme.Dimens
 import com.chayakorn.workoutlog.ui.theme.tabular
@@ -122,9 +122,9 @@ data class CardioPrefill(
 /** ไอคอนประจำประเภทกิจกรรมคาร์ดิโอ */
 fun cardioTypeIcon(type: CardioType): ImageVector = when (type) {
     CardioType.TREADMILL -> Icons.Outlined.Speed
-    CardioType.WALK -> Icons.Outlined.DirectionsWalk
-    CardioType.RUN -> Icons.Outlined.DirectionsRun
-    CardioType.BIKE -> Icons.Outlined.DirectionsBike
+    CardioType.WALK -> Icons.AutoMirrored.Outlined.DirectionsWalk
+    CardioType.RUN -> Icons.AutoMirrored.Outlined.DirectionsRun
+    CardioType.BIKE -> Icons.AutoMirrored.Outlined.DirectionsBike
     CardioType.ELLIPTICAL -> Icons.Outlined.Loop
     CardioType.ROWING -> Icons.Outlined.Rowing
     CardioType.STAIRS -> Icons.Outlined.Stairs
@@ -145,7 +145,7 @@ fun CardioLogSheet(
     onStartTimer: ((CardioType) -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberFullSheetState()
     val zone = remember { ZoneId.systemDefault() }
     val stateKey = initial?.id ?: prefill?.startedAt ?: -1L
 

@@ -22,10 +22,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -47,7 +45,9 @@ import com.chayakorn.workoutlog.domain.HistoryGrouping
 import com.chayakorn.workoutlog.domain.RecentSession
 import com.chayakorn.workoutlog.domain.TrendPoint
 import com.chayakorn.workoutlog.ui.analytics.ExerciseTrendSection
+import com.chayakorn.workoutlog.ui.common.OutlinedButton
 import com.chayakorn.workoutlog.ui.common.ThaiDates
+import com.chayakorn.workoutlog.ui.common.rememberFullSheetState
 import com.chayakorn.workoutlog.ui.theme.Dimens
 import com.chayakorn.workoutlog.ui.theme.tabular
 
@@ -68,7 +68,7 @@ fun ExerciseHistorySheet(
     goalWeightKg: Double? = null,
 ) {
     val colors = MaterialTheme.colorScheme
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberFullSheetState()
     var shownCount by rememberSaveable(exerciseName) { mutableIntStateOf(INITIAL_HISTORY_LIMIT) }
     var requestedMetric by rememberSaveable(exerciseName) { mutableStateOf<ExerciseMetric?>(null) }
 

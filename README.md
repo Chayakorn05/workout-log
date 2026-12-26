@@ -108,7 +108,7 @@ Routine 1──* RoutineExercise *──1 Exercise 1──* SetLog *──1 Work
 ข้อตกลงที่ requirement ไม่ได้ระบุ ดูใน [docs/DECISIONS.md](docs/DECISIONS.md)
 
 ## วิธีรัน
-1. เปิดโฟลเดอร์นี้ด้วย Android Studio แล้วรอ Gradle sync
+1. เปิดโฟลเดอร์นี้ด้วย Android Studio (รุ่นที่รองรับ AGP 9.5) แล้วรอ Gradle sync · ต้องมี JDK 17 และ Android SDK 37.1
 2. กด Run ▶ บน emulator หรือมือถือ (Android 8.0 / API 26 ขึ้นไป)
 
 หรือจาก PowerShell:

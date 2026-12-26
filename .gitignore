@@ -14,3 +14,6 @@
 *.jks
 # รหัสผ่านกุญแจ release ห้ามขึ้น git
 keystore.properties
+
+# ไฟล์ชั่วคราวของ Kotlin compiler
+.kotlin/

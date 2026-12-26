@@ -60,7 +60,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -106,6 +105,7 @@ import com.chayakorn.workoutlog.domain.SpokenText
 import com.chayakorn.workoutlog.domain.WarmupCalculator
 import com.chayakorn.workoutlog.domain.WarmupSet
 import com.chayakorn.workoutlog.ui.common.WorkoutCard
+import com.chayakorn.workoutlog.ui.common.rememberFullSheetState
 import com.chayakorn.workoutlog.ui.common.rememberReducedMotion
 import com.chayakorn.workoutlog.ui.theme.tabular
 import kotlinx.coroutines.delay
@@ -1345,7 +1345,7 @@ fun WarmupHelperSheet(
     onApply: (List<WarmupSet>) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberFullSheetState()
     var weightText by rememberSaveable(block.exerciseId) { mutableStateOf(initialWorkingWeightText(block)) }
     val workingKg = SetInput.parseWeight(weightText)
     val isBarbell = block.isBarbell

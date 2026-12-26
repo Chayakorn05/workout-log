@@ -122,7 +122,7 @@ abstract class AppDatabase : RoomDatabase() {
                     .addCallback(SeedCallback)
                     .addMigrations(MIGRATION_4_5, MIGRATION_5_6)
                     // ล้างได้เฉพาะฐานข้อมูลของ v0.1 (ไม่เข้ากับโครงสร้างใหม่) version อื่นต้องมี migration
-                    .fallbackToDestructiveMigrationFrom(1)
+                    .fallbackToDestructiveMigrationFrom(dropAllTables = false, 1)
                     .build()
                     .also { instance = it }
             }

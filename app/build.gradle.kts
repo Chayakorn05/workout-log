@@ -2,7 +2,6 @@ import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp) // KSP ใช้สร้างโค้ดของ Room ให้อัตโนมัติตอน build
 }
@@ -16,12 +15,15 @@ val keystoreProps = Properties().apply { if (keystoreFile.exists()) keystoreFile
 
 android {
     namespace = "com.chayakorn.workoutlog"
-    compileSdk = 35
+    // Compose รุ่นนี้ต้อง compile กับ 37.1 ขึ้นไป (ไม่กระทบ targetSdk และ minSdk)
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         applicationId = "com.chayakorn.workoutlog"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         versionCode = 32
         versionName = "1.26.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -67,12 +69,9 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions {
-        jvmTarget = "17"
-    }
     // MigrationTest อ่านไฟล์ schema ของแต่ละ version จาก app/schemas
     sourceSets {
-        getByName("androidTest").assets.srcDir("$projectDir/schemas")
+        getByName("androidTest").assets.directories.add("$projectDir/schemas")
     }
     buildFeatures {
         compose = true
@@ -102,6 +101,11 @@ dependencies {
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
+
+    // แอปไม่ได้ใช้ตรงๆ (มากับ Navigation) แต่ room-testing ต้องใช้รุ่นนี้ และเทสต์ใช้รุ่นใหม่กว่าแอปไม่ได้
+    constraints {
+        implementation(libs.kotlinx.serialization.core)
+    }
 
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.room.testing)
