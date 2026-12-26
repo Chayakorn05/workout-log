@@ -130,7 +130,7 @@ Routine 1──* RoutineExercise *──1 Exercise 1──* SetLog *──1 Work
 .\gradlew.bat testDebugUnitTest
 ```
 
-**CI บน GitHub** (`.github/workflows/ci.yml`): ทุก push / Pull Request เข้า `main` จะรัน unit test + lint + build debug APK อัตโนมัติ ดูผลที่แท็บ Actions ของ repo (รายงานเทสต์และ APK เก็บเป็น artifact 14 วัน) · release ยัง build ในเครื่องเพราะกุญแจไม่ได้อยู่บน GitHub
+**CI บน GitHub** (`.github/workflows/ci.yml`): ทุก push / Pull Request เข้า `main` จะรัน unit test + lint + build debug APK อัตโนมัติ พร้อมเทสต์ฐานข้อมูลและ migration บน emulator (Android API 26 และ 36) ดูผลที่แท็บ Actions ของ repo (รายงานเทสต์และ APK เก็บเป็น artifact 14 วัน) · release ยัง build ในเครื่องเพราะกุญแจไม่ได้อยู่บน GitHub
 
 ทดสอบ Migration ของฐานข้อมูล (ต้องเปิด emulator หรือต่อมือถือ · เทสต์จะถอนแอปออกหลังรันเสร็จ):
 ```powershell
