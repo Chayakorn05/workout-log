@@ -238,7 +238,13 @@ private fun MissingRirCard(
                     onClick = { expanded = !expanded },
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) {
-                    Text(if (expanded) "ซ่อน" else "ใส่ RIR")
+                    Text(
+                        when {
+                            expanded -> "ซ่อน"
+                            remaining == 0 -> "แก้ไข"
+                            else -> "ใส่ RIR"
+                        },
+                    )
                 }
             }
 

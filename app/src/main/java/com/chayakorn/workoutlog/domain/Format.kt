@@ -49,9 +49,9 @@ object Format {
         return if (h > 0) String.format(Locale.ROOT, "%d:%02d:%02d", h, m, s) else String.format(Locale.ROOT, "%02d:%02d", m, s)
     }
 
-    /** ระยะเวลาเป็นคำภาษาไทย (ปัดเศษวินาทีทิ้ง): "ไม่ถึง 1 นาที", "45 นาที", "1 ชม.", "1 ชม. 5 นาที" */
+    /** ระยะเวลาเป็นคำภาษาไทย (ปัดเป็นนาทีใกล้สุด ให้ตรงกับหน้ารายละเอียดรอบ): "ไม่ถึง 1 นาที", "45 นาที", "1 ชม.", "1 ชม. 5 นาที" */
     fun durationWords(millis: Long): String {
-        val totalMin = millis.coerceAtLeast(0L) / 60_000L
+        val totalMin = (millis.coerceAtLeast(0L) + 30_000L) / 60_000L
         if (totalMin < 1L) return "ไม่ถึง 1 นาที"
         val h = totalMin / 60L
         val m = totalMin % 60L

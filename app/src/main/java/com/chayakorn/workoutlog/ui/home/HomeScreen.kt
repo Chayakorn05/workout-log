@@ -1792,7 +1792,7 @@ private fun VolumeSparkline(
         val pad = radiusPx + ringStrokePx
         val plotW = (size.width - pad * 2).coerceAtLeast(1f)
         val plotH = (size.height - pad * 2).coerceAtLeast(1f)
-        if (weeks.isEmpty()) {
+        if (weeks.none { it.volumeKg > 0.0 }) {
             val y = size.height - pad
             drawLine(
                 color = colors.outlineVariant,

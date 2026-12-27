@@ -966,6 +966,7 @@ private fun SessionCard(
     val s = item.session
     val colors = MaterialTheme.colorScheme
     val durationText = Format.durationWords((s.endedAt ?: s.startedAt) - s.startedAt)
+        .let { if (it.startsWith("ไม่ถึง")) "ใช้$it" else "ใช้ $it" }
 
     WorkoutCard(
         modifier = Modifier
@@ -1000,7 +1001,7 @@ private fun SessionCard(
                     }
                 }
                 Text(
-                    "${ThaiDates.time(s.startedAt)} · ใช้ $durationText" +
+                    "${ThaiDates.time(s.startedAt)} · $durationText" +
                         kcal?.takeIf { it > 0 }?.let { " · ~${Format.grouped(it.toLong())} kcal" }.orEmpty(),
                     style = MaterialTheme.typography.bodySmall.tabular(),
                     color = colors.onSurfaceVariant,

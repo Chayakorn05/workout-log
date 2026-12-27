@@ -1053,7 +1053,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTopRoundedBar(
             color = color.copy(alpha = strokeAlpha),
             style = Stroke(
                 width = 1.5.dp.toPx(),
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f)),
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 2.5.dp.toPx())),
             ),
         )
     } else {

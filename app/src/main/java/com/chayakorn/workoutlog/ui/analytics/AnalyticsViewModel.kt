@@ -220,7 +220,7 @@ class AnalyticsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Volume ตามช่วงเวลา: 3/6 เดือนเป็นรายสัปดาห์, ทั้งหมดไม่เกิน 26 สัปดาห์เป็นรายสัปดาห์ เกินกว่านั้นรวมเป็นรายเดือน */
-    private val volumeBundle = combine(baseWeek, range, ::Pair).flatMapLatest { (current, selectedRange) ->
+    private val volumeBundle = combine(baseWeek, range, todayEpochDay, ::Triple).flatMapLatest { (current, selectedRange, today) ->
         val zone = ZoneId.systemDefault()
         val from = selectedRange.startMillis(current.startMillis, zone) ?: 0L
         sessionDao.observeWorkingSetsInRange(from, current.endMillis).map { rows ->
@@ -253,9 +253,11 @@ class AnalyticsViewModel(app: Application) : AndroidViewModel(app) {
                             isMonthly = false,
                         )
                     } else {
+                        // ใช้วันนี้ ไม่ใช่วันสุดท้ายของสัปดาห์ เพราะสัปดาห์ที่คร่อมเดือนจะทำให้ได้เดือนหน้าที่ยังไม่มาถึง
+                        val todayMillis = LocalDate.ofEpochDay(today).atStartOfDay(zone).toInstant().toEpochMilli()
                         VolumeBundle(
                             weekly = emptyList(),
-                            monthly = Analytics.monthlyVolume(rows, current.endMillis - 1L, zone),
+                            monthly = Analytics.monthlyVolume(rows, todayMillis, zone),
                             isMonthly = true,
                         )
                     }
