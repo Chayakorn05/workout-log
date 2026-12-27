@@ -307,8 +307,8 @@ private fun FocusTopProgressHeader(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = Dimens.ScreenPadding, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(horizontal = Dimens.ScreenPadding)
+                .padding(top = 4.dp), // แถบด้านล่างมีพื้นที่แตะ 48dp จึงไม่ต้องเว้นช่องเพิ่ม
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -336,7 +336,7 @@ private fun FocusTopProgressHeader(
                     val targetColor = when (progressState) {
                         ExerciseProgressState.DONE -> colors.primary
                         ExerciseProgressState.IN_PROGRESS -> colors.primary.copy(alpha = 0.5f)
-                        ExerciseProgressState.NOT_STARTED -> colors.outline
+                        ExerciseProgressState.NOT_STARTED -> colors.outline.copy(alpha = 0.7f)
                     }
                     val segmentColor by animateColorAsState(
                         targetValue = targetColor,
@@ -346,7 +346,7 @@ private fun FocusTopProgressHeader(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(32.dp)
+                            .height(48.dp)
                             .clip(RoundedCornerShape(999.dp))
                             .clickable(role = Role.Button) { onSelectPage(index) }
                             .semantics { contentDescription = "ท่า ${index + 1} ${blocks[index].name}" },
@@ -532,7 +532,7 @@ private fun FocusExercisePage(
                             color = colors.surfaceContainerHigh,
                             contentColor = colors.primary,
                             shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, colors.outlineVariant),
+                            border = BorderStroke(1.dp, colors.outline),
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -1206,7 +1206,7 @@ private fun FocusStepperCard(
                             lineHeight = 54.sp,
                             fontWeight = FontWeight.Bold,
                         ),
-                        color = if (isPlaceholder) colors.onSurfaceVariant.copy(alpha = 0.5f) else colors.onSurface,
+                        color = if (isPlaceholder) colors.onSurfaceVariant.copy(alpha = 0.65f) else colors.onSurface,
                         textAlign = TextAlign.Center,
                         maxLines = 1,
                         modifier = Modifier.clearAndSetSemantics {},

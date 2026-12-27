@@ -40,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.chayakorn.workoutlog.data.CardioType
+import com.chayakorn.workoutlog.domain.CardioStats
 import com.chayakorn.workoutlog.domain.ChartDescriptions
 import com.chayakorn.workoutlog.domain.DayEnergy
 import com.chayakorn.workoutlog.domain.Format
@@ -320,7 +321,8 @@ private fun CardioMinutesCard(
             Spacer(Modifier.width(12.dp))
             Column(Modifier.padding(bottom = 2.dp)) {
                 Text(
-                    text = "${formatShortDate(shown.weekStartMillis)} – ${formatShortDate(weekEnd)}",
+                    text = "${formatShortDate(shown.weekStartMillis)} – ${formatShortDate(weekEnd)}" +
+                        if (shownIdx == weeks.lastIndex) " · ยังไม่จบ" else "",
                     style = MaterialTheme.typography.bodySmall.tabular(),
                     color = colors.onSurfaceVariant,
                 )
@@ -347,7 +349,8 @@ private fun CardioMinutesCard(
             modifier = Modifier.padding(top = 8.dp),
         )
         Text(
-            text = "แตะหรือลากบนกราฟเพื่อดูแต่ละสัปดาห์",
+            text = "แตะหรือลากบนกราฟเพื่อดูแต่ละสัปดาห์" +
+                if (weeks.last().minutes > 0) " · แท่งเส้นประ = สัปดาห์นี้ยังไม่จบ" else "",
             style = MaterialTheme.typography.bodySmall,
             color = colors.onSurfaceVariant,
         )
@@ -368,6 +371,9 @@ private fun BestPaceCard(paceTrends: Map<CardioType, List<PacePoint>>) {
     var selectedIndex by remember(selectedType, points) { mutableStateOf<Int?>(null) }
     val shown = selectedIndex?.let { points.getOrNull(it) } ?: points.last()
     val bestSec = remember(points) { points.minOf { it.secondsPerKm } }
+    val bestSpeed = remember(points) { points.maxOf { it.speedKmh } }
+    val useSpeed = CardioStats.usesSpeed(selectedType)
+    val hasSpeedType = remember(types) { types.any { CardioStats.usesSpeed(it) } }
 
     EnergyCard {
         Row(
@@ -381,7 +387,12 @@ private fun BestPaceCard(paceTrends: Map<CardioType, List<PacePoint>>) {
                 modifier = Modifier.size(20.dp),
             )
             Text(
-                text = if (types.size > 1) "เพซตามชนิด" else "เพซ · ${selectedType.displayName}",
+                text = when {
+                    types.size > 1 && hasSpeedType -> "เพซและความเร็วตามชนิด"
+                    types.size > 1 -> "เพซตามชนิด"
+                    useSpeed -> "ความเร็ว · ${selectedType.displayName}"
+                    else -> "เพซ · ${selectedType.displayName}"
+                },
                 style = MaterialTheme.typography.titleMedium,
                 color = colors.onSurface,
             )
@@ -404,7 +415,7 @@ private fun BestPaceCard(paceTrends: Map<CardioType, List<PacePoint>>) {
                         color = if (isSelected) CardioColors.Main else colors.surfaceContainer,
                         contentColor = if (isSelected) CardioColors.OnMain else colors.onSurfaceVariant,
                         shape = RoundedCornerShape(999.dp),
-                        border = if (isSelected) null else BorderStroke(1.dp, colors.outlineVariant),
+                        border = if (isSelected) null else BorderStroke(1.dp, colors.outline),
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -432,12 +443,12 @@ private fun BestPaceCard(paceTrends: Map<CardioType, List<PacePoint>>) {
         Spacer(Modifier.height(10.dp))
         Row(verticalAlignment = Alignment.Bottom) {
             Text(
-                text = formatPaceShort(shown.secondsPerKm),
+                text = if (useSpeed) formatSpeedShort(shown.speedKmh) else formatPaceShort(shown.secondsPerKm),
                 style = MaterialTheme.typography.headlineMedium.tabular(),
                 color = CardioColors.Main,
             )
             Text(
-                text = " /km",
+                text = if (useSpeed) " km/h" else " /km",
                 style = MaterialTheme.typography.bodyLarge,
                 color = colors.onSurfaceVariant,
                 modifier = Modifier.padding(bottom = 4.dp),
@@ -450,7 +461,11 @@ private fun BestPaceCard(paceTrends: Map<CardioType, List<PacePoint>>) {
                     color = colors.onSurfaceVariant,
                 )
                 Text(
-                    text = "เร็วสุด ${formatPaceShort(bestSec)}",
+                    text = if (useSpeed) {
+                        "เร็วสุด ${formatSpeedShort(bestSpeed)} km/h"
+                    } else {
+                        "เร็วสุด ${formatPaceShort(bestSec)}"
+                    },
                     style = MaterialTheme.typography.bodySmall.tabular(),
                     color = CardioColors.Main,
                 )
@@ -458,27 +473,27 @@ private fun BestPaceCard(paceTrends: Map<CardioType, List<PacePoint>>) {
         }
 
         if (points.size >= 2) {
-            val trendPoints = remember(points) {
+            val trendPoints = remember(points, useSpeed) {
                 points.map {
                     TrendPoint(
                         sessionStartedAt = it.startedAt,
-                        value = it.secondsPerKm.toDouble(),
+                        value = if (useSpeed) it.speedKmh else it.secondsPerKm.toDouble(),
                         set = null,
                         setCount = 1,
                     )
                 }
             }
-            val chartDescription = remember(selectedType, points) {
-                ChartDescriptions.paceTrend(selectedType.displayName, points)
+            val chartDescription = remember(selectedType, points, useSpeed) {
+                ChartDescriptions.paceTrend(selectedType.displayName, points, useSpeed = useSpeed)
             }
             TrendLineChart(
                 points = trendPoints,
                 selectedIndex = selectedIndex,
                 onSelect = { selectedIndex = it },
-                formatTick = { sec -> formatPaceShort(sec.roundToInt()) },
+                formatTick = { v -> if (useSpeed) formatSpeedShort(v) else formatPaceShort(v.roundToInt()) },
                 contentDescription = chartDescription,
                 color = CardioColors.Main,
-                invertY = true,
+                invertY = !useSpeed,
                 modifier = Modifier.padding(top = 8.dp),
             )
             Text(
@@ -553,3 +568,6 @@ private fun formatPaceShort(secondsPerKm: Int): String {
     val safe = secondsPerKm.coerceAtLeast(0)
     return String.format(Locale.ROOT, "%d:%02d", safe / 60, safe % 60)
 }
+
+private fun formatSpeedShort(kmh: Double): String =
+    String.format(Locale.ROOT, "%.1f", kmh)

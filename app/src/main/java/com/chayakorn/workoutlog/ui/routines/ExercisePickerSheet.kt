@@ -166,7 +166,7 @@ fun ExercisePickerSheet(
                     focusedContainerColor = colors.surfaceContainerHigh,
                     unfocusedContainerColor = colors.surfaceContainerHigh,
                     focusedBorderColor = colors.primary,
-                    unfocusedBorderColor = colors.outlineVariant,
+                    unfocusedBorderColor = colors.outline,
                 ),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 modifier = Modifier

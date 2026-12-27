@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -107,6 +108,7 @@ import com.chayakorn.workoutlog.domain.WarmupSet
 import com.chayakorn.workoutlog.ui.common.WorkoutCard
 import com.chayakorn.workoutlog.ui.common.rememberFullSheetState
 import com.chayakorn.workoutlog.ui.common.rememberReducedMotion
+import com.chayakorn.workoutlog.ui.theme.WarningColor
 import com.chayakorn.workoutlog.ui.theme.tabular
 import kotlinx.coroutines.delay
 
@@ -773,7 +775,7 @@ private fun SetRow(
             Text(
                 formatCompactPrevious(row.previousText),
                 style = MaterialTheme.typography.bodySmall.tabular().copy(lineHeight = 16.sp),
-                color = colors.onSurfaceVariant.copy(alpha = 0.7f),
+                color = if (row.isDone) colors.onSurface.copy(alpha = 0.8f) else colors.onSurfaceVariant,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
@@ -937,9 +939,9 @@ private fun RirPickerButton(
                 style = if (selected) MaterialTheme.typography.labelLarge.tabular() else MaterialTheme.typography.bodySmall,
                 color = when {
                     !enabled && selected -> colors.onSurface
-                    !enabled -> colors.onSurfaceVariant.copy(alpha = 0.5f)
+                    !enabled -> colors.onSurface.copy(alpha = 0.8f)
                     selected -> colors.onSecondary
-                    else -> colors.onSurfaceVariant.copy(alpha = 0.75f)
+                    else -> colors.onSurfaceVariant
                 },
                 maxLines = 1,
                 softWrap = false,
@@ -1177,7 +1179,7 @@ private fun NumberField(
                             fontSize = fitNumberFontSize(placeholder, placeholderStyle.fontSize, width - 10.dp),
                             letterSpacing = 0.sp,
                         ),
-                        color = colors.onSurfaceVariant.copy(alpha = 0.6f),
+                        color = colors.onSurfaceVariant.copy(alpha = 0.78f),
                         textAlign = TextAlign.Center,
                         maxLines = 1,
                         softWrap = false,
@@ -1361,6 +1363,8 @@ fun WarmupHelperSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        containerColor = colors.surfaceContainer,
+        contentWindowInsets = { WindowInsets(0) },
     ) {
         Column(
             modifier = Modifier
@@ -1368,7 +1372,7 @@ fun WarmupHelperSheet(
                 .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
                 .imePadding()
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = 16.dp)
                 .padding(bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -1463,7 +1467,7 @@ fun WarmupHelperSheet(
             if (workingPlates != null && workingKg != null) {
                 val hasWarning = workingPlates.isBelowBar || workingPlates.remainderKg > 0.0
                 Surface(
-                    color = if (hasWarning) colors.errorContainer else colors.primaryContainer,
+                    color = if (hasWarning) WarningColor.copy(alpha = 0.16f) else colors.primaryContainer,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -1474,12 +1478,12 @@ fun WarmupHelperSheet(
                         Text(
                             "น้ำหนักทำงาน · ${Format.kg(workingKg)} kg",
                             style = MaterialTheme.typography.labelLarge.tabular(),
-                            color = if (hasWarning) colors.onErrorContainer else colors.onPrimaryContainer,
+                            color = if (hasWarning) WarningColor else colors.onPrimaryContainer,
                         )
                         Text(
                             PlateCalculator.formatSidePlates(workingPlates),
                             style = MaterialTheme.typography.bodyMedium.tabular(),
-                            color = if (hasWarning) colors.onErrorContainer else colors.onPrimaryContainer,
+                            color = if (hasWarning) colors.onSurface else colors.onPrimaryContainer,
                         )
                     }
                 }

@@ -105,7 +105,7 @@ class AboutViewModel(app: Application) : AndroidViewModel(app) {
         combine(
             actionState,
             db.backupDao().observeSessionCount(),
-            db.backupDao().observeSetLogCount(),
+            db.backupDao().observeAllFinishedSetLogCount(),
             autoBackupPrefsState,
             prefs.observeDeloadStartEpochDay(),
         ) { action, sessions, sets, ab, deloadStart ->
@@ -157,7 +157,7 @@ class AboutViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val resultMessage = try {
                 val data = BackupFiles.exportToUri(getApplication(), uri)
-                "ส่งออกข้อมูลแล้ว (${data.sessions.size} รอบ · ${data.setLogs.size} เซ็ต)"
+                "ส่งออกข้อมูลแล้ว (${Format.grouped(data.sessions.size.toLong())} รอบ · ${Format.grouped(data.setLogs.size.toLong())} เซ็ต)"
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -217,7 +217,7 @@ class AboutViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 prefs.lastBackupAt = data.exportedAt
                 prefs.lastBackupWasAuto = false
-                "กู้คืนข้อมูลสำเร็จ (${data.sessions.size} รอบ · ${data.setLogs.size} เซ็ต)"
+                "กู้คืนข้อมูลสำเร็จ (${Format.grouped(data.sessions.size.toLong())} รอบ · ${Format.grouped(data.setLogs.size.toLong())} เซ็ต)"
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -275,7 +275,7 @@ class AboutViewModel(app: Application) : AndroidViewModel(app) {
         result.fold(
             onSuccess = { data ->
                 if (data != null) {
-                    "สำรองอัตโนมัติแล้ว (${data.sessions.size} รอบ · ${data.setLogs.size} เซ็ต)"
+                    "สำรองอัตโนมัติแล้ว (${Format.grouped(data.sessions.size.toLong())} รอบ · ${Format.grouped(data.setLogs.size.toLong())} เซ็ต)"
                 } else {
                     "ยังไม่มีข้อมูลสำหรับสำรอง"
                 }

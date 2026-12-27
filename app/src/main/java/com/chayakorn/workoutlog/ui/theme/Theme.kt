@@ -23,7 +23,7 @@ private val Surface = Color(0xFF16191E)
 private val SurfaceHigh = Color(0xFF20242B)
 private val OnSurface = Color(0xFFECEEF1)
 private val OnSurfaceMuted = Color(0xFFA3A9B3)
-private val Outline = Color(0xFF3A4048)
+private val Outline = Color(0xFF747B86)
 
 private val WorkoutDarkColors = darkColorScheme(
     primary = Lime,
@@ -58,6 +58,7 @@ object CardioColors {
 
 /** สีแจ้งเตือน (เหลืองอำพัน) ใช้กับการ์ดเตือนสำรองข้อมูล */
 val WarningColor = Color(0xFFFFC46B)
+val OnWarningColor = Color(0xFF281900)
 
 private val base = Typography()
 
@@ -68,10 +69,12 @@ private val WorkoutTypography = Typography(
     headlineSmall = base.headlineSmall.copy(fontSize = 26.sp, lineHeight = 34.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
     titleLarge = base.titleLarge.copy(fontSize = 24.sp, lineHeight = 32.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
     titleMedium = base.titleMedium.copy(fontSize = 18.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold),
+    titleSmall = base.titleSmall.copy(fontSize = 15.sp, lineHeight = 22.sp),
     bodyLarge = base.bodyLarge.copy(fontSize = 18.sp, lineHeight = 26.sp),
     bodyMedium = base.bodyMedium.copy(fontSize = 16.sp, lineHeight = 24.sp),
     bodySmall = base.bodySmall.copy(fontSize = 14.sp, lineHeight = 20.sp),
     labelLarge = base.labelLarge.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
+    labelSmall = base.labelSmall.copy(fontSize = 12.sp, lineHeight = 16.sp),
 )
 
 /** เปิดใช้ Tabular Figures (tnum) เพื่อไม่ให้ตัวเลข/ตัวจับเวลากระตุกเวลาเปลี่ยนค่า */

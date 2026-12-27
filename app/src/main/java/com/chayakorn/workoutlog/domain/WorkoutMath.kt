@@ -35,5 +35,8 @@ object WorkoutMath {
 
     fun effectiveSetCount(sets: List<SetLog>): Int = sets.count { isEffective(it) }
 
+    /** จำนวน Working Set ที่ยังไม่ได้ระบุ RIR */
+    fun missingRirCount(sets: List<SetLog>): Int = sets.count { !it.isWarmup && it.rir == null }
+
     private fun List<SetLog>.workingOnly() = filter { !it.isWarmup }
 }

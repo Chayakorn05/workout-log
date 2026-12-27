@@ -43,4 +43,16 @@ class WorkoutMathTest {
         assertEquals(60.0, WorkoutMath.maxWeight(listOf(warmup(100.0, 1), working(60.0, 8)))!!, 1e-9)
         assertNull(WorkoutMath.maxWeight(listOf(warmup(100.0, 1))))
     }
+
+    @Test fun `missingRirCount counts only working sets with null RIR`() {
+        val sets = listOf(
+            warmup(20.0, 10),
+            working(60.0, 8, rir = null),
+            working(60.0, 8, rir = 2.0),
+            working(60.0, 7, rir = null),
+        )
+        assertEquals(2, WorkoutMath.missingRirCount(sets))
+        assertEquals(0, WorkoutMath.missingRirCount(emptyList()))
+        assertEquals(0, WorkoutMath.missingRirCount(listOf(warmup(20.0, 10), working(60.0, 8, rir = 0.0))))
+    }
 }

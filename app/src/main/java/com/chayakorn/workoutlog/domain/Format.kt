@@ -49,6 +49,19 @@ object Format {
         return if (h > 0) String.format(Locale.ROOT, "%d:%02d:%02d", h, m, s) else String.format(Locale.ROOT, "%02d:%02d", m, s)
     }
 
+    /** ระยะเวลาเป็นคำภาษาไทย (ปัดเศษวินาทีทิ้ง): "ไม่ถึง 1 นาที", "45 นาที", "1 ชม.", "1 ชม. 5 นาที" */
+    fun durationWords(millis: Long): String {
+        val totalMin = millis.coerceAtLeast(0L) / 60_000L
+        if (totalMin < 1L) return "ไม่ถึง 1 นาที"
+        val h = totalMin / 60L
+        val m = totalMin % 60L
+        return when {
+            h == 0L -> "$m นาที"
+            m == 0L -> "$h ชม."
+            else -> "$h ชม. $m นาที"
+        }
+    }
+
     /** Ghost Text ของคอลัมน์ Previous เช่น "60kg x 8 @2RIR" */
     fun previous(set: SetLog): String = buildString {
         append(kg(set.weightKg)).append("kg x ").append(set.reps)

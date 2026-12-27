@@ -263,6 +263,7 @@ private fun barIndexAt(px: Float, width: Float, left: Float, right: Float, count
 data class VolumeBarItem(
     val volumeKg: Double,
     val axisLabel: String,
+    val inProgress: Boolean = false,
 )
 
 /**
@@ -346,27 +347,17 @@ fun VolumeBarChart(
             val barH = (bottomY - topY).coerceAtLeast(0f)
             if (barH > 0f) {
                 val barLeft = slotLeft + (slotW - barW) / 2f
-                val r = min(cornerPx, min(barH, barW / 2f))
-                val path = Path().apply {
-                    addRoundRect(
-                        RoundRect(
-                            left = barLeft,
-                            top = topY,
-                            right = barLeft + barW,
-                            bottom = bottomY,
-                            topLeftCornerRadius = CornerRadius(r, r),
-                            topRightCornerRadius = CornerRadius(r, r),
-                            bottomLeftCornerRadius = CornerRadius.Zero,
-                            bottomRightCornerRadius = CornerRadius.Zero,
-                        )
-                    )
-                }
-                val barColor = if (selectedIndex == null || i == selectedIndex) {
-                    ChartSeriesColor
-                } else {
-                    ChartSeriesColor.copy(alpha = 0.30f)
-                }
-                drawPath(path, barColor)
+                val isSelectedOrNone = selectedIndex == null || i == selectedIndex
+                drawTopRoundedBar(
+                    left = barLeft,
+                    top = topY,
+                    right = barLeft + barW,
+                    bottom = bottomY,
+                    cornerPx = cornerPx,
+                    color = ChartSeriesColor,
+                    inProgress = items[i].inProgress,
+                    dimmed = !isSelectedOrNone,
+                )
             }
         }
     }
@@ -382,7 +373,13 @@ fun WeeklyVolumeBarChart(
     contentDescription: String = remember(weeks) { ChartDescriptions.weeklyVolume(weeks) },
 ) {
     VolumeBarChart(
-        items = weeks.map { VolumeBarItem(it.volumeKg, formatShortDate(it.weekStartMillis)) },
+        items = weeks.mapIndexed { index, week ->
+            VolumeBarItem(
+                volumeKg = week.volumeKg,
+                axisLabel = formatShortDate(week.weekStartMillis),
+                inProgress = index == weeks.lastIndex,
+            )
+        },
         selectedIndex = selectedIndex,
         onSelect = onSelect,
         contentDescription = contentDescription,
@@ -982,14 +979,16 @@ fun CardioWeeklyMinutesBarChart(
             val topY = y(weeks[i].minutes.toDouble())
             if (bottomY - topY > 0f) {
                 val barLeft = slotLeft + (slotW - barW) / 2f
-                val alpha = if (selectedIndex == null || i == selectedIndex) 1f else 0.30f
+                val isSelectedOrNone = selectedIndex == null || i == selectedIndex
                 drawTopRoundedBar(
                     left = barLeft,
                     top = topY,
                     right = barLeft + barW,
                     bottom = bottomY,
                     cornerPx = cornerPx,
-                    color = CardioColors.Main.copy(alpha = alpha),
+                    color = CardioColors.Main,
+                    inProgress = i == weeks.lastIndex,
+                    dimmed = !isSelectedOrNone,
                 )
             }
         }
@@ -1024,6 +1023,8 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTopRoundedBar(
     bottom: Float,
     cornerPx: Float,
     color: Color,
+    inProgress: Boolean = false,
+    dimmed: Boolean = false,
 ) {
     val barH = (bottom - top).coerceAtLeast(0f)
     val barW = (right - left).coerceAtLeast(0f)
@@ -1043,5 +1044,19 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTopRoundedBar(
             )
         )
     }
-    drawPath(path, color)
+    if (inProgress) {
+        val fillAlpha = if (dimmed) 0.12f else 0.30f
+        val strokeAlpha = if (dimmed) 0.35f else 1f
+        drawPath(path, color.copy(alpha = fillAlpha))
+        drawPath(
+            path = path,
+            color = color.copy(alpha = strokeAlpha),
+            style = Stroke(
+                width = 1.5.dp.toPx(),
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f)),
+            ),
+        )
+    } else {
+        drawPath(path, if (dimmed) color.copy(alpha = 0.30f) else color)
+    }
 }

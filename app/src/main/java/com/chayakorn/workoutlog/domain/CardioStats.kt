@@ -4,6 +4,7 @@ import com.chayakorn.workoutlog.data.CardioLog
 import com.chayakorn.workoutlog.data.CardioType
 import java.time.Instant
 import java.time.ZoneId
+import java.util.Locale
 import kotlin.math.roundToInt
 
 /** นาทีคาร์ดิโอรวมของ 1 สัปดาห์ (เริ่มวันจันทร์ 00:00) */
@@ -16,6 +17,8 @@ data class CardioWeek(
 data class PacePoint(
     val startedAt: Long,
     val secondsPerKm: Int,
+    /** ความเร็วจากระยะทางและเวลาจริง (ไม่ผ่านการปัดเพซเป็นวินาทีเต็ม) */
+    val speedKmh: Double = 3600.0 / secondsPerKm.coerceAtLeast(1),
 )
 
 /** ตรรกะคำนวณสถิติคาร์ดิโอ (ฟังก์ชันล้วน ทดสอบได้) */
@@ -68,6 +71,26 @@ object CardioStats {
         return (log.durationSeconds / distanceKm).roundToInt()
     }
 
+    /** ความเร็วเฉลี่ยเป็นกิโลเมตรต่อชั่วโมง (คืน null ในเงื่อนไขเดียวกับ [paceSecondsPerKm]) */
+    fun speedKmh(log: CardioLog): Double? {
+        val distanceKm = log.distanceKm ?: return null
+        if (!distanceKm.isFinite() || distanceKm <= 0.0 || log.durationSeconds <= 0) return null
+        return distanceKm * 3600.0 / log.durationSeconds
+    }
+
+    /** ชนิดคาร์ดิโอที่แสดงเป็นความเร็ว (km/h) แทนเพซ (/km) */
+    fun usesSpeed(type: CardioType): Boolean = type == CardioType.BIKE
+
+    /** ข้อความเพซหรือความเร็วตามชนิดคาร์ดิโอ เช่น "24.5 km/h" หรือ "5:30 /km" */
+    fun paceOrSpeedText(log: CardioLog): String? = if (usesSpeed(log.type)) {
+        speedKmh(log)?.let { String.format(Locale.ROOT, "%.1f km/h", it) }
+    } else {
+        paceSecondsPerKm(log)?.let { sec ->
+            val safe = sec.coerceAtLeast(0)
+            String.format(Locale.ROOT, "%d:%02d /km", safe / 60, safe % 60)
+        }
+    }
+
     /**
      * แนวโน้มเพซแยกตามชนิดคาร์ดิโอ เรียงเก่า→ใหม่ (เฉพาะรายการที่มีระยะทาง > 0 และระยะเวลา > 0)
      * ชนิดที่ไม่มีรายการที่มีระยะทางจะไม่รวมอยู่ในผลลัพธ์
@@ -79,10 +102,12 @@ object CardioStats {
             CardioType.entries.forEach { type ->
                 val points = byType[type].orEmpty()
                     .mapNotNull { log ->
-                        paceSecondsPerKm(log)?.let { pace -> Triple(log.startedAt, log.id, pace) }
+                        val pace = paceSecondsPerKm(log) ?: return@mapNotNull null
+                        val speed = speedKmh(log) ?: return@mapNotNull null
+                        log.id to PacePoint(startedAt = log.startedAt, secondsPerKm = pace, speedKmh = speed)
                     }
-                    .sortedWith(compareBy<Triple<Long, Long, Int>>({ it.first }, { it.second }))
-                    .map { PacePoint(startedAt = it.first, secondsPerKm = it.third) }
+                    .sortedWith(compareBy<Pair<Long, PacePoint>>({ it.second.startedAt }, { it.first }))
+                    .map { it.second }
                 if (points.isNotEmpty()) {
                     put(type, points)
                 }

@@ -56,7 +56,7 @@ class ChartDescriptionsTest {
             WeekVolume(weekStartMillis = 2_000L, volumeKg = 160.0, sessions = 1),
         )
         assertEquals(
-            "กราฟแท่ง Volume รายสัปดาห์ 2 สัปดาห์ สูงสุด 38,000 กิโลกรัม ล่าสุด 160",
+            "กราฟแท่ง Volume รายสัปดาห์ 2 สัปดาห์ สูงสุด 38,000 กิโลกรัม ล่าสุด 160 (สัปดาห์นี้ยังไม่จบ)",
             ChartDescriptions.weeklyVolume(weeks),
         )
 
@@ -65,7 +65,7 @@ class ChartDescriptionsTest {
             MonthVolume(month = YearMonth.of(2026, 2), volumeKg = 24_000.0, sessions = 10),
         )
         assertEquals(
-            "กราฟแท่ง Volume รายเดือน 2 เดือน สูงสุด 24,000 กิโลกรัม ล่าสุด 24,000",
+            "กราฟแท่ง Volume รายเดือน 2 เดือน สูงสุด 24,000 กิโลกรัม ล่าสุด 24,000 (เดือนนี้ยังไม่จบ)",
             ChartDescriptions.monthlyVolume(months),
         )
     }
@@ -112,6 +112,20 @@ class ChartDescriptionsTest {
             "กราฟแนวโน้มเพซ วิ่ง 3 ครั้ง เริ่ม 6 นาที 30 วินาที ล่าสุด 5 นาที 53 วินาทีต่อกิโลเมตร เร็วสุด 5 นาที 45 วินาที ช้าสุด 6 นาที 30 วินาที",
             ChartDescriptions.paceTrend("วิ่ง", multi),
         )
+
+        val bikeSingle = listOf(PacePoint(startedAt = 1_000L, secondsPerKm = 180))
+        assertEquals(
+            "กราฟแนวโน้มความเร็ว จักรยาน 1 ครั้ง ค่า 20.0 กิโลเมตรต่อชั่วโมง",
+            ChartDescriptions.paceTrend("จักรยาน", bikeSingle, useSpeed = true),
+        )
+        val bikeMulti = listOf(
+            PacePoint(startedAt = 1_000L, secondsPerKm = 180),
+            PacePoint(startedAt = 2_000L, secondsPerKm = 144),
+        )
+        assertEquals(
+            "กราฟแนวโน้มความเร็ว จักรยาน 2 ครั้ง เริ่ม 20.0 ล่าสุด 25.0 กิโลเมตรต่อชั่วโมง เร็วสุด 25.0 ช้าสุด 20.0",
+            ChartDescriptions.paceTrend("จักรยาน", bikeMulti, useSpeed = true),
+        )
     }
 
     @Test fun `weeklyEnergy handles empty, zero, missingWeight, and latest active day with Thai day name`() {
@@ -156,11 +170,11 @@ class ChartDescriptionsTest {
             CardioWeek(weekStartMillis = 2_000L, minutes = 95),
         )
         assertEquals(
-            "กราฟแท่งนาทีคาร์ดิโอ 2 สัปดาห์ สูงสุด 180 นาที ล่าสุด 95",
+            "กราฟแท่งนาทีคาร์ดิโอ 2 สัปดาห์ สูงสุด 180 นาที ล่าสุด 95 (สัปดาห์นี้ยังไม่จบ)",
             ChartDescriptions.cardioWeeklyMinutes(weeks, goalMinutes = 0),
         )
         assertEquals(
-            "กราฟแท่งนาทีคาร์ดิโอ 2 สัปดาห์ สูงสุด 180 นาที ล่าสุด 95 เป้า 150 นาที",
+            "กราฟแท่งนาทีคาร์ดิโอ 2 สัปดาห์ สูงสุด 180 นาที ล่าสุด 95 เป้า 150 นาที (สัปดาห์นี้ยังไม่จบ)",
             ChartDescriptions.cardioWeeklyMinutes(weeks, goalMinutes = 150),
         )
     }

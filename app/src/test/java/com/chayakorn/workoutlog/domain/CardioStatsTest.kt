@@ -4,6 +4,7 @@ import com.chayakorn.workoutlog.data.CardioIntensity
 import com.chayakorn.workoutlog.data.CardioLog
 import com.chayakorn.workoutlog.data.CardioType
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -115,5 +116,51 @@ class CardioStatsTest {
             trends[CardioType.WALK],
         )
         assertTrue(CardioStats.paceTrend(emptyList()).isEmpty())
+    }
+
+    @Test
+    fun `speedKmh usesSpeed and paceOrSpeedText format BIKE as speed and others as pace`() {
+        val bike = CardioLog(
+            type = CardioType.BIKE,
+            startedAt = 0L,
+            durationSeconds = 3_600,
+            intensity = CardioIntensity.MODERATE,
+            distanceKm = 24.5,
+        )
+        val bikeNoDistance = bike.copy(distanceKm = null)
+        val bikeZeroDuration = bike.copy(durationSeconds = 0)
+        val run = CardioLog(
+            type = CardioType.RUN,
+            startedAt = 0L,
+            durationSeconds = 1_650,
+            intensity = CardioIntensity.MODERATE,
+            distanceKm = 5.0,
+        )
+
+        assertTrue(CardioStats.usesSpeed(CardioType.BIKE))
+        assertFalse(CardioStats.usesSpeed(CardioType.RUN))
+        assertFalse(CardioStats.usesSpeed(CardioType.WALK))
+
+        assertEquals(24.5, CardioStats.speedKmh(bike)!!, 1e-6)
+        assertNull(CardioStats.speedKmh(bikeNoDistance))
+        assertNull(CardioStats.speedKmh(bikeZeroDuration))
+        assertNull(CardioStats.speedKmh(bike.copy(distanceKm = -1.0)))
+        assertNull(CardioStats.speedKmh(bike.copy(distanceKm = Double.NaN)))
+
+        assertEquals("24.5 km/h", CardioStats.paceOrSpeedText(bike))
+        assertNull(CardioStats.paceOrSpeedText(bikeNoDistance))
+        assertEquals("5:30 /km", CardioStats.paceOrSpeedText(run))
+    }
+
+    @Test
+    fun `paceTrend keeps exact bike speed so chart matches history text`() {
+        // 9.93 กม. ใน 20 นาที = 29.79 km/h แต่เพซปัดเป็น 121 วินาที (29.75 km/h)
+        val log = CardioLog(
+            id = 1L, type = CardioType.BIKE, startedAt = millis(2026, 6, 1), durationSeconds = 1_200,
+            intensity = CardioIntensity.MODERATE, distanceKm = 9.93,
+        )
+        val point = CardioStats.paceTrend(listOf(log)).getValue(CardioType.BIKE).single()
+        assertEquals(29.79, point.speedKmh, 1e-6)
+        assertEquals("29.8 km/h", CardioStats.paceOrSpeedText(log))
     }
 }

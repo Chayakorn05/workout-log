@@ -2,6 +2,7 @@ package com.chayakorn.workoutlog.domain
 
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
@@ -35,11 +36,11 @@ object ChartDescriptions {
 
     /** คำอธิบายกราฟแท่ง Volume รายสัปดาห์ */
     fun weeklyVolume(weeks: List<WeekVolume>): String =
-        volumeBars(periodLabel = "รายสัปดาห์", unitLabel = "สัปดาห์", volumesKg = weeks.map { it.volumeKg })
+        if (weeks.isEmpty()) "" else volumeBars(periodLabel = "รายสัปดาห์", unitLabel = "สัปดาห์", volumesKg = weeks.map { it.volumeKg }) + " (สัปดาห์นี้ยังไม่จบ)"
 
     /** คำอธิบายกราฟแท่ง Volume รายเดือน */
     fun monthlyVolume(months: List<MonthVolume>): String =
-        volumeBars(periodLabel = "รายเดือน", unitLabel = "เดือน", volumesKg = months.map { it.volumeKg })
+        if (months.isEmpty()) "" else volumeBars(periodLabel = "รายเดือน", unitLabel = "เดือน", volumesKg = months.map { it.volumeKg }) + " (เดือนนี้ยังไม่จบ)"
 
     /** คำอธิบายกราฟแท่ง Volume ตามช่วงเวลา */
     fun volumeBars(periodLabel: String, unitLabel: String, volumesKg: List<Double>): String {
@@ -79,9 +80,19 @@ object ChartDescriptions {
     fun formatPaceThai(secondsPerKm: Int): String =
         "${formatPaceDuration(secondsPerKm)}ต่อกิโลเมตร"
 
-    /** คำอธิบายกราฟแนวโน้มเพซคาร์ดิโอ */
-    fun paceTrend(typeName: String, points: List<PacePoint>): String {
+    /** คำอธิบายกราฟแนวโน้มเพซหรือความเร็วคาร์ดิโอ */
+    fun paceTrend(typeName: String, points: List<PacePoint>, useSpeed: Boolean = false): String {
         if (points.isEmpty()) return ""
+        if (useSpeed) {
+            val latest = formatSpeed(points.last().speedKmh)
+            if (points.size == 1) {
+                return "กราฟแนวโน้มความเร็ว $typeName 1 ครั้ง ค่า $latest กิโลเมตรต่อชั่วโมง"
+            }
+            val start = formatSpeed(points.first().speedKmh)
+            val fastest = formatSpeed(points.maxOf { it.speedKmh })
+            val slowest = formatSpeed(points.minOf { it.speedKmh })
+            return "กราฟแนวโน้มความเร็ว $typeName ${points.size} ครั้ง เริ่ม $start ล่าสุด $latest กิโลเมตรต่อชั่วโมง เร็วสุด $fastest ช้าสุด $slowest"
+        }
         val latest = formatPaceThai(points.last().secondsPerKm)
         if (points.size == 1) {
             return "กราฟแนวโน้มเพซ $typeName 1 ครั้ง ค่า $latest"
@@ -127,8 +138,11 @@ object ChartDescriptions {
         val max = weeks.maxOf { it.minutes }
         val latest = weeks.last().minutes
         val base = "กราฟแท่งนาทีคาร์ดิโอ ${weeks.size} สัปดาห์ สูงสุด ${Format.grouped(max.toLong())} นาที ล่าสุด ${Format.grouped(latest.toLong())}"
-        return if (goalMinutes > 0) "$base เป้า ${Format.grouped(goalMinutes.toLong())} นาที" else base
+        val withGoal = if (goalMinutes > 0) "$base เป้า ${Format.grouped(goalMinutes.toLong())} นาที" else base
+        return "$withGoal (สัปดาห์นี้ยังไม่จบ)"
     }
+
+    private fun formatSpeed(kmh: Double): String = String.format(Locale.ROOT, "%.1f", kmh)
 
     private fun formatExerciseValue(metric: ExerciseMetric, value: Double): String = when (metric) {
         ExerciseMetric.E1RM -> Format.kg(Math.round(value * 10) / 10.0)

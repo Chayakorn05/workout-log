@@ -195,7 +195,7 @@ fun ExerciseLibraryScreen(
                     focusedContainerColor = colors.surfaceContainerHigh,
                     unfocusedContainerColor = colors.surfaceContainerHigh,
                     focusedBorderColor = colors.primary,
-                    unfocusedBorderColor = colors.outlineVariant,
+                    unfocusedBorderColor = colors.outline,
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -292,7 +292,7 @@ fun ExerciseLibraryScreen(
                                                     Text(
                                                         ex.targetMuscle,
                                                         style = MaterialTheme.typography.bodySmall,
-                                                        color = colors.onSurfaceVariant.copy(alpha = 0.7f),
+                                                        color = colors.onSurfaceVariant,
                                                     )
                                                 }
                                             }

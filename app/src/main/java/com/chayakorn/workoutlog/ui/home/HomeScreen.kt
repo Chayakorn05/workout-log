@@ -73,7 +73,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -121,6 +120,7 @@ import com.chayakorn.workoutlog.ui.common.WorkoutFilterChip
 import com.chayakorn.workoutlog.ui.common.rememberReducedMotion
 import com.chayakorn.workoutlog.ui.theme.CardioColors
 import com.chayakorn.workoutlog.ui.theme.Dimens
+import com.chayakorn.workoutlog.ui.theme.OnWarningColor
 import com.chayakorn.workoutlog.ui.theme.WarningColor
 import com.chayakorn.workoutlog.ui.theme.tabular
 import kotlinx.coroutines.delay
@@ -533,7 +533,7 @@ private fun BackupReminderCard(
                     onClick = onPrimary,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = WarningColor,
-                        contentColor = Color(0xFF281900),
+                        contentColor = OnWarningColor,
                     ),
                     shape = RoundedCornerShape(12.dp),
                 ) {
@@ -1134,6 +1134,7 @@ private fun TodayEnergyCard(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(8.dp))
                                 .clickable(onClick = onOpenProfileDialog)
                                 .padding(vertical = 2.dp),
@@ -1165,7 +1166,7 @@ private fun TodayEnergyCard(
                     TextButton(
                         onClick = onOpenProfileDialog,
                         contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
-                        modifier = Modifier.heightIn(min = 36.dp),
+                        modifier = Modifier.heightIn(min = 48.dp),
                     ) {
                         Text(
                             "ใส่ส่วนสูงและอายุ เพื่อดูยอดทั้งวัน",
@@ -1177,7 +1178,7 @@ private fun TodayEnergyCard(
                     TextButton(
                         onClick = onOpenWeightDialog,
                         contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
-                        modifier = Modifier.heightIn(min = 36.dp),
+                        modifier = Modifier.heightIn(min = 48.dp),
                     ) {
                         Text(
                             "บันทึกน้ำหนักตัว เพื่อประมาณแคลอรี",
@@ -1193,10 +1194,11 @@ private fun TodayEnergyCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(4.dp))
                     .clickable(onClick = onOpenCardioGoalDialog)
                     .padding(vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1723,7 +1725,7 @@ private fun WeeklyVolumeBentoCard(
         ) {
             Column {
                 Text(
-                    "Volume",
+                    "Volume สัปดาห์นี้",
                     style = MaterialTheme.typography.labelMedium,
                     color = colors.onSurfaceVariant,
                 )
@@ -1759,7 +1761,7 @@ private fun WeeklyVolumeBentoCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 prevAvg != null -> Text(
-                    "เฉลี่ย 4 สัปดาห์ก่อน ${Format.compact(prevAvg)} kg",
+                    "เฉลี่ย 4 สัปดาห์ ${Format.compact(prevAvg)} kg",
                     style = MaterialTheme.typography.labelSmall.tabular(),
                     color = colors.onSurfaceVariant,
                     maxLines = 2,
@@ -1785,11 +1787,12 @@ private fun VolumeSparkline(
 ) {
     val colors = MaterialTheme.colorScheme
     Canvas(modifier = modifier.clearAndSetSemantics {}) {
-        val pad = 3.dp.toPx()
+        val radiusPx = 3.dp.toPx()
+        val ringStrokePx = 1.5.dp.toPx()
+        val pad = radiusPx + ringStrokePx
         val plotW = (size.width - pad * 2).coerceAtLeast(1f)
         val plotH = (size.height - pad * 2).coerceAtLeast(1f)
-        val hasData = weeks.size >= 2 && weeks.any { it.volumeKg > 0.0 }
-        if (!hasData) {
+        if (weeks.isEmpty()) {
             val y = size.height - pad
             drawLine(
                 color = colors.outlineVariant,
@@ -1802,29 +1805,38 @@ private fun VolumeSparkline(
         }
 
         val maxVol = weeks.maxOf { it.volumeKg }.coerceAtLeast(1.0)
-        fun x(i: Int) = pad + (i.toFloat() / (weeks.size - 1)) * plotW
+        fun x(i: Int) = if (weeks.size == 1) size.width / 2f else pad + (i.toFloat() / (weeks.size - 1)) * plotW
         fun y(v: Double) = pad + plotH - ((v / maxVol).toFloat().coerceIn(0f, 1f) * plotH)
 
-        val linePath = Path().apply {
-            weeks.forEachIndexed { index, week ->
-                val px = x(index)
-                val py = y(week.volumeKg)
-                if (index == 0) moveTo(px, py) else lineTo(px, py)
+        val completedLastIndex = weeks.lastIndex - 1
+        if (completedLastIndex >= 1) {
+            val linePath = Path().apply {
+                for (index in 0..completedLastIndex) {
+                    val px = x(index)
+                    val py = y(weeks[index].volumeKg)
+                    if (index == 0) moveTo(px, py) else lineTo(px, py)
+                }
             }
-        }
-        drawPath(
-            path = linePath,
-            color = colors.primary,
-            style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
-        )
-        val lastVolume = weeks.last().volumeKg
-        if (lastVolume > 0.0) {
+            drawPath(
+                path = linePath,
+                color = colors.primary,
+                style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+            )
+        } else if (completedLastIndex == 0) {
             drawCircle(
                 color = colors.primary,
-                radius = 3.dp.toPx(),
-                center = Offset(x(weeks.lastIndex), y(lastVolume)),
+                radius = radiusPx,
+                center = Offset(x(0), y(weeks[0].volumeKg)),
             )
         }
+
+        // สัปดาห์ปัจจุบัน: วงกลมโปร่งไม่ลากเส้นเชื่อม แม้ค่าเป็น 0
+        drawCircle(
+            color = colors.primary,
+            radius = radiusPx,
+            center = Offset(x(weeks.lastIndex), y(weeks.last().volumeKg)),
+            style = Stroke(width = ringStrokePx),
+        )
     }
 }
 

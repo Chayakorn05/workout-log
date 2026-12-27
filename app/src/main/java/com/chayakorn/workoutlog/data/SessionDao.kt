@@ -239,6 +239,9 @@ interface SessionDao {
     @Query("UPDATE set_logs SET isWarmup = :isWarmup WHERE id = :id")
     suspend fun updateSetWarmup(id: Long, isWarmup: Boolean)
 
+    @Query("UPDATE set_logs SET rir = :rir WHERE id = :id")
+    suspend fun updateSetRir(id: Long, rir: Double?)
+
     @Query("UPDATE set_logs SET setOrder = :setOrder WHERE id = :id")
     suspend fun updateSetOrder(id: Long, setOrder: Int)
 

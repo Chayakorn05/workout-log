@@ -466,7 +466,7 @@ private fun ExerciseFilterSheet(
                     focusedContainerColor = colors.surfaceContainerHigh,
                     unfocusedContainerColor = colors.surfaceContainerHigh,
                     focusedBorderColor = colors.primary,
-                    unfocusedBorderColor = colors.outlineVariant,
+                    unfocusedBorderColor = colors.outline,
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -965,7 +965,7 @@ private fun SessionCard(
 ) {
     val s = item.session
     val colors = MaterialTheme.colorScheme
-    val durationText = Format.duration((s.endedAt ?: s.startedAt) - s.startedAt)
+    val durationText = Format.durationWords((s.endedAt ?: s.startedAt) - s.startedAt)
 
     WorkoutCard(
         modifier = Modifier
@@ -1000,7 +1000,7 @@ private fun SessionCard(
                     }
                 }
                 Text(
-                    "${ThaiDates.time(s.startedAt)} · $durationText" +
+                    "${ThaiDates.time(s.startedAt)} · ใช้ $durationText" +
                         kcal?.takeIf { it > 0 }?.let { " · ~${Format.grouped(it.toLong())} kcal" }.orEmpty(),
                     style = MaterialTheme.typography.bodySmall.tabular(),
                     color = colors.onSurfaceVariant,
@@ -1047,9 +1047,7 @@ private fun CardioCard(entry: HistoryEntry.Cardio, onClick: () -> Unit) {
         .let { if (log.durationSeconds > 0 && it == 0) 1 else it }
     val detailParts = buildList {
         log.distanceKm?.let { add("${Format.kg(it)} km") }
-        CardioStats.paceSecondsPerKm(log)?.let { paceSec ->
-            add(String.format(Locale.ROOT, "%d:%02d /km", paceSec / 60, paceSec % 60))
-        }
+        CardioStats.paceOrSpeedText(log)?.let(::add)
         when {
             log.machineKcal != null -> add("${Format.grouped(log.machineKcal.toLong())} kcal")
             entry.kcal != null -> add("~${Format.grouped(entry.kcal.toLong())} kcal")
@@ -1676,8 +1674,10 @@ private fun SetLine(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 48.dp)
             .clickable(onClick = onClick)
             .padding(vertical = 8.dp),
+        verticalArrangement = Arrangement.Center,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),

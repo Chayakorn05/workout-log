@@ -43,18 +43,25 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -115,6 +122,8 @@ fun SummaryScreen(onDone: () -> Unit, viewModel: SummaryViewModel = viewModel())
             ) {
                 SummaryContent(
                     s = s,
+                    missingRirSets = state.missingRirSets,
+                    onRirChange = viewModel::onRirChange,
                     notes = state.notes,
                     onNotesChange = viewModel::onNotesChange,
                     modifier = Modifier.fillMaxSize(),
@@ -130,6 +139,8 @@ fun SummaryScreen(onDone: () -> Unit, viewModel: SummaryViewModel = viewModel())
 @Composable
 private fun SummaryContent(
     s: SessionSummary,
+    missingRirSets: List<MissingRirSet>,
+    onRirChange: (Long, Double?) -> Unit,
     notes: String,
     onNotesChange: (String) -> Unit,
     modifier: Modifier,
@@ -156,6 +167,15 @@ private fun SummaryContent(
             StatsBentoGrid(s = s)
         }
 
+        if (missingRirSets.isNotEmpty()) {
+            item(key = "missing_rir") {
+                MissingRirCard(
+                    sets = missingRirSets,
+                    onRirChange = onRirChange,
+                )
+            }
+        }
+
         if (!s.isDeload) {
             item {
                 NextSessionCard(recommendations = s.recommendations)
@@ -167,6 +187,123 @@ private fun SummaryContent(
                 initialNotes = notes,
                 onNotesChange = onNotesChange,
             )
+        }
+    }
+}
+
+private val RIR_OPTIONS = listOf(
+    "0" to 0.0,
+    "1" to 1.0,
+    "2" to 2.0,
+    "3+" to 3.0,
+)
+
+/** การ์ดแจ้งเตือนและให้ใส่ RIR สำหรับเซ็ตที่ยังไม่ได้ระบุ (แสดงรวมถึงรอบ deload เพราะ Effective Sets นับรอบ deload ด้วย) */
+@Composable
+private fun MissingRirCard(
+    sets: List<MissingRirSet>,
+    onRirChange: (Long, Double?) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val remaining = sets.count { it.rir == null }
+
+    WorkoutCard(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = if (remaining == 0) "ใส่ RIR ครบแล้ว" else "ยังไม่ได้ใส่ RIR $remaining เซ็ต",
+                        style = MaterialTheme.typography.titleMedium.tabular(),
+                        color = if (remaining == 0) colors.primary else colors.onSurface,
+                    )
+                    Text(
+                        text = "เซ็ตที่ไม่มี RIR จะไม่นับเป็น Effective Set ในสถิติต่อกล้ามเนื้อ",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                TextButton(
+                    onClick = { expanded = !expanded },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(if (expanded) "ซ่อน" else "ใส่ RIR")
+                }
+            }
+
+            if (expanded) {
+                sets.forEachIndexed { index, item ->
+                    if (index > 0) {
+                        HorizontalDivider(color = colors.outlineVariant)
+                    }
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = item.exerciseName,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = colors.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "เซ็ต ${item.setNumber} · ${Format.kg(item.weightKg)} kg × ${item.reps}",
+                                style = MaterialTheme.typography.bodySmall.tabular(),
+                                color = colors.onSurfaceVariant,
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            RIR_OPTIONS.forEach { (label, value) ->
+                                val isSelected = item.rir == value
+                                Surface(
+                                    onClick = { onRirChange(item.id, if (isSelected) null else value) },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (isSelected) colors.secondary else colors.surfaceContainer,
+                                    contentColor = if (isSelected) colors.onSecondary else colors.onSurface,
+                                    border = if (isSelected) null else BorderStroke(1.dp, colors.outline),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .semantics {
+                                            role = Role.RadioButton
+                                            selected = isSelected
+                                            contentDescription = "RIR $label เซ็ต ${item.setNumber} ${item.exerciseName}"
+                                        },
+                                ) {
+                                    Box(
+                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelLarge.tabular(),
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

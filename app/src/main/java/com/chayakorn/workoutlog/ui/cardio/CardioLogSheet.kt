@@ -26,13 +26,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.DirectionsBike
+import androidx.compose.material.icons.automirrored.outlined.DirectionsRun
+import androidx.compose.material.icons.automirrored.outlined.DirectionsWalk
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.automirrored.outlined.DirectionsBike
-import androidx.compose.material.icons.automirrored.outlined.DirectionsRun
-import androidx.compose.material.icons.automirrored.outlined.DirectionsWalk
 import androidx.compose.material.icons.outlined.LocalFireDepartment
 import androidx.compose.material.icons.outlined.Loop
 import androidx.compose.material.icons.outlined.MoreHoriz
@@ -74,6 +74,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -390,14 +392,15 @@ fun CardioLogSheet(
                 }
             }
 
-            // ตารางประเภทคาร์ดิโอ 8 ชนิด (4 คอลัมน์ × 2 แถว)
+            // ตารางประเภทคาร์ดิโอ 8 ชนิด: ปกติ 4 คอลัมน์ · จอแคบที่ขยายตัวอักษรใช้ 3 คอลัมน์ ชื่อจะได้ไม่ถูกตัดกลางคำ
+            val typeColumns = if (LocalConfiguration.current.screenWidthDp / LocalDensity.current.fontScale < 270f) 3 else 4
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .selectableGroup(),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                CardioType.entries.chunked(4).forEach { rowTypes ->
+                CardioType.entries.chunked(typeColumns).forEach { rowTypes ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -410,6 +413,7 @@ fun CardioLogSheet(
                                 modifier = Modifier.weight(1f),
                             )
                         }
+                        repeat(typeColumns - rowTypes.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
             }
@@ -574,6 +578,7 @@ fun CardioLogSheet(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .clickable { showDetails = !showDetails }
                         .padding(vertical = 8.dp),
@@ -849,7 +854,7 @@ private fun CardioTypeTile(
         color = if (selected) CardioColors.Container else colors.surfaceContainerHigh,
         border = BorderStroke(
             width = if (selected) 1.5.dp else 1.dp,
-            color = if (selected) CardioColors.Main else colors.outlineVariant,
+            color = if (selected) CardioColors.Main else colors.outline,
         ),
         modifier = modifier
             .heightIn(min = 68.dp)
@@ -877,8 +882,8 @@ private fun CardioTypeTile(
             Text(
                 text = type.displayName,
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 11.sp,
-                    lineHeight = 13.sp,
+                    lineHeight = 15.sp,
+                    letterSpacing = 0.sp,
                 ),
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                 color = if (selected) CardioColors.Main else colors.onSurface,

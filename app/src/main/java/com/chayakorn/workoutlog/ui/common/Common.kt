@@ -321,7 +321,7 @@ fun WorkoutFilterChip(
     labelColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     selectedContainerColor: Color = MaterialTheme.colorScheme.primaryContainer,
     selectedLabelColor: Color = MaterialTheme.colorScheme.onPrimaryContainer,
-    borderColor: Color = MaterialTheme.colorScheme.outlineVariant,
+    borderColor: Color = MaterialTheme.colorScheme.outline,
     selectedBorderColor: Color = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
     labelStyle: TextStyle = MaterialTheme.typography.labelLarge,
     trailingIcon: (@Composable () -> Unit)? = null,
@@ -329,7 +329,8 @@ fun WorkoutFilterChip(
     val bg = if (selected) selectedContainerColor else containerColor
     val fgBase = if (selected) selectedLabelColor else labelColor
     val fg = if (enabled) fgBase else fgBase.copy(alpha = 0.38f)
-    val border = if (selected) selectedBorderColor else borderColor
+    val borderBase = if (selected) selectedBorderColor else borderColor
+    val border = if (enabled) borderBase else borderBase.copy(alpha = 0.38f)
     Surface(
         onClick = onClick,
         enabled = enabled,

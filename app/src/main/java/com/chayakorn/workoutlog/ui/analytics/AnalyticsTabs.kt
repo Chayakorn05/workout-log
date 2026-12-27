@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -123,7 +124,7 @@ fun AnalyticsRangeChips(
                 color = if (isSelected) colors.primary else colors.surfaceContainerHigh,
                 contentColor = if (isSelected) colors.onPrimary else colors.onSurfaceVariant,
                 shape = RoundedCornerShape(999.dp),
-                border = if (isSelected) null else BorderStroke(1.dp, colors.outlineVariant),
+                border = if (isSelected) null else BorderStroke(1.dp, colors.outline),
             ) {
                 Text(
                     text = range.label,
@@ -177,7 +178,7 @@ fun AnalyticsTabChips(
                 color = if (isSelected) colors.primary else colors.surfaceContainerHigh,
                 contentColor = if (isSelected) colors.onPrimary else colors.onSurfaceVariant,
                 shape = RoundedCornerShape(999.dp),
-                border = if (isSelected) null else BorderStroke(1.dp, colors.outlineVariant),
+                border = if (isSelected) null else BorderStroke(1.dp, colors.outline),
             ) {
                 Text(
                     text = tab.label,
@@ -272,7 +273,7 @@ fun StrengthTabContent(
                         color = if (isSelected) colors.primary else colors.surfaceContainerHigh,
                         contentColor = if (isSelected) colors.onPrimary else colors.onSurfaceVariant,
                         shape = RoundedCornerShape(999.dp),
-                        border = if (isSelected) null else BorderStroke(1.dp, colors.outlineVariant),
+                        border = if (isSelected) null else BorderStroke(1.dp, colors.outline),
                     ) {
                         Text(
                             text = ex.name,
@@ -497,19 +498,27 @@ fun WeeklyVolumeTabContent(
                 unitLabel = "เดือน",
                 changePercent = changePct,
                 previousAverageKg = prevAvg,
+                inProgress = isCurrentMonth,
                 modifier = Modifier.padding(top = 8.dp),
             )
 
             val monthlyDescription = remember(months) { ChartDescriptions.monthlyVolume(months) }
             VolumeBarChart(
-                items = months.map { VolumeBarItem(it.volumeKg, ThaiDates.shortMonth(it.month)) },
+                items = months.mapIndexed { index, month ->
+                    VolumeBarItem(
+                        volumeKg = month.volumeKg,
+                        axisLabel = ThaiDates.shortMonth(month.month),
+                        inProgress = index == months.lastIndex,
+                    )
+                },
                 selectedIndex = selectedWeek,
                 onSelect = { onSelectWeek(it) },
                 contentDescription = monthlyDescription,
                 modifier = Modifier.padding(top = 8.dp),
             )
             Text(
-                "แตะหรือลากบนกราฟเพื่อดูแต่ละเดือน",
+                "แตะหรือลากบนกราฟเพื่อดูแต่ละเดือน" +
+                    if (months.last().volumeKg > 0.0) " · แท่งเส้นประ = เดือนนี้ยังไม่จบ" else "",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -546,6 +555,7 @@ fun WeeklyVolumeTabContent(
                 unitLabel = "สัปดาห์",
                 changePercent = changePct,
                 previousAverageKg = prevAvg,
+                inProgress = isCurrentWeek,
                 modifier = Modifier.padding(top = 8.dp),
             )
 
@@ -558,7 +568,8 @@ fun WeeklyVolumeTabContent(
                 modifier = Modifier.padding(top = 8.dp),
             )
             Text(
-                "แตะหรือลากบนกราฟเพื่อดูแต่ละสัปดาห์",
+                "แตะหรือลากบนกราฟเพื่อดูแต่ละสัปดาห์" +
+                    if (weeks.last().volumeKg > 0.0) " · แท่งเส้นประ = สัปดาห์นี้ยังไม่จบ" else "",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -579,6 +590,7 @@ private fun VolumePeriodHeadline(
     unitLabel: String,
     changePercent: Double?,
     previousAverageKg: Double?,
+    inProgress: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -596,8 +608,9 @@ private fun VolumePeriodHeadline(
         )
         Spacer(Modifier.width(12.dp))
         Column(Modifier.padding(bottom = 2.dp)) {
+            val shownPeriod = if (inProgress) "$periodLabel · ยังไม่จบ" else periodLabel
             Text(
-                "$periodLabel · $sessions รอบ",
+                "$shownPeriod · $sessions รอบ",
                 style = MaterialTheme.typography.bodySmall.tabular(),
                 color = colors.onSurfaceVariant,
             )
@@ -1096,6 +1109,7 @@ private fun BodyWeightHistoryRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)
             .padding(vertical = 10.dp, horizontal = 4.dp),

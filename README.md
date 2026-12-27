@@ -50,7 +50,7 @@
 | UI | Jetpack Compose + Material 3 |
 | ฐานข้อมูล | Room (SQLite ในเครื่อง) |
 | สถาปัตยกรรม | ViewModel + Flow (MVVM) |
-| เทสต์ | JUnit 4: unit test 322 ข้อ (`app/src/test`) และ instrumented test 41 ข้อ (`app/src/androidTest`) |
+| เทสต์ | JUnit 4: unit test 326 ข้อ (`app/src/test`) และ instrumented test 41 ข้อ (`app/src/androidTest`) |
 
 ## โครงสร้างโค้ด
 ```

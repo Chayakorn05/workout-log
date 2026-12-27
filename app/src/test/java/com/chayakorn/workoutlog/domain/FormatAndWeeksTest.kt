@@ -24,6 +24,16 @@ class FormatAndWeeksTest {
         assertEquals("3+", Format.rir(3.0))
     }
 
+    @Test fun `durationWords formats millis into Thai words truncating seconds`() {
+        assertEquals("ไม่ถึง 1 นาที", Format.durationWords(-5_000L))
+        assertEquals("ไม่ถึง 1 นาที", Format.durationWords(0L))
+        assertEquals("ไม่ถึง 1 นาที", Format.durationWords(59_999L))
+        assertEquals("1 นาที", Format.durationWords(60_000L))
+        assertEquals("45 นาที", Format.durationWords(45 * 60_000L + 59_000L))
+        assertEquals("1 ชม.", Format.durationWords(60 * 60_000L + 30_000L))
+        assertEquals("1 ชม. 5 นาที", Format.durationWords(65 * 60_000L + 45_000L))
+    }
+
     @Test fun `previous ghost text`() {
         assertEquals("60kg x 8 @2RIR", Format.previous(working(60.0, 8, 2.0)))
         assertEquals("62.5kg x 6", Format.previous(working(62.5, 6, null)))

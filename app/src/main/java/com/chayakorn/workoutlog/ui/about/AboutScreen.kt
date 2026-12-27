@@ -199,7 +199,7 @@ fun AboutScreen(onBack: () -> Unit, viewModel: AboutViewModel = viewModel()) {
                             color = colors.onPrimaryContainer,
                         )
                         Text(
-                            "${state.sessionCount} รอบ · ${state.setCount} เซ็ต",
+                            "${Format.grouped(state.sessionCount.toLong())} รอบ · ${Format.grouped(state.setCount.toLong())} เซ็ต",
                             style = MaterialTheme.typography.bodySmall.tabular(),
                             color = colors.onSurfaceVariant,
                         )
